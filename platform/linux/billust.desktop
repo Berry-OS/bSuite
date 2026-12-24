@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bIllust
+GenericName=Vector Graphics Editor
+GenericName[ja]=ベクター描画
+Comment=Draw and edit vector illustrations
+Comment[ja]=ベクターイラストを作成・編集します
+Exec=billust %f
+Icon=applications-graphics
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;
+MimeType=image/svg+xml;image/svg+xml-compressed;image/png;image/jpeg;image/gif;image/bmp;

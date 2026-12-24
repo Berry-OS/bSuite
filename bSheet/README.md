@@ -1,0 +1,66 @@
+# bSheet
+
+A spreadsheet in C on [luna-ui](../luna-ui), for macOS, Windows, Linux, iOS, Android and the web.
+
+| File | |
+|---|---|
+| `sheet.h`, `sheet.c` | the engine: cells, undo, number formats, formulas (~250 functions), XLSX / CSV / TSV / Markdown. libc only |
+| `main.c` | the app: grid, formula bar and charts in OpenGL; ribbon, menus and dialogs in luna-ui HTML/CSS; command line |
+| `test.c` | engine tests (`make test`) |
+
+## Build
+
+The apps in bSuite share `../luna-ui`. Use `make UI=PATH` to select another location.
+
+    make            # this computer: macOS .app, Linux (needs GLFW 3) or Windows
+    make run        # macOS: build and open
+    make windows    # MinGW-w64, or WINDOWS_CC="zig cc -target x86_64-windows-gnu"
+    make web        # Emscripten; make web-run serves it at http://localhost:8000/
+    make ios-sim    # Xcode; `make ios IOS_SIGN_IDENTITY=...` for a device
+    make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
+
+Tried so far: macOS and web (run; web in Chrome), Windows (compiled and linked, not run). Linux, iOS and Android have
+not been built yet.
+
+The web version is four static files (7 MB) in `build/web` for any HTTP server. Browsers lend no fonts, so the build
+downloads BIZ UDPGothic (SIL Open Font License) once and packs it; `make web WEB_CJK_FONT=` leaves Japanese out. Files are
+opened from the computer and saved as downloads. Text copied in other programs arrives with Ctrl/Cmd+V only, because a
+page may not read the clipboard for the Paste button.
+
+## Features
+
+- Formulas with autocomplete, argument help, coloured references, pointing with mouse and arrow keys, F4, names,
+  other sheets, dynamic arrays (`FILTER`, `SORT`, `SEQUENCE`...), `LET` and `LAMBDA`
+- Fonts, colours, borders, merged cells, wrapping, number formats, table styles, format painter
+- Conditional formats: rules, top/bottom, duplicates, formulas, data bars, colour scales, icons
+- Sort, filter, remove duplicates, fill handle, find and replace, paste special, frozen panes, hidden rows and columns
+- Charts: column, stacked, bar, line, area, pie, doughnut, scatter
+- Tables with banding, a total row, automatic growth and references such as `Table1[Total]`
+- Pivot tables: rows, columns, values, filters, subtotals, refresh
+- Comments, links, pictures (PNG, JPEG), data validation with lists, limits, formulas and messages
+- Several selections at once (Ctrl/Cmd+click) for formatting, clearing and the figures in the status bar
+- Page setup, print area, repeated rows, PDF export with real text, printing
+- Sheet protection with a password as in Excel; cells can be left unlocked and single actions allowed
+- Markdown: opens `.md` files, exports the workbook, copies cells as a Markdown table and pastes such tables as cells
+- [Marp](https://marp.app) slides: File > Export as Marp slides writes one self-contained `.marp.md` with tables split over
+  slides and charts as pictures; opening a deck (`marp: true`) gives one sheet per slide
+- Undo for everything, light and dark, English and Japanese, touch
+
+Limits:
+
+- Macros are not run. The VBA project of an `.xlsm` file is kept when the file is saved as `.xlsm`.
+- Pivot tables are saved as plain cells for other programs; only bSheet can refresh them after opening the file again.
+- Printing makes a PDF and opens it in the PDF viewer of the system, or in the print dialog of the browser.
+- Markdown and Marp files are imported, not edited in place: saving asks for a new file. Pictures that are links, themes
+  and layout directives of a deck are not taken over. On slides a table ends after 120 rows and says how many are left.
+- `--convert` has no window to draw in, so charts become small tables there.
+- Not there: slicers, shapes, other chart kinds, links to other workbooks. When a file contains parts
+  that would be lost, the app says so before saving over it.
+
+## Command line
+
+    bSheet [FILE] [--sample sales|budget] [--dark] [--lang en|ja]
+    bSheet --eval '=SUM(SEQUENCE(10))' [FILE]
+    bSheet --cat FILE [SHEET]
+    bSheet --convert IN OUT        # xlsx, csv, tsv, md, marp.md
+    bSheet --shot OUT.png          # draw, save a picture, quit

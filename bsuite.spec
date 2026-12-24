@@ -1,0 +1,69 @@
+%{!?build_date:%global build_date %(TZ=Asia/Tokyo date +%Y%m%d)}
+Name:           bsuite
+Version:        %{build_date}
+Release:        b2
+Summary:        Seven desktop editors in one multicall executable
+License:        MPL-2.0 AND OFL-1.1 AND CC0-1.0
+Source0:        %{name}-%{version}.tar
+
+BuildRequires:  gcc
+BuildRequires:  binutils
+BuildRequires:  make
+BuildRequires:  desktop-file-utils
+BuildRequires:  shared-mime-info
+# The distro file triggers refresh both databases on install and removal.
+Requires:       desktop-file-utils
+Requires:       shared-mime-info
+BuildRequires:  pkgconfig(glfw3)
+BuildRequires:  pkgconfig(gl)
+
+%description
+bSuite provides bDesign, bIllust, bPdf, bPhoto, bPre, bSheet and bWord.
+Run bsuite --list to list the editors, or launch them by name.
+
+%prep
+%autosetup -p1
+
+%build
+# Localize each app's private symbols before the final link.
+%make_build bsuite CFLAGS="-Os -fPIE -fno-lto" SUITE_CATS=./cats
+
+%install
+%{__make} install-bsuite DESTDIR=%{buildroot} BINDIR=%{_bindir} DATADIR=%{_datadir}
+desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
+
+%check
+%{__make} check-bsuite check-desktop
+for app in $(./bsuite --list); do
+  cmd=$(echo "$app" | tr A-Z a-z)
+  for alias in "$app" "$cmd"; do
+    if [ "$app" = bPdf ]; then
+      %{buildroot}%{_bindir}/"$alias" list >/dev/null
+    else
+      %{buildroot}%{_bindir}/"$alias" --help >/dev/null
+    fi
+  done
+done
+
+%files
+%doc README.md
+%license luna-ui/LICENSE bDesign/data/LICENSE.txt
+%{_bindir}/bsuite
+%{_bindir}/b[Dd]esign
+%{_bindir}/b[Ii]llust
+%{_bindir}/b[Pp]df
+%{_bindir}/b[Pp]hoto
+%{_bindir}/b[Pp]re
+%{_bindir}/b[Ss]heet
+%{_bindir}/b[Ww]ord
+%{_datadir}/applications/*.desktop
+%{_datadir}/mime/packages/bsuite.xml
+%{_datadir}/bdesign/
+%{_datadir}/fonts/luna/
+
+%changelog
+* Thu Dec 24 2026 bSuite maintainers - 20261224-b2
+- Register the seven desktop editors and their supported document formats.
+
+* Thu Dec 24 2026 bSuite maintainers - 20261224-b1
+- Package the seven Linux applications as one multicall executable.

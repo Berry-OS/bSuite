@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bPdf
+GenericName=PDF Editor
+GenericName[ja]=PDF 編集
+Comment=View, annotate and organize PDF files
+Comment[ja]=PDF を表示し、注釈やページを編集します
+Exec=bpdf %f
+Icon=application-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;

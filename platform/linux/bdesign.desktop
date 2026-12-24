@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bDesign
+GenericName=Page Layout
+GenericName[ja]=ページレイアウト
+Comment=Design posters and publications
+Comment[ja]=ポスターや冊子をレイアウトします
+Exec=bdesign %f
+Icon=x-office-drawing
+Terminal=false
+Categories=Office;Publishing;
+MimeType=application/x-bsuite-bdesign;

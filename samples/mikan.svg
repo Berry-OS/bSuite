@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="640" viewBox="0 0 720 640">
+<title>Mikan, the harbor kitten</title>
+<rect width="720" height="640" fill="#73ded1"/>
+<circle cx="360" cy="319" r="272" fill="#fff1c5"/>
+<g fill="#ffffff">
+<path d="M79 93L89 130L122 139L89 148L79 185L68 148L37 139L68 130Z"/>
+<path d="M619 431L633 471L666 481L633 491L619 532L606 491L572 481L606 471Z"/>
+<path d="M627 65L634 90L659 97L634 104L627 130L620 104L595 97L620 90Z"/>
+</g>
+<g stroke="#302343" stroke-width="10" stroke-linejoin="round">
+<path d="M415 550C550 617 687 548 627 423C597 371 529 392 553 450C587 502 549 517 466 475Z" fill="#ff9a32"/>
+<path d="M553 449C529 389 601 372 627 423L638 451L570 476Z" fill="#fff7e4"/>
+<path d="M207 556Q192 423 288 392L429 390Q521 406 510 556Q415 600 207 556Z" fill="#ffac40"/>
+<path d="M271 559Q256 459 354 448Q463 447 441 565Z" fill="#fff7e4" stroke="none"/>
+<path d="M165 292Q112 185 159 92Q191 78 281 170Q361 144 432 167Q545 58 565 105Q597 201 557 287C647 547 72 551 165 292Z" fill="#ffa12f"/>
+</g>
+<path d="M174 226Q153 158 179 132L242 187Z M471 186L542 130Q560 160 544 226Z" fill="#ef716d"/>
+<path d="M161 356Q185 298 256 322Q323 349 355 231Q393 342 466 320Q537 300 562 348C535 504 195 514 161 356Z" fill="#fff9ea"/>
+<path d="M282 172Q288 215 316 229L313 165ZM345 163L359 212L379 162ZM406 165L403 226L437 170Z" fill="#dc602d"/>
+<g fill="#302343">
+<ellipse cx="257" cy="301" rx="34" ry="45"/><ellipse cx="464" cy="301" rx="34" ry="45"/>
+<path d="M341 340Q359 332 378 340Q373 358 360 358Q345 355 341 340Z"/>
+<path d="M323 373Q361 392 395 372Q362 455 323 373Z" fill="#ee7066"/>
+</g>
+<g fill="white"><circle cx="246" cy="286" r="12"/><circle cx="453" cy="286" r="12"/><circle cx="268" cy="320" r="6"/><circle cx="475" cy="320" r="6"/></g>
+<g fill="#fa9484"><ellipse cx="228" cy="361" rx="30" ry="13"/><ellipse cx="493" cy="361" rx="30" ry="13"/></g>
+<g fill="none" stroke="#302343" stroke-width="8" stroke-linecap="round">
+<path d="M307 364Q337 397 360 357Q381 397 410 364M201 350L108 331M202 378L120 393M522 350L612 331M521 378L605 393"/>
+<path d="M221 245Q235 231 253 234M459 234Q476 231 491 245"/>
+</g>
+<g stroke="#302343" stroke-width="9">
+<path d="M239 449Q351 489 474 449L468 485L363 543L243 482Z" fill="#f34c44"/>
+<circle cx="360" cy="498" r="26" fill="#ffcd3f"/>
+<path d="M341 499H379M360 500V516" fill="none"/>
+<path d="M174 550C178 497 266 491 284 548Q296 587 225 584Q169 582 174 550ZM435 550C444 496 529 495 545 548Q558 587 486 584Q429 582 435 550Z" fill="#fff7e4"/>
+</g>
+</svg>

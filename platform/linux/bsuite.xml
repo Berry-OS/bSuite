@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bsuite-bdesign">
+    <comment>bDesign page layout</comment>
+    <comment xml:lang="ja">bDesign ページレイアウト</comment>
+    <generic-icon name="x-office-drawing"/>
+    <glob pattern="*.bdesign"/>
+  </mime-type>
+  <mime-type type="image/x-bsuite-bphoto">
+    <comment>bPhoto layered image</comment>
+    <comment xml:lang="ja">bPhoto レイヤー画像</comment>
+    <generic-icon name="image-x-generic"/>
+    <glob pattern="*.bph"/>
+    <magic priority="70">
+      <match type="string" value="BPH1" offset="0"/>
+      <match type="string" value="BPH2" offset="0"/>
+    </magic>
+  </mime-type>
+  <mime-type type="image/vnd.adobe.photoshop">
+    <glob pattern="*.psb"/>
+  </mime-type>
+</mime-info>

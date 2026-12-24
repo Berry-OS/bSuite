@@ -1,0 +1,382 @@
+/*
+ * bWord
+ * Copyright (c) 2026 Yuichiro Nakada / MPL-2.0.
+ *
+ * word.h - bWord word processor engine (no UI; libc + the stb headers in luna-ui).
+ *
+ *   word.c  document model, editing, undo, tables, find; fonts, line breaking, pagination, hit testing;
+ *           DOCX / RTF / HTML / Markdown / TXT; reading Apple Pages; PDF export (every glyph is embedded, text stays selectable)
+ *   main.c  the luna-ui application with autosave
+ *
+ * Lengths in the model are twips (1/20 pt) as in Word; the layout works in points.
+ */
+#ifndef BWORD_WORD_H
+#define BWORD_WORD_H
+#include <stdio.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define WC_NAME "bWord"
+#define NO_COLOR 0xFFFFFFFFu            /* automatic colour / no fill; others are 0xRRGGBB */
+
+/* ── character and paragraph formats ───────────────────────────────── */
+enum { U_NONE, U_SINGLE, U_DOUBLE, U_DOTTED };
+enum { VA_BASE, VA_SUPER, VA_SUB };
+enum { K_TEXT, K_IMAGE, K_NOTE };       /* K_IMAGE / K_NOTE: the character is U+FFFC, obj says which */
+typedef struct CharFmt {
+  uint32_t color, hilite;
+  uint16_t font;                      /* interned name, str_id() */
+  uint16_t hps;                       /* half points */
+  uint16_t link;                      /* interned URL or "#bookmark"; 0 = none */
+  uint16_t obj;
+  uint8_t b, i, u, s, va, kind;
+  uint16_t cmt;                       /* interned comment, "author\x1f" "date\x1f" "text"; 0 = none */
+  uint16_t chg, zero;                 /* tracked change, "I" or "D" "\x1f" "author\x1f" "date"; 0 = none.
+                                           "B": an insertion that someone else deleted, with "\x1f" "author\x1f" "date" of the insertion behind it. zero pads: formats are compared as bytes */
+} CharFmt;
+enum { CF_B = 1, CF_I = 2, CF_U = 4, CF_S = 8, CF_VA = 16, CF_FONT = 32, CF_SIZE = 64, CF_COLOR = 128, CF_HILITE = 256, CF_LINK = 512, CF_CMT = 1024,
+       CF_LOOK = 511
+     };                 /* everything a style defines */
+
+enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
+enum { LS_NONE, LS_BULLET, LS_NUMBER };
+enum { TAB_LEFT, TAB_CENTER, TAB_RIGHT };
+#define MAX_TABS 8
+typedef struct {
+  int32_t pos;
+  uint8_t kind, leader, pad[2];
+} TabStop;
+typedef struct ParaFmt {
+  int32_t left, first, right, before, after;
+  int32_t line;                       /* percent of single spacing */
+  uint16_t num;                       /* list instance: paragraphs sharing it count together */
+  uint8_t style, align, list, lvl, pgbrk, keep, ntab, pad;
+  TabStop tab[MAX_TABS];
+} ParaFmt;
+enum { PF_ALIGN = 1, PF_LEFT = 2, PF_FIRST = 4, PF_RIGHT = 8, PF_BEFORE = 16, PF_AFTER = 32, PF_LINE = 64, PF_PGBRK = 128, PF_LIST = 256 };
+
+enum { ST_NORMAL, ST_H1, ST_H2, ST_H3, ST_TITLE, ST_SUBTITLE, ST_QUOTE, ST_CODE, ST_CAPTION, ST_TOC1, ST_TOC2, ST_TOC3, ST_COUNT };
+typedef struct {
+  CharFmt cf;
+  ParaFmt pf;
+} Style;
+extern const char *const style_label[ST_COUNT];       /* shown to the user */
+extern const char *const style_docx[ST_COUNT][2];     /* id, name in styles.xml */
+
+/* Interned strings and formats live for the whole process, so undo steps just keep the ids. */
+int str_id(const char *s);
+const char *str_get(int id);
+uint32_t fmt_id(const CharFmt *f);
+const CharFmt *fmt_get(uint32_t id);
+void fmt_merge(CharFmt *dst, const CharFmt *src, int mask);
+
+/* ── objects ───────────────────────────────────────────────────────── */
+typedef struct Image {
+  unsigned char *data;
+  int len;       /* the original file */
+  char ext[5];                        /* png, jpg, gif, bmp */
+  int pw, ph;                         /* pixels */
+  float w, h;                         /* shown size, points */
+  int src;                            /* entry that owns data */
+  int ref;                            /* interned "folder\x1f" "![...](...)" when it came from a Markdown file */
+  unsigned tex;                       /* for the UI */
+} Image;
+int image_add(const unsigned char *data, int len, float w, float h);   /* copies; 0 = not a picture */
+int image_resized(int id, float w, float h);
+int image_named(int id, int ref);
+Image *image_get(int id);
+struct Para;
+typedef struct Note {
+  char *text;
+  struct Para *para;
+  int no;
+} Note;
+int note_add(const char *utf8);
+Note *note_get(int id);
+
+/* ── paragraphs and tables ─────────────────────────────────────────── */
+typedef struct {
+  uint32_t c, f;
+} Ch;                  /* code point, fmt_id() */
+typedef struct PLay PLay;
+typedef struct Para {
+  int ref, n, cap;
+  Ch *t;
+  uint32_t ef;                        /* format of the paragraph mark */
+  uint32_t bm;                        /* bookmark number, "#_wc<n>"; 0 = none */
+  ParaFmt pf;
+  uint16_t md;                        /* interned, for Markdown: "`language", "####", "-" for front matter */
+  uint16_t mark;                      /* tracked change of the paragraph mark, as chg */
+  int tbl, row, col;                  /* tbl 0 = body text */
+  PLay *lay;                          /* cached line breaks */
+} Para;
+typedef struct {
+  uint8_t cs, rs;
+  uint32_t shade;
+} Cell;   /* cs 0: covered by a merged cell */
+#define MAX_TCOLS 63
+#define MAX_TROWS 4000
+typedef struct Table {
+  int ref, id, rows, cols;
+  int colw[MAX_TCOLS];
+  uint8_t borders, header;
+  Cell *c;
+} Table;
+#define CELL(t, r, k) ((t)->c[(r) * (t)->cols + (k)])
+
+typedef struct {
+  int p, o;
+} Pos;       /* paragraph, offset */
+#define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
+typedef struct {
+  int w, h, l, r, t, b, cols, gap, sep;
+} PageSetup;   /* twips; columns, space and line between them */
+int page_colw(const PageSetup *g);                    /* width of the text or of one column */
+typedef struct State {
+  Para **p;
+  int n;
+  Table **tb;
+  int ntb;
+  Style st[ST_COUNT];
+  PageSetup pg;
+  int title, hdr, ftr;                /* interned; {page} {pages} {title} {date} in hdr / ftr */
+  uint8_t hal, fal;
+  Pos car, anc;
+  unsigned rev;
+} State;
+typedef struct Layout Layout;
+typedef struct Doc {
+  State s;
+  State *undo, *redo;
+  int nundo, nredo;
+  int op;
+  Pos op_at;                  /* coalesces typing into one step */
+  unsigned rev_next, saved_rev;
+  int has_pend;
+  CharFmt pend;         /* format for the next typed character */
+  int aff;                            /* caret at a soft line end: stay on the upper line */
+  int track;                          /* record changes instead of just making them */
+  char lost[256];                     /* parts of the opened file that saving would drop */
+  Layout *L;
+  unsigned lrev;
+} Doc;
+
+Doc *doc_new(void);
+void doc_free(Doc *d);
+int  doc_dirty(const Doc *d);
+void doc_saved(Doc *d);
+/* Every change starts with doc_begin(); a non-zero op joins consecutive steps of the same kind. */
+void doc_begin(Doc *d, int op);
+int  doc_undo(Doc *d);
+int  doc_redo(Doc *d);
+
+Para *para_new(const Doc *d, int style);
+Para *para_ref(Para *p);
+void  para_free(Para *p);
+Para *para_w(Doc *d, int i);                           /* writable copy of paragraph i */
+void  para_put(Para *p, int at, const Ch *t, int n);
+void  para_del(Para *p, int at, int n);
+void  doc_insert_para(Doc *d, int at, Para *p);        /* takes the reference */
+void  doc_normalize(Doc *d);
+
+int  pos_cmp(Pos a, Pos b);
+int  has_sel(const Doc *d);
+void sel_range(const Doc *d, Pos *a, Pos *b);
+void set_caret(Doc *d, Pos p, int extend);
+CharFmt cur_fmt(const Doc *d);
+
+/* user level edits (each is one undo step) */
+void ed_type(Doc *d, uint32_t c);
+void ed_text(Doc *d, const char *utf8);
+void ed_enter(Doc *d);
+void ed_backspace(Doc *d);
+void ed_delete(Doc *d);
+void ed_char_fmt(Doc *d, const CharFmt *f, int mask);
+void ed_clear_fmt(Doc *d);
+void ed_para_fmt(Doc *d, const ParaFmt *f, int mask);
+void ed_style(Doc *d, int style);
+void ed_style_from_sel(Doc *d, int style);
+void ed_list(Doc *d, int kind);
+void ed_indent(Doc *d, int dir);
+void ed_object(Doc *d, int kind, int obj);
+void ed_link(Doc *d, const char *url, const char *text);
+int  comment_at(const Doc *d, Pos p, Pos *a, Pos *b);  /* the comment around p and the text it covers */
+int  comment_next(const Doc *d, Pos p, Pos *at);       /* first one starting after p, going round */
+void comment_parts(int id, char *who, size_t cap, char *when, size_t wcap, const char **text);
+void ed_comment(Doc *d, Pos a, Pos b, const char *who, const char *when, const char *text);  /* text "" removes it */
+/* tracked changes: inserted text is marked, deleted text stays and is marked */
+int  chg_kind(int id);                                 /* 'I', 'D' or 0; 'D' also for a deleted insertion */
+int  chg_origin(int id);                               /* the insertion under a deletion, or 0 */
+int  chg_join(int a, int b);                           /* an insertion and a deletion of the same thing */
+void chg_parts(int id, char *who, size_t cap, char *when, size_t wcap);
+int  chg_id(int kind, const char *who, const char *when);
+const char *author(void);                              /* whose name new changes and comments get */
+void author_set(const char *name);                     /* empty: back to the default */
+int  change_at(const Doc *d, Pos p, Pos *a, Pos *b);   /* the change at p, neighbours by the same author included */
+int  change_next(const Doc *d, Pos p, Pos *at);        /* as comment_next() */
+int  change_prev(const Doc *d, Pos p, Pos *at);
+int  ed_change(Doc *d, int accept);                    /* those in the selection or at the caret */
+int  ed_change_all(Doc *d, int accept);
+int  ed_autofmt(Doc *d);                               /* after typing: "# ", "- ", "1. ", "> ", **bold**, `code` */
+Doc *doc_final(const Doc *d);                          /* a copy with every change accepted */
+const CharFmt *chg_look(const CharFmt *f, CharFmt *tmp);   /* how a changed run is shown */
+void ed_page(Doc *d, const PageSetup *pg);
+void ed_header(Doc *d, const char *hdr, int hal, const char *ftr, int fal);
+void ed_toc(Doc *d);                                   /* insert or refresh the table of contents */
+void word_at(const Doc *d, Pos p, Pos *a, Pos *b);
+
+/* clipboard fragments */
+typedef struct Frag {
+  Para **p;
+  int n;
+  Table **tb;
+  int ntb;
+} Frag;
+Frag *frag_copy(const Doc *d);
+void  frag_free(Frag *f);
+void  ed_paste(Doc *d, const Frag *f);
+char *sel_text(const Doc *d);
+char *doc_text(const Doc *d);
+
+/* tables */
+Table *tbl_find(const Doc *d, int id);
+Table *tbl_new(Doc *d, int rows, int cols, int width); /* appended to the document's table list */
+int  tbl_first(const Doc *d, int id, int row, int col);
+int  tbl_last(const Doc *d, int id);
+void ed_table(Doc *d, int rows, int cols);
+enum { TB_ROW_ABOVE, TB_ROW_BELOW, TB_COL_LEFT, TB_COL_RIGHT, TB_DEL_ROW, TB_DEL_COL, TB_DEL, TB_MERGE, TB_SPLIT, TB_BORDERS, TB_HEADER };
+int  ed_table_op(Doc *d, int op);
+void ed_cell_shade(Doc *d, uint32_t rgb);
+void ed_col_width(Doc *d, int id, int col, int twips);
+int  ed_tab_cell(Doc *d, int dir);                     /* Tab in a table: next / previous cell */
+int  sel_cells(const Doc *d, int *r0, int *c0, int *r1, int *c1);  /* table id, 0 = not in one table */
+
+/* search */
+int  find_next(const Doc *d, const char *needle, int nocase, Pos from, int back, Pos *a, Pos *b);
+int  ed_replace_all(Doc *d, const char *needle, const char *with, int nocase);
+void ed_replace_sel(Doc *d, const char *with);
+typedef struct {
+  int chars, chars_ns, words, paras, notes;
+} Stats;
+void doc_stats(const Doc *d, Stats *s);
+
+/* unicode */
+int  u8_get(const char **s);                           /* next code point, 0 at the end */
+int  u8_put(char *o, uint32_t c);
+int  is_cjk(uint32_t c);
+
+typedef struct Buf {
+  char *p;
+  size_t n, cap;
+} Buf;
+void buf_add(Buf *b, const void *p, size_t n);
+void buf_str(Buf *b, const char *s);
+void buf_fmt(Buf *b, const char *f, ...);
+void buf_u8(Buf *b, uint32_t c);
+void *xalloc(size_t n);
+void *xrealloc(void *p, size_t n);
+
+/* ── layout ────────────────────────────────────────────────────────── */
+typedef struct PLine {
+  int a, b;                           /* characters [a, b) */
+  float x, w, avail;                  /* start from the text margin, natural width, room */
+  float asc, h;                       /* baseline from the top, height */
+  int gaps;                           /* places that take the justification space */
+  uint8_t brk;                        /* 1 end of paragraph or line break, 2 page break */
+} PLine;
+struct PLay {
+  float w;
+  int nl;
+  PLine *l;
+  float label;
+};
+typedef struct VLine {
+  int p, li, page;
+  float x, y;
+  int rep, col;
+} VLine;   /* rep: repeated header row */
+typedef struct VBox {
+  int page, tbl, row, col;
+  float x, y, w, h;
+  uint32_t shade;
+  int borders;
+} VBox;
+typedef struct VNote {
+  int page, id, no;
+  float x, y, h;
+} VNote;
+struct Layout {
+  VLine *v;
+  int nv, cv;
+  VBox *b;
+  int nb, cb;
+  VNote *nt;
+  int nnt, cnt;
+  int npages;
+  int *pv;                            /* first line of each page, npages + 1 entries */
+  char (*label)[16];
+  int nlabel;      /* list label of each paragraph */
+  float pw, ph, ml, mt, tw, th;       /* page, margins, text area */
+  int cols;
+  float cw, gap;            /* columns: width and space */
+};
+Layout *doc_layout(Doc *d);                            /* up to date layout, owned by the document */
+void  layout_free(Layout *L);
+void  plan_free(PLay *l);
+const PLine *vline(const Doc *d, const VLine *v);
+float *line_xs(const Para *p, const PLine *l);         /* x of every character and the end; reused buffer */
+int   find_vline(const Doc *d, Pos p, int aff);
+int   caret_rect(Doc *d, Pos p, int aff, int *page, float *x, float *y, float *h);   /* returns the index in Layout.v */
+Pos   hit_test(Doc *d, int page, float x, float y, int *aff);
+Pos   move_vert(Doc *d, Pos p, int dir, float *goal, int *aff);
+Pos   line_edge(Doc *d, Pos p, int end, int *aff);
+void  expand_tokens(const Doc *d, const char *s, int page, int pages, char *out, size_t cap);
+
+/* ── fonts ─────────────────────────────────────────────────────────── */
+typedef struct Face Face;
+typedef struct {
+  Face *face;
+  int glyph;
+  float adv;
+  uint8_t sb, si;
+} GRef;  /* adv in em; synthetic bold / italic */
+extern unsigned char *(*font_resource)(const char *path, size_t *n);        /* set by the UI: bundled files */
+extern unsigned char *(*font_role)(int role, size_t *n);                    /* system face by LUNA_FONT_* role */
+GRef  font_glyph(int font, int b, int i, uint32_t cp);
+void  font_metrics(int font, int b, int i, float *asc, float *height);      /* em */
+int   font_serif(const char *name);
+typedef struct {
+  uint8_t op;
+  float x, y, cx, cy, cx1, cy1;
+} Seg;           /* 'M' 'L' 'Q' 'C', em units, y up */
+int   glyph_outline(const GRef *g, Seg **out);                              /* malloc'd */
+unsigned char *glyph_bitmap(const GRef *g, float px, float subx, int *w, int *h, int *xoff, int *yoff);
+void  glyph_bitmap_free(unsigned char *p);
+int   face_id(const Face *f);
+extern const char *const font_list[];                                       /* NULL terminated */
+float text_width(const char *utf8, int font, float pt);
+
+/* ── files ─────────────────────────────────────────────────────────── */
+Doc *doc_open(const char *path, char *err, size_t cap);                     /* by extension and content */
+int  doc_save(Doc *d, const char *path, char *err, size_t cap);             /* docx rtf html txt pdf, by extension */
+Doc *docx_read(const unsigned char *p, size_t n);
+void docx_write(const Doc *d, Buf *out);
+Doc *rtf_read(const unsigned char *p, size_t n);
+void rtf_write(const Doc *d, Buf *out);
+Doc *html_read(const unsigned char *p, size_t n);
+void html_write(const Doc *d, Buf *out);
+void md_write(const Doc *d, Buf *out, const char *dir);
+Doc *md_read(const unsigned char *p, size_t n, const char *dir);          /* dir: where its pictures are, with the final slash */
+Doc *txt_read(const unsigned char *p, size_t n);
+Doc *pages_read(const unsigned char *p, size_t n, const char *dir, char *err, size_t cap);   /* Apple Pages; dir: the folder, if it is one */
+void pdf_write(Doc *d, Buf *out);
+unsigned char *img_rgba(const unsigned char *data, int len, int *w, int *h);
+int  zlib_pack(const void *p, size_t n, Buf *out);
+unsigned char *file_read(const char *path, size_t *n);
+FILE *file_open(const char *path, const char *mode);                        /* these take UTF-8 on Windows, too */
+int  file_replace(const char *from, const char *to);
+void file_remove(const char *path);
+void doc_pack(const Doc *d, const char *path, Buf *out);                    /* a copy for autosave; path tells the format that keeps most */
+Doc *doc_unpack(const unsigned char *p, size_t n, const char *path);
+const char *path_ext(const char *path);
+#endif

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!--
+  bPdf
+  Copyright (c) 2026 Yuichiro Nakada / MPL-2.0.
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<!-- the page may load its own files only: a PDF cannot leave the browser -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' blob: data:">
+<title>bPdf</title>
+<link rel="icon" href="icon.svg">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#f4f5f9;color:#69718a;font:15px system-ui,sans-serif}
+@media (prefers-color-scheme:dark){html,body{background:#14161d;color:#9aa2b8}}
+canvas{display:block;width:100vw;height:100vh;height:100dvh;outline:none;touch-action:none}
+#load{position:fixed;inset:0;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;pointer-events:none}
+#load img{width:84px}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<div id="load"><img src="icon.svg" alt=""><div id="msg">bPdf</div></div>
+<script>
+const msg = document.getElementById('msg'), ja = navigator.language.startsWith('ja');
+var Module = {
+  canvas: document.getElementById('canvas'),
+  setStatus(t) { const m = /\((\d+)\/(\d+)\)/.exec(t); if (m && +m[2]) msg.textContent = Math.round(100 * m[1] / m[2]) + ' %'; },
+  onRuntimeInitialized() { document.getElementById('load').remove(); },
+  onAbort(e) { document.body.innerHTML = '<div id="load"><div>' + (ja ? 'メモリ不足などで停止しました。再読み込みしてください。' : 'bPdf has stopped, perhaps out of memory. Please reload the page.') + '</div></div>'; }
+};
+</script>
+<script src="bpdf.js" async></script>
+</body>
+</html>

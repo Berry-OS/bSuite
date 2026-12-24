@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="640" viewBox="0 0 720 640">
+<title>Yuki, the observatory owl</title>
+<rect width="720" height="640" fill="#20204c"/>
+<circle cx="360" cy="320" r="270" fill="#5358b7"/>
+<path d="M241 109Q116 208 219 327Q51 228 241 109Z" fill="#ffcf5a"/>
+<g fill="#fff4be">
+<path d="M524 46L535 89L573 101L535 112L524 156L512 112L474 101L512 89Z"/>
+<path d="M94 343L104 375L135 386L104 395L94 432L83 395L50 386L83 375Z"/>
+<path d="M620 243L629 275L661 286L629 295L620 326L610 295L580 286L610 275Z"/>
+<circle cx="102" cy="205" r="6"/><circle cx="283" cy="108" r="8"/><circle cx="651" cy="416" r="8"/><circle cx="444" cy="69" r="6"/><circle cx="597" cy="183" r="6"/>
+</g>
+<g stroke="#1a193d" stroke-width="11" stroke-linejoin="round">
+<path d="M205 342C126 583 583 591 515 341Z" fill="#d4cff7"/>
+<path d="M213 332Q116 376 139 490Q208 487 252 392M495 339Q604 363 574 483Q512 475 469 402" fill="#b6b6ee"/>
+<path d="M186 220Q220 151 310 146L295 116L355 141L393 102L390 144Q517 148 544 251C613 483 81 489 186 220Z" fill="#fff9ee"/>
+<path d="M117 536Q331 506 611 532L601 562Q368 545 123 573Z" fill="#ad6b58"/>
+<path d="M266 518Q301 488 330 518Q328 576 298 540Q269 573 266 518ZM393 518Q429 488 455 518Q453 576 425 540Q395 573 393 518Z" fill="#ffc34a"/>
+</g>
+<g fill="#e4ddfc"><circle cx="277" cy="283" r="84"/><circle cx="445" cy="283" r="84"/></g>
+<g fill="#1a193d"><circle cx="281" cy="282" r="60"/><circle cx="439" cy="282" r="60"/></g>
+<g fill="#ffc64d"><circle cx="281" cy="282" r="50"/><circle cx="439" cy="282" r="50"/></g>
+<g fill="#1a193d"><circle cx="283" cy="277" r="37"/><circle cx="437" cy="277" r="37"/></g>
+<g fill="#fff"><circle cx="267" cy="260" r="14"/><circle cx="420" cy="260" r="14"/><circle cx="298" cy="289" r="6"/><circle cx="452" cy="289" r="6"/></g>
+<path d="M339 323Q360 294 381 323L360 351Z" fill="#ffb339" stroke="#1a193d" stroke-width="7" stroke-linejoin="round"/>
+<g fill="#f79aa6"><ellipse cx="244" cy="353" rx="25" ry="10"/><ellipse cx="476" cy="353" rx="25" ry="10"/></g>
+<path d="M235 389Q344 431 489 389L481 424Q352 463 240 426Z" fill="#42ddcf" stroke="#1a193d" stroke-width="9"/>
+<path d="M460 412Q563 362 662 444L601 447L616 483Q538 435 460 450Z" fill="#42ddcf" stroke="#1a193d" stroke-width="9" stroke-linejoin="round"/>
+<path d="M361 394L373 417L400 419L380 437L385 464L361 450L337 464L341 437L322 419L349 417Z" fill="#ffcd4a" stroke="#1a193d" stroke-width="7"/>
+<path d="M302 467Q315 489 328 467M393 467Q406 489 419 467M348 482Q361 504 374 482" fill="none" stroke="#9995db" stroke-width="8" stroke-linecap="round"/>
+</svg>

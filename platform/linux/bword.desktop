@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bWord
+GenericName=Word Processor
+GenericName[ja]=ワープロ
+Comment=Write and format documents
+Comment[ja]=文書を作成し、書式を整えます
+Exec=bword %f
+Icon=x-office-document
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.docx;application/rtf;application/vnd.apple.pages;text/plain;text/markdown;text/html;
