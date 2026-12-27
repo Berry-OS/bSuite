@@ -32,107 +32,20 @@
  * ════════════════════════════════════════════════════════════════════ */
 #define MAX_UNDO 400
 enum { OP_NONE, OP_TYPE, OP_BACK, OP_DEL };
+#include "../common/buf.h"
+#include "../common/text.h"
 
 /* ── memory, strings ───────────────────────────────────────────────── */
-void *xrealloc(void *p, size_t n) {
-  void *q = realloc(p, n ? n : 1);
-  if (!q) {
-    fputs("out of memory\n", stderr);
-    abort();
-  }
-  return q;
-}
-void *xalloc(size_t n) {
-  void *p = xrealloc(NULL, n);
-  memset(p, 0, n ? n : 1);
-  return p;
-}
 static char *xstrdup(const char *s) {
   size_t n = strlen(s) + 1;
   return memcpy(xrealloc(NULL, n), s, n);
 }
 
-void buf_add(Buf *b, const void *p, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) * 3 / 2 + 64;
-    b->p = xrealloc(b->p, b->cap);
-  }
-  if (n) memcpy(b->p + b->n, p, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-void buf_str(Buf *b, const char *s) {
-  buf_add(b, s, strlen(s));
-}
 void buf_u8(Buf *b, uint32_t c) {
   char t[4];
   buf_add(b, t, (size_t)u8_put(t, c));
 }
-void buf_fmt(Buf *b, const char *f, ...) {
-  char t[1024];
-  va_list ap;
-  int n;
-  va_start(ap, f);
-  n = vsnprintf(t, sizeof t, f, ap);
-  va_end(ap);
-  if (n < (int)sizeof t) {
-    if (n > 0) buf_add(b, t, (size_t)n);
-    return;
-  }
-  char *q = xalloc((size_t)n + 1);
-  va_start(ap, f);
-  vsnprintf(q, (size_t)n + 1, f, ap);
-  va_end(ap);
-  buf_add(b, q, (size_t)n);
-  free(q);
-}
 
-int u8_get(const char **s) {
-  const unsigned char *p = (const unsigned char *)*s;
-  int c = p[0], n, i;
-  if (!c) return 0;
-  if (c < 0x80) {
-    *s += 1;
-    return c;
-  }
-  n = c >= 0xF0 && c < 0xF8 ? 3 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xC2 && c < 0xE0 ? 1 : 0;
-  if (!n) {
-    *s += 1;
-    return 0xFFFD;
-  }
-  c &= 0x3F >> n;
-  for (i = 1; i <= n; i++) {
-    if ((p[i] & 0xC0) != 0x80) {
-      *s += i;
-      return 0xFFFD;
-    }
-    c = c << 6 | (p[i] & 0x3F);
-  }
-  *s += n + 1;
-  return c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) || !c ? 0xFFFD : c;
-}
-int u8_put(char *o, uint32_t c) {
-  if (c < 0x80) {
-    o[0] = (char)c;
-    return 1;
-  }
-  if (c < 0x800) {
-    o[0] = (char)(0xC0 | c >> 6);
-    o[1] = (char)(0x80 | (c & 63));
-    return 2;
-  }
-  if (c < 0x10000) {
-    o[0] = (char)(0xE0 | c >> 12);
-    o[1] = (char)(0x80 | (c >> 6 & 63));
-    o[2] = (char)(0x80 | (c & 63));
-    return 3;
-  }
-  o[0] = (char)(0xF0 | c >> 18);
-  o[1] = (char)(0x80 | (c >> 12 & 63));
-  o[2] = (char)(0x80 | (c >> 6 & 63));
-  o[3] = (char)(0x80 | (c & 63));
-  return 4;
-}
 int is_cjk(uint32_t c) {
   return (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) ||
          (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x20000 && c <= 0x3FFFF);
@@ -376,10 +289,10 @@ static void default_styles(State *s) {
     uint32_t col;
     int al, left, before, after, line, keep;
   } D[ST_COUNT] = {
-    {21, 0, 0, NO_COLOR, AL_JUSTIFY, 0, 0, 0, 115, 0},   {32, 1, 0, 0x1F3D2B, AL_LEFT, 0, 360, 120, 115, 1}, {26, 1, 0, 0x2C5A3F, AL_LEFT, 0, 280, 80, 115, 1},
-    {23, 1, 0, 0x3E6B50, AL_LEFT, 0, 200, 60, 115, 1},   {52, 1, 0, 0x1F3D2B, AL_CENTER, 0, 0, 160, 110, 1}, {26, 0, 0, 0x6B7280, AL_CENTER, 0, 0, 320, 115, 0},
-    {21, 0, 1, 0x4B5563, AL_LEFT, 720, 120, 120, 115, 0}, {19, 0, 0, 0x334155, AL_LEFT, 240, 60, 60, 110, 0}, {18, 1, 0, 0x4B5563, AL_CENTER, 0, 60, 160, 115, 0},
-    {21, 0, 0, NO_COLOR, AL_LEFT, 0, 60, 20, 115, 0},    {21, 0, 0, NO_COLOR, AL_LEFT, 320, 20, 20, 115, 0}, {21, 0, 0, NO_COLOR, AL_LEFT, 640, 20, 20, 115, 0}
+    {21, 0, 0, NO_COLOR, AL_JUSTIFY, 0, 0, 0, 100, 0},   {32, 1, 0, 0x1F3D2B, AL_LEFT, 0, 360, 120, 100, 1}, {26, 1, 0, 0x2C5A3F, AL_LEFT, 0, 280, 80, 100, 1},
+    {23, 1, 0, 0x3E6B50, AL_LEFT, 0, 200, 60, 100, 1},   {52, 1, 0, 0x1F3D2B, AL_CENTER, 0, 0, 160, 100, 1}, {26, 0, 0, 0x6B7280, AL_CENTER, 0, 0, 320, 100, 0},
+    {21, 0, 1, 0x4B5563, AL_LEFT, 720, 120, 120, 100, 0}, {19, 0, 0, 0x334155, AL_LEFT, 240, 60, 60, 110, 0}, {18, 1, 0, 0x4B5563, AL_CENTER, 0, 60, 160, 100, 0},
+    {21, 0, 0, NO_COLOR, AL_LEFT, 0, 60, 20, 100, 0},    {21, 0, 0, NO_COLOR, AL_LEFT, 320, 20, 20, 100, 0}, {21, 0, 0, NO_COLOR, AL_LEFT, 640, 20, 20, 100, 0}
   };
   int i, body = str_id("游明朝"), head = str_id("游ゴシック"), code = str_id("Courier New");
   for (i = 0; i < ST_COUNT; i++) {
@@ -396,7 +309,7 @@ static void default_styles(State *s) {
     t->pf.left = D[i].left;
     t->pf.before = D[i].before;
     t->pf.after = D[i].after;
-    t->pf.line = D[i].line;
+    t->pf.line = LINE_PCT(D[i].line);
     t->pf.keep = (uint8_t)D[i].keep;
   }
 }
@@ -404,7 +317,7 @@ Doc *doc_new(void) {
   Doc *d = xalloc(sizeof *d);
   default_styles(&d->s);
   d->s.pg = (PageSetup) {
-    11906, 16838, 1701, 1701, 1701, 1701, 1, 425, 0
+    11906, 16838, 1701, 1701, 1701, 1701, 1, 425, 0, 0, 0
   };      /* A4, 30 mm */
   d->s.hal = AL_RIGHT;
   d->s.fal = AL_CENTER;
@@ -1291,7 +1204,10 @@ void ed_para_fmt(Doc *d, const ParaFmt *f, int m) {
     if (m & PF_RIGHT) q->right = f->right < 0 ? 0 : f->right;
     if (m & PF_BEFORE) q->before = f->before;
     if (m & PF_AFTER) q->after = f->after;
-    if (m & PF_LINE) q->line = f->line;
+    if (m & PF_LINE) {
+      q->line = f->line;
+      q->rule = f->rule;
+    }
     if (m & PF_PGBRK) q->pgbrk = f->pgbrk;
   }
 }
@@ -2278,361 +2194,18 @@ struct Face {
 unsigned char *(*font_resource)(const char *, size_t *);
 unsigned char *(*font_role)(int, size_t *);
 
-/* Candidates by file name, best first; "name#n" picks a face of a collection. */
-#define SANS_R "Arial.ttf|LiberationSans-Regular.ttf|Arimo-Regular.ttf|DejaVuSans.ttf|NotoSans-Regular.ttf|Roboto-Regular.ttf|Inter-Regular.ttf"
-#define SANS_B "Arial Bold.ttf|arialbd.ttf|LiberationSans-Bold.ttf|Arimo-Bold.ttf|DejaVuSans-Bold.ttf|NotoSans-Bold.ttf|Roboto-Bold.ttf"
-#define SANS_I "Arial Italic.ttf|ariali.ttf|LiberationSans-Italic.ttf|DejaVuSans-Oblique.ttf|Roboto-Italic.ttf"
-#define SANS_BI "Arial Bold Italic.ttf|arialbi.ttf|LiberationSans-BoldItalic.ttf|DejaVuSans-BoldOblique.ttf|Roboto-BoldItalic.ttf"
-#define SERIF_R "Times New Roman.ttf|times.ttf|LiberationSerif-Regular.ttf|Tinos-Regular.ttf|DejaVuSerif.ttf|NotoSerif-Regular.ttf|BIZUDPMincho-Regular.ttf"
-#define SERIF_B "Times New Roman Bold.ttf|timesbd.ttf|LiberationSerif-Bold.ttf|DejaVuSerif-Bold.ttf|NotoSerif-Bold.ttf"
-#define SERIF_I "Times New Roman Italic.ttf|timesi.ttf|LiberationSerif-Italic.ttf|DejaVuSerif-Italic.ttf|NotoSerif-Italic.ttf"
-#define SERIF_BI "Times New Roman Bold Italic.ttf|timesbi.ttf|LiberationSerif-BoldItalic.ttf|DejaVuSerif-BoldItalic.ttf|NotoSerif-BoldItalic.ttf"
-#define MONO_R "Courier New.ttf|cour.ttf|LiberationMono-Regular.ttf|DejaVuSansMono.ttf|DroidSansMono.ttf|FiraCode-Regular.ttf|CJK-Regular.ttf"
-#define MONO_B "Courier New Bold.ttf|courbd.ttf|LiberationMono-Bold.ttf|DejaVuSansMono-Bold.ttf|FiraCode-Bold.ttf"
-#define MONO_I "Courier New Italic.ttf|couri.ttf|LiberationMono-Italic.ttf|DejaVuSansMono-Oblique.ttf"
-#define MONO_BI "Courier New Bold Italic.ttf|courbi.ttf|LiberationMono-BoldItalic.ttf|DejaVuSansMono-BoldOblique.ttf"
-#define GOTHIC_R "ヒラギノ角ゴシック W3.ttc|YuGothM.ttc|YuGothR.ttc|meiryo.ttc|msgothic.ttc|NotoSansCJK-Regular.ttc|NotoSansCJKjp-Regular.otf|NotoSansJP-Regular.ttf|NotoSansJP-Regular.otf|ipaexg.ttf|ipagp.ttf|TakaoPGothic.ttf|VL-PGothic-Regular.ttf|DroidSansFallbackFull.ttf|DroidSansFallback.ttf|CJK-Regular.ttf"
-#define GOTHIC_B "ヒラギノ角ゴシック W6.ttc|YuGothB.ttc|meiryob.ttc|NotoSansCJK-Bold.ttc|NotoSansCJKjp-Bold.otf|NotoSansJP-Bold.ttf"
-#define MINCHO_R "ヒラギノ明朝 ProN.ttc|yumin.ttf|msmincho.ttc|NotoSerifCJK-Regular.ttc|NotoSerifCJKjp-Regular.otf|NotoSerifJP-Regular.ttf|NotoSerifJP-Regular.otf|ipaexm.ttf|ipamp.ttf|TakaoPMincho.ttf|BIZUDPMincho-Regular.ttf"
-#define MINCHO_B "ヒラギノ明朝 ProN.ttc#2|yumindb.ttf|NotoSerifCJK-Bold.ttc|NotoSerifCJKjp-Bold.otf|NotoSerifJP-Bold.ttf"
-enum { G_SANS, G_SERIF, G_MONO, G_GOTHIC, G_MINCHO, G_SYMBOL, G_COUNT };
-static const char *const generic[G_COUNT][4] = { {SANS_R, SANS_B, SANS_I, SANS_BI}, {SERIF_R, SERIF_B, SERIF_I, SERIF_BI}, {MONO_R, MONO_B, MONO_I, MONO_BI},
-  {GOTHIC_R, GOTHIC_B, "", ""}, {MINCHO_R, MINCHO_B, "", ""}, {"Arial Unicode.ttf|seguisym.ttf|Apple Symbols.ttf|DejaVuSans.ttf|NotoSansSymbols2-Regular.ttf|NotoSansSymbols-Regular-Subsetted.ttf", "", "", ""}
-};
-static const struct {
-  const char *name;
-  int g;
-  const char *f[4];
-} FONTS[] = {
-  {"游明朝|Yu Mincho|YuMincho", G_MINCHO, {"yumin.ttf|YuMincho.ttc", "yumindb.ttf", "", ""}},
-  {"游ゴシック|Yu Gothic|YuGothic|游ゴシック Light", G_GOTHIC, {"YuGothM.ttc|YuGothR.ttc|YuGothic-Medium.otf", "YuGothB.ttc|YuGothic-Bold.otf", "", ""}},
-  {"ＭＳ 明朝|MS Mincho|ＭＳ Ｐ明朝|MS PMincho", G_MINCHO, {"msmincho.ttc", "", "", ""}},
-  {"ＭＳ ゴシック|MS Gothic|ＭＳ Ｐゴシック|MS PGothic", G_GOTHIC, {"msgothic.ttc", "", "", ""}},
-  {"メイリオ|Meiryo|Meiryo UI", G_GOTHIC, {"meiryo.ttc", "meiryob.ttc", "", ""}},
-  {"Arial|Helvetica", G_SANS, {SANS_R, SANS_B, SANS_I, SANS_BI}},
-  {"Calibri", G_SANS, {"calibri.ttf|Carlito-Regular.ttf", "calibrib.ttf|Carlito-Bold.ttf", "calibrii.ttf|Carlito-Italic.ttf", "calibriz.ttf|Carlito-BoldItalic.ttf"}},
-  {"Verdana", G_SANS, {"Verdana.ttf", "Verdana Bold.ttf|verdanab.ttf", "Verdana Italic.ttf|verdanai.ttf", "Verdana Bold Italic.ttf|verdanaz.ttf"}},
-  {"Times New Roman|Times", G_SERIF, {SERIF_R, SERIF_B, SERIF_I, SERIF_BI}},
-  {"Georgia", G_SERIF, {"Georgia.ttf", "Georgia Bold.ttf|georgiab.ttf", "Georgia Italic.ttf|georgiai.ttf", "Georgia Bold Italic.ttf|georgiaz.ttf"}},
-  {"Courier New|Courier", G_MONO, {MONO_R, MONO_B, MONO_I, MONO_BI}},
-};
 const char *const font_list[] = { "游明朝", "游ゴシック", "ＭＳ 明朝", "ＭＳ ゴシック", "メイリオ", "Arial", "Calibri", "Verdana", "Times New Roman", "Georgia", "Courier New", NULL };
 
-unsigned char *file_read(const char *path, size_t *n) {
-  FILE *f = fopen(path, "rb");
-  long len;
-  unsigned char *p = NULL;
-  *n = 0;
-  if (!f) return NULL;
-  if (!fseek(f, 0, SEEK_END) && (len = ftell(f)) >= 0 && len < 0x40000000 && !fseek(f, 0, SEEK_SET)) {
-    p = xrealloc(NULL, (size_t)len + 1);
-    if (fread(p, 1, (size_t)len, f) != (size_t)len) {
-      free(p);
-      p = NULL;
-    }
-    else {
-      p[len] = 0;
-      *n = (size_t)len;
-    }
-  }
-  fclose(f);
-  return p;
-}
 
-static char **g_ff;
-static int g_nff = -1;            /* every font file found below the font directories */
-#ifndef _WIN32
-static void scan(const char *dir, int depth) {
-  DIR *h = opendir(dir);
-  struct dirent *e;
-  char p[1024];
-  if (!h) return;
-  while ((e = readdir(h)) && g_nff < 20000) {
-    const char *x = strrchr(e->d_name, '.');
-    if (e->d_name[0] == '.') continue;
-    if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
-    if (x && (!strcmp(x, ".ttf") || !strcmp(x, ".ttc") || !strcmp(x, ".otf") || !strcmp(x, ".TTF") || !strcmp(x, ".TTC"))) {
-      if (g_nff % 256 == 0) g_ff = xrealloc(g_ff, sizeof *g_ff * (size_t)(g_nff + 256));
-      g_ff[g_nff] = xrealloc(NULL, strlen(p) + 1);
-      strcpy(g_ff[g_nff++], p);
-    } else if (depth > 0) scan(p, depth - 1);
-  }
-  closedir(h);
-}
-#endif
-static int same_name(const char *a, const char *b) {
-  for (; *a && *b; a++, b++) {
-    int x = *a | (*a >= 'A' && *a <= 'Z' ? 32 : 0), y = *b | (*b >= 'A' && *b <= 'Z' ? 32 : 0);
-    if (x != y) return 0;
-  }
-  return *a == *b;
-}
-static unsigned char *load_named(const char *name, size_t *n) {
-  char p[1024];
-  unsigned char *d;
-#ifdef _WIN32
-  const char *w = getenv("WINDIR"), *l = getenv("LOCALAPPDATA");
-  snprintf(p, sizeof p, "%s\\Fonts\\%s", w ? w : "C:\\Windows", name);
-  if ((d = file_read(p, n))) return d;
-  if (l) {
-    snprintf(p, sizeof p, "%s\\Microsoft\\Windows\\Fonts\\%s", l, name);
-    if ((d = file_read(p, n))) return d;
-  }
-#else
-  static const char *const dirs[] = { "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/system/fonts", NULL };
-  int i;
-  for (i = 0; dirs[i]; i++) {
-    snprintf(p, sizeof p, "%s/%s", dirs[i], name);
-    if ((d = file_read(p, n))) return d;
-  }
-  if (g_nff < 0) {
-    const char *home = getenv("HOME");
-    g_nff = 0;
-    scan("/usr/share/fonts", 6);
-    scan("/usr/local/share/fonts", 6);
-    if (home) {
-      snprintf(p, sizeof p, "%s/.local/share/fonts", home);
-      scan(p, 4);
-      snprintf(p, sizeof p, "%s/.fonts", home);
-      scan(p, 4);
-      snprintf(p, sizeof p, "%s/Library/Fonts", home);
-      scan(p, 2);
-    }
-  }
-  for (i = 0; i < g_nff; i++) {
-    const char *b = strrchr(g_ff[i], '/');
-    if (same_name(b + 1, name) && (d = file_read(g_ff[i], n))) return d;
-  }
-#endif
-  if (font_resource) {
-    snprintf(p, sizeof p, "fonts/%s", name);
-    if ((d = font_resource(p, n))) return d;
-  }
-  return NULL;
-}
-
-static Face **g_face;
-static int g_nface;
-static Face *face_from(const char *key, unsigned char *data, int index) {
-  Face *f = xalloc(sizeof *f);
-  int a, d, g, off;
-  f->key = xrealloc(NULL, strlen(key) + 1);
-  strcpy(f->key, key);
-  f->id = g_nface;
-  f->idx = index;
-  if (data) {
-    off = stbtt_GetFontOffsetForIndex(data, index);
-    if (off < 0) off = stbtt_GetFontOffsetForIndex(data, 0);
-    if (off >= 0 && stbtt_InitFont(&f->f, data, off)) {
-      f->ok = 1;
-      f->em = stbtt_ScaleForMappingEmToPixels(&f->f, 1);
-      stbtt_GetFontVMetrics(&f->f, &a, &d, &g);
-      /* Fonts disagree wildly about line gaps; keep the pitch in the range printed text uses. */
-      float h = (float)(a - d + g) * f->em, box = (float)(a - d) * f->em;
-      h = h < 1.17f ? 1.17f : h > 1.42f ? 1.42f : h;
-      f->height = h;
-      f->asc = (float)a * f->em + (h - box) / 2;
-    } else free(data);
-  }
-  g_face = xrealloc(g_face, sizeof *g_face * (size_t)(g_nface + 1));
-  return g_face[g_nface++] = f;
-}
-static Face *face_named(const char *spec) {
-  char key[256], *h;
-  int i, idx = 0;
-  size_t n;
-  snprintf(key, sizeof key, "%s", spec);
-  for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, key)) return g_face[i];
-  if ((h = strrchr(key, '#'))) {
-    idx = atoi(h + 1);
-    *h = 0;
-  }
-  unsigned char *d = load_named(key, &n);
-  if (h) *h = '#';
-  return face_from(key, d, idx);
-}
-static Face *face_first(const char *list) {
-  char one[256];
-  const char *e;
-  for (; *list; list = *e ? e + 1 : e) {
-    size_t n;
-    if (!(e = strchr(list, '|'))) e = list + strlen(list);
-    n = (size_t)(e - list);
-    if (n >= sizeof one) continue;
-    memcpy(one, list, n);
-    one[n] = 0;
-    Face *f = face_named(one);
-    if (f->ok) return f;
-  }
-  return NULL;
-}
-static Face *face_role(int role) {
-  char key[32];
-  int i;
-  size_t n = 0;
-  snprintf(key, sizeof key, "role:%d", role);
-  for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, key)) return g_face[i]->ok ? g_face[i] : NULL;
-  if (!font_role) return NULL;
-  Face *f = face_from(key, font_role(role, &n), 0);
-  return f->ok ? f : NULL;
-}
+#include "../common/hint.h"
+#define WORD_METRICS
+#include "../common/fonts.h"
 int face_id(const Face *f) {
   return f->id;
-}
-
-/* ── font families ─────────────────────────────────────────────────── */
-typedef struct {
-  Face *f;
-  uint8_t sb, si;
-} Slot;
-typedef struct {
-  uint32_t cp;
-  GRef g;
-} GHash;
-typedef struct {
-  int font, b, i, n;
-  Slot s[8];
-  GHash *h;
-  int hc, hn;
-} Fam;
-static Fam **g_fam;
-static int g_nfam;
-
-static int in_list(const char *list, const char *name) {
-  size_t n = strlen(name), k;
-  for (;; list += k + 1) {
-    const char *e = strchr(list, '|');
-    k = e ? (size_t)(e - list) : strlen(list);
-    if (k == n && !strncmp(list, name, n)) return 1;
-    if (!e) return 0;
-  }
-}
-static int guess(const char *s) {
-  static const char *const serif[] = { "明朝", "Mincho", "Serif", "Times", "Georgia", "Cambria", "Century", "Garamond", "Roman", "Palatino", "Book", "教科書", NULL };
-  static const char *const mono[] = { "Courier", "Consol", "Mono", "Menlo", "Code", "Monaco", NULL };
-  static const char *const jp[] = { "ゴシック", "Gothic", "メイリオ", "Meiryo", "角ゴ", "Sans CJK", "Sans JP", "BIZ", NULL };
-  int i, g = G_SANS;
-  for (i = 0; jp[i]; i++) if (strstr(s, jp[i])) g = G_GOTHIC;
-  for (i = 0; mono[i]; i++) if (strstr(s, mono[i])) g = G_MONO;
-  for (i = 0; serif[i]; i++) if (strstr(s, serif[i]) && !strstr(s, "Sans")) g = (unsigned char)s[0] >= 0x80 || strstr(s, "Mincho") ? G_MINCHO : G_SERIF;
-  return g;
 }
 int font_serif(const char *name) {
   int g = guess(name);
   return g == G_SERIF || g == G_MINCHO;
-}
-
-static void slot(Fam *m, Face *f, int b, int i) {
-  int k;
-  if (!f || m->n >= 8) return;
-  for (k = 0; k < m->n; k++) if (m->s[k].f == f) return;
-  m->s[m->n].f = f;
-  m->s[m->n].sb = (uint8_t)b;
-  m->s[m->n].si = (uint8_t)i;
-  m->n++;
-}
-static void slot_styles(Fam *m, const char *const f[4], int b, int i) {
-  Face *x;
-  if (b && i && (x = face_first(f[3]))) {
-    slot(m, x, 0, 0);
-    return;
-  }
-  if (b && (x = face_first(f[1]))) {
-    slot(m, x, 0, i);
-    return;
-  }
-  if (i && (x = face_first(f[2]))) {
-    slot(m, x, b, 0);
-    return;
-  }
-  slot(m, face_first(f[0]), b, i);
-}
-static Fam *family(int font, int b, int i) {
-  static Fam *last;
-  int k, g = -1;
-  const char *name = str_get(font);
-  if (last && last->font == font && last->b == b && last->i == i) return last;
-  for (k = 0; k < g_nfam; k++) if (g_fam[k]->font == font && g_fam[k]->b == b && g_fam[k]->i == i) return last = g_fam[k];
-  Fam *m = xalloc(sizeof *m);
-  m->font = font;
-  m->b = b;
-  m->i = i;
-  g_fam = xrealloc(g_fam, sizeof *g_fam * (size_t)(g_nfam + 1));
-  g_fam[g_nfam++] = m;
-  for (k = 0; k < (int)(sizeof FONTS / sizeof *FONTS); k++) if (in_list(FONTS[k].name, name)) {
-      g = FONTS[k].g;
-      slot_styles(m, FONTS[k].f, b, i);
-      break;
-    }
-  if (g < 0) {                                       /* some other installed font: try its name as the file name */
-    char f[4][200];
-    const char *q[4];
-    static const char *const suf[4] = { "", " Bold", " Italic", " Bold Italic" };
-    g = guess(name);
-    for (k = 0; k < 4; k++) {
-      snprintf(f[k], sizeof f[k], "%.60s%s.ttf|%.60s%s.otf|%.60s%s.ttc", name, suf[k], name, suf[k], name, suf[k]);
-      q[k] = f[k];
-    }
-    if (*name && !strpbrk(name, "/\\|#")) slot_styles(m, q, b, i);
-  }
-  slot_styles(m, generic[g], b, i);
-  if (g == G_SANS || g == G_MONO) slot_styles(m, generic[G_GOTHIC], b, i);
-  if (g == G_SERIF) slot_styles(m, generic[G_MINCHO], b, i);
-  if (g == G_MINCHO || g == G_SERIF) slot_styles(m, generic[G_GOTHIC], b, i);
-  if (m->n < 2 || g >= G_GOTHIC) slot_styles(m, generic[G_SANS], b, i);
-  slot(m, face_role(2), b, i);                       /* LUNA_FONT_CJK, then the regular UI face */
-  slot(m, face_first(generic[G_SYMBOL][0]), 0, i);
-  if (!m->n) slot(m, face_role(0), b, i);
-  if (!m->n) slot(m, face_first("Inter-Regular.ttf|FiraCode-Regular.ttf"), b, i);
-  return last = m;
-}
-GRef font_glyph(int font, int b, int i, uint32_t cp) {
-  Fam *m = family(font, b, i);
-  uint32_t h;
-  int k, g = 0, adv, lsb;
-  GRef r;
-  if (cp == 0xA0 || cp == 0x2007 || cp == 0x202F) cp = ' ';
-  if (cp == 0x2011) cp = '-';
-  if (m->hn * 2 >= m->hc) {
-    GHash *o = m->h;
-    int oc = m->hc;
-    m->hc = oc ? oc * 2 : 512;
-    m->h = xalloc(sizeof *m->h * (size_t)m->hc);
-    for (k = 0; k < oc; k++) if (o[k].cp) {
-        for (h = o[k].cp * 2654435761u & (uint32_t)(m->hc - 1); m->h[h].cp; h = (h + 1) & (uint32_t)(m->hc - 1)) {} m->h[h] = o[k];
-      }
-    free(o);
-  }
-  for (h = cp * 2654435761u & (uint32_t)(m->hc - 1); m->h[h].cp; h = (h + 1) & (uint32_t)(m->hc - 1)) if (m->h[h].cp == cp) return m->h[h].g;
-  memset(&r, 0, sizeof r);
-  for (k = 0; k < m->n; k++) if ((g = stbtt_FindGlyphIndex(&m->s[k].f->f, (int)cp))) break;
-  if (k == m->n && (cp == 0x2610 || cp == 0x2611)) for (h = cp == 0x2610 ? 0x25A1 : 0x25A0, k = 0; k < m->n; k++) if ((g = stbtt_FindGlyphIndex(&m->s[k].f->f, (int)h))) break;   /* check boxes: an empty and a filled square */
-  if (k == m->n) k = 0;
-  if (m->n) {
-    r.face = m->s[k].f;
-    r.glyph = g;
-    r.sb = m->s[k].sb;
-    r.si = m->s[k].si;
-    stbtt_GetGlyphHMetrics(&r.face->f, g, &adv, &lsb);
-    r.adv = (float)adv * r.face->em;
-  } else r.adv = is_cjk(cp) ? 1.f : .5f;
-  if (cp) {
-    for (h = cp * 2654435761u & (uint32_t)(m->hc - 1); m->h[h].cp; h = (h + 1) & (uint32_t)(m->hc - 1)) {} m->h[h].cp = cp;
-    m->h[h].g = r;
-    m->hn++;
-  }
-  return r;
-}
-void font_metrics(int font, int b, int i, float *asc, float *height) {
-  Fam *m = family(font, b, i);
-  if (m->n) {
-    *asc = m->s[0].f->asc;
-    *height = m->s[0].f->height;
-  }
-  else {
-    *asc = .95f;
-    *height = 1.25f;
-  }
 }
 float text_width(const char *s, int font, float pt) {
   float w = 0;
@@ -2673,6 +2246,7 @@ unsigned char *glyph_bitmap(const GRef *g, float px, float subx, int *w, int *h,
   s = g->face->em * px;
   n = stbtt_GetGlyphShape(&g->face->f, g->glyph, &v);
   if (!n) return NULL;
+  hint_outline(&g->face->f, v, n, s);
   if (g->si) for (i = 0; i < n; i++) {
       v[i].x = (stbtt_vertex_type)(v[i].x + v[i].y * .21f);
       v[i].cx = (stbtt_vertex_type)(v[i].cx + v[i].cy * .21f);
@@ -2796,6 +2370,19 @@ static float ch_width(const Ch *t, float avail) {
   if (f->va) pt *= .62f;
   return font_glyph(f->font, f->b, f->i, t->c).adv * pt;
 }
+/* A quarter of an em between Japanese and Latin letters or digits */
+static int is_kana_kanji(uint32_t c) {
+  return (c >= 0x3041 && c <= 0x30FF && c != 0x30FB) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x3FFFF) || c == 0x3005 || c == 0x3006;
+}
+static int is_latin(uint32_t c) {
+  return (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || (c >= 0xC0 && c < 0x250) || (c >= 0x370 && c < 0x530);
+}
+static float auto_gap(const Para *p, int i, int end) {             /* after character i of a line */
+  if (i + 1 >= end) return 0;
+  uint32_t a = p->t[i].c, b = p->t[i + 1].c;
+  if (!((is_kana_kanji(a) && is_latin(b)) || (is_latin(a) && is_kana_kanji(b)))) return 0;
+  return (float)fmt_get(p->t[i].f)->hps / 8;
+}
 /* Width of a tab at x (from the text margin); *stop gets its kind. */
 static float tab_width(const Para *p, float x, float limit, int i, int end, uint8_t *leader) {
   int k;
@@ -2818,6 +2405,7 @@ static float label_width(const Para *p, const char *label) {
   const CharFmt *f = fmt_get(p->n ? p->t[0].f : p->ef);
   return *label ? text_width(label, f->font, (float)f->hps / 2) : 0;
 }
+static float g_grid;                                     /* pitch of the line grid of the document being laid out; 0 = none */
 static void line_metrics(const Para *p, PLine *l, float avail) {
   float asc = 0, desc = 0, img = 0;
   int i;
@@ -2839,26 +2427,56 @@ static void line_metrics(const Para *p, PLine *l, float avail) {
     last = id;
     f = fmt_get(id);
     pt = (float)f->hps / 2;
-    font_metrics(f->font, f->b, f->i, &a, &h);
+    word_metrics(f->font, f->b, f->i, &a, &h);
     if (a * pt > asc) asc = a * pt;
     if ((h - a) * pt > desc) desc = (h - a) * pt;
   }
-  float h = asc + desc, k = (float)(p->pf.line > 0 ? p->pf.line : 100) / 100.f;
-  l->asc = asc + h * (k - 1) / 2;
-  l->h = h * k;
+  if (p->pf.list == LS_BULLET && l->a == 0) {                      /* the bullet is a character of the Symbol font */
+    float pt = (float)fmt_get(p->n ? p->t[0].f : p->ef)->hps / 2;
+    if (1.005f * pt > asc) asc = 1.005f * pt;
+    if (.22f * pt > desc) desc = .22f * pt;
+  }
+  float h = asc + desc, v = (float)(p->pf.line > 0 ? p->pf.line : 240) / (p->pf.rule ? 20.f : 240.f);
+  l->asc = asc;
+  l->h = h;
+  if (p->pf.rule == LINE_EXACT) {
+    l->h = v;
+    l->asc = .8f * v;
+    return;
+  }
+  if (p->pf.rule == LINE_LEAST && v > h) {
+    l->h = v;
+    l->asc += v - h;
+  }
+  if (g_grid > 0) {
+    float need = l->h, w = p->pf.rule || v < 1 ? g_grid : g_grid * v;
+    if (w < need - .01f) w = ceilf(need / g_grid - .001f) * g_grid;
+    l->asc += (w - need) / 2;
+    if (p->pf.rule == LINE_LEAST && v > h && v > g_grid) l->asc = asc + (w - v + (h < g_grid ? g_grid - h : 0)) / 2;
+    l->h = w;
+  }
+  else if (!p->pf.rule) {
+    l->h = h * v;
+    if (v < 1) l->asc = asc * v;
+  }
   if (img > l->asc) {
     l->h += img + 2 - l->asc;
     l->asc = img + 2;
   }
 }
+/* 、。，． may stand in the margin at the end of a line. */
+static int hangs(uint32_t c) {
+  return c == 0x3001 || c == 0x3002 || c == 0xFF0C || c == 0xFF0E;
+}
 static PLay *plan(Para *p, float width, const char *label) {
   float lw = label_width(p, label), left = TW(p->pf.left), right = TW(p->pf.right);
   int i = 0, cap = 0;
-  if (p->lay && fabsf(p->lay->w - width) < .01f && fabsf(p->lay->label - lw) < .01f) return p->lay;
+  if (p->lay && fabsf(p->lay->w - width) < .01f && fabsf(p->lay->label - lw) < .01f && p->lay->grid == g_grid) return p->lay;
   plan_free(p->lay);
   PLay *L = p->lay = xalloc(sizeof *L);
   L->w = width;
   L->label = lw;
+  L->grid = g_grid;
   if (left > width - 30) left = width > 30 ? width - 30 : 0;
   if (left + right > width - 30) right = 0;
   do {
@@ -2870,7 +2488,7 @@ static PLay *plan(Para *p, float width, const char *label) {
     x0 = left + (L->nl ? 0 : TW(p->pf.first));
     if (x0 < 0) x0 = 0;
     if (!L->nl && p->pf.list) {
-      float e = x0 + lw + 4;
+      float e = x0 + lw;
       x0 = e > left ? e : left;
     }
     x = x0;
@@ -2884,11 +2502,11 @@ static PLay *plan(Para *p, float width, const char *label) {
         break;
       }
       w = c == '\t' ? tab_width(p, x, lim, k, p->n, NULL) : ch_width(&p->t[k], lim - x0);
-      if (x + w > lim + .05f && k > i && !is_space(c)) {
+      if (x + w > lim + .05f && k > i && !is_space(c) && !(hangs(c) && x <= lim + .05f && (k + 1 >= p->n || !hangs(p->t[k + 1].c)))) {
         k = brk > i ? brk : k;
         break;
       }
-      x += w;
+      x += w + auto_gap(p, k, p->n);
     }
     l.b = k;
     if (k >= p->n && !l.brk) l.brk = 1;
@@ -2900,7 +2518,7 @@ static PLay *plan(Para *p, float width, const char *label) {
         w += tab_width(p, x0 + w, lim, q, p->n, NULL);
         tabs = q + 1;
       }
-      else w += ch_width(&p->t[q], lim - x0);
+      else w += ch_width(&p->t[q], lim - x0) + auto_gap(p, q, e);
     }
     l.w = w;
     l.avail = lim - x0;
@@ -2939,7 +2557,7 @@ float *line_xs(const Para *p, const PLine *l) {
   while (e > l->a && is_space(p->t[e - 1].c)) e--;
   for (i = l->a; i < l->b; i++) {
     xs[i - l->a] = x;
-    x += p->t[i].c == '\t' ? tab_width(p, x, l->x + l->avail, i, p->n, NULL) : ch_width(&p->t[i], l->avail);
+    x += p->t[i].c == '\t' ? tab_width(p, x, l->x + l->avail, i, p->n, NULL) : ch_width(&p->t[i], l->avail) + auto_gap(p, i, e);
     if (add > 0 && i >= tabs && i + 1 < e && (is_space(p->t[i].c) || is_cjk(p->t[i].c) || is_cjk(p->t[i + 1].c))) x += add;
   }
   xs[n] = x;
@@ -2977,8 +2595,11 @@ static float *noteh(Flow *f, int page) {
   }
   return &f->noteh[page];
 }
+#define UNIT .12f                                       /* Word places lines on a grid of 1/600 inch */
 static void add_line(Flow *f, int p, int li, int page, float x, float y, int rep) {
   Layout *L = f->L;
+  float asc = f->d->s.p[p]->lay->l[li].asc;
+  y = (ceilf(y / UNIT - .15f) + floorf(asc / UNIT + .5f)) * UNIT - asc;
   if (L->nv == L->cv) {
     L->cv = L->cv * 2 + 256;
     L->v = xrealloc(L->v, sizeof *L->v * (size_t)L->cv);
@@ -3005,7 +2626,7 @@ static Para *note_para(Doc *d, Note *n) {
     int c;
     n->para = xalloc(sizeof *n->para);
     n->para->ref = 1;
-    n->para->pf.line = 105;
+    n->para->pf.line = LINE_PCT(100);
     cf.hps = (uint16_t)(NOTE_PT * 2);
     n->para->ef = fmt_id(&cf);
     while ((c = u8_get(&s))) {
@@ -3069,6 +2690,18 @@ static void new_sheet(Flow *f) {
   next_page(f);
 }
 
+/* Contextual spacing: list items and the like stand close together. */
+static int same_kind(const Doc *d, int i, int j) {
+  if (i < 0 || j < 0 || i >= d->s.n || j >= d->s.n) return 0;
+  const Para *a = d->s.p[i], *b = d->s.p[j];
+  return a->pf.style == b->pf.style && a->pf.list == b->pf.list && a->pf.num == b->pf.num && a->tbl == b->tbl && a->row == b->row && a->col == b->col;
+}
+static float space_before(const Doc *d, int i) {
+  return d->s.p[i]->pf.ctx && same_kind(d, i - 1, i) ? 0 : TW(d->s.p[i]->pf.before);
+}
+static float space_after(const Doc *d, int i) {
+  return d->s.p[i]->pf.ctx && same_kind(d, i, i + 1) ? 0 : TW(d->s.p[i]->pf.after);
+}
 static void flow_para(Flow *f, int i) {
   Doc *d = f->d;
   Para *p = d->s.p[i];
@@ -3077,12 +2710,12 @@ static void flow_para(Flow *f, int i) {
   PLay *q = plan(p, L->tw, L->label[i]);
   n = q->nl;
   if (p->pf.pgbrk && (f->y > L->mt || f->page % L->cols || (L->nv && L->v[L->nv - 1].page == f->page))) new_sheet(f);
-  if (f->y > L->mt) f->y += TW(p->pf.before);
+  if (f->y > L->mt || !i || p->pf.pgbrk) f->y += space_before(d, i);
   if (p->pf.keep && f->y > L->mt && i + 1 < d->s.n) {               /* a heading stays with what follows */
     float need = 0;
     const Para *nx = d->s.p[i + 1];
     for (k = 0; k < n; k++) need += q->l[k].h;
-    need += TW(p->pf.after) + (nx->tbl ? 20 : TW(nx->pf.before) + plan(d->s.p[i + 1], L->tw, L->label[i + 1])->l[0].h * (nx->tbl ? 1 : 2));
+    need += space_after(d, i) + (nx->tbl ? 20 : space_before(d, i + 1) + plan(d->s.p[i + 1], L->tw, L->label[i + 1])->l[0].h * (nx->tbl ? 1 : 2));
     if (f->y + need > bottom(f, 0) && need < L->th * .6f) next_page(f);
   }
   for (k = 0; k < n; k++) {
@@ -3101,49 +2734,46 @@ static void flow_para(Flow *f, int i) {
     f->y += l->h;
     if (l->brk == 2) new_sheet(f);
   }
-  f->y += TW(p->pf.after);
+  f->y += space_after(d, i);
 }
 
 #define PADX 5.4f
-#define PADY 2.5f
-static float cell_plan(Flow *f, int *i, int row, int col, int id, float w) {
+#define RULE .48f                                       /* a table border takes this much of the height */
+static float cell_plan(Flow *f, int *i, int row, int col, int id, float w, float rule) {
   Doc *d = f->d;
-  float h = 0;
-  int k, first = 1;
+  float h = rule;
+  int k;
   for (; *i < d->s.n; (*i)++) {
     Para *p = d->s.p[*i];
     if (p->tbl != id || p->row != row || p->col != col) break;
     PLay *q = plan(p, w - 2 * PADX > 12 ? w - 2 * PADX : 12, f->L->label[*i]);
-    h += (first ? 0 : TW(p->pf.before)) + TW(p->pf.after);
+    h += space_before(d, *i) + space_after(d, *i);
     for (k = 0; k < q->nl; k++) h += q->l[k].h;
-    first = 0;
   }
-  return h + 2 * PADY;
+  return h;
 }
 /* Sets the paragraphs of one cell from (page, y); lines that do not fit go on to the next page. */
-static void cell_put(Flow *f, int i, float x, int *page, float *y, int split, int rep) {
+static void cell_put(Flow *f, int i, float x, int *page, float *y, int split, int rep, float rule) {
   Doc *d = f->d;
   const Para *c = d->s.p[i];
-  int k, id = c->tbl, row = c->row, col = c->col, first = 1;
+  int k, id = c->tbl, row = c->row, col = c->col;
   float end = f->L->mt + f->L->th;
-  *y += PADY;
+  *y += rule;
   for (; i < d->s.n && d->s.p[i]->tbl == id && d->s.p[i]->row == row && d->s.p[i]->col == col; i++) {
     const Para *p = d->s.p[i];
-    if (!first) *y += TW(p->pf.before);
-    first = 0;
+    *y += space_before(d, i);
     for (k = 0; k < p->lay->nl; k++) {
       const PLine *l = &p->lay->l[k];
-      if (split && *y + l->h > end && *y > f->L->mt + PADY) {
+      if (split && *y + l->h > end && *y > f->L->mt + rule) {
         ++*page;
-        *y = f->L->mt + PADY;
+        *y = f->L->mt + rule;
       }
       add_line(f, i, k, *page, x + PADX, *y, rep);
       if (!rep) place_notes(f, p, l, *page);
       *y += l->h;
     }
-    *y += TW(p->pf.after);
+    *y += space_after(d, i);
   }
-  *y += PADY;
 }
 static int flow_table(Flow *f, int i0) {
   Doc *d = f->d;
@@ -3157,9 +2787,10 @@ static int flow_table(Flow *f, int i0) {
   }
   R = t->rows;
   C = t->cols;
+  float rule = t->borders ? RULE : 0;
   for (c = 0; c < C; c++) sum += TW(t->colw[c]);
   if (sum > L->tw + PADX * 2) scale = L->tw / sum;
-  for (x[0] = L->ml, c = 0; c < C; c++) x[c + 1] = x[c] + TW(t->colw[c]) * scale;
+  for (x[0] = L->ml - (d->s.pg.outdent ? PADX : 0), c = 0; c < C; c++) x[c + 1] = x[c] + TW(t->colw[c]) * scale;
   float *h = xalloc(sizeof(float) * (size_t)R);
   int *at = xalloc(sizeof(int) * (size_t)(R * C));
   float *ch = xalloc(sizeof(float) * (size_t)(R * C));
@@ -3167,7 +2798,7 @@ static int flow_table(Flow *f, int i0) {
       const Cell *e = &CELL(t, r, c);
       at[r * C + c] = i;
       if (!e->cs) continue;
-      ch[r * C + c] = cell_plan(f, &i, r, c, id, x[c + e->cs] - x[c]);
+      ch[r * C + c] = cell_plan(f, &i, r, c, id, x[c + e->cs] - x[c], rule);
       if (e->rs == 1 && ch[r * C + c] > h[r]) h[r] = ch[r * C + c];
     }
   for (r = 0; r < R; r++) for (c = 0; c < C; c++) {                 /* merged cells stretch their last row */
@@ -3178,7 +2809,6 @@ static int flow_table(Flow *f, int i0) {
         if (ch[r * C + c] > s) h[r + e->rs - 1] += ch[r * C + c] - s;
       }
     }
-  if (f->y > L->mt) f->y += 3;
   for (r = 0; r < R;) {
     int g = r + 1;
     float gh = h[r], notes = 0;                       /* rows tied together by merged cells */
@@ -3200,7 +2830,7 @@ static int flow_table(Flow *f, int i0) {
               add_box(f, (VBox) {
                 pg, id, -1, c, x[c], y, x[c + CELL(t, 0, c).cs] - x[c], h[0], CELL(t, 0, c).shade, t->borders
               });
-              cell_put(f, at[c], x[c], &pg, &y, 0, 1);
+              cell_put(f, at[c], x[c], &pg, &y, 0, 1, rule);
             }
           f->y += h[0];
         }
@@ -3218,7 +2848,7 @@ static int flow_table(Flow *f, int i0) {
           add_box(f, (VBox) {
             f->page, id, k, c, x[c], f->y, x[c + e->cs] - x[c], s, e->shade, t->borders
           });
-          cell_put(f, at[k * C + c], x[c], &pg, &y, g > r + 1 && tall, 0);
+          cell_put(f, at[k * C + c], x[c], &pg, &y, g > r + 1 && tall, 0, rule);
         }
         f->y += h[k];
         if (f->y > L->mt + L->th && k + 1 < g) next_page(f);
@@ -3229,7 +2859,7 @@ static int flow_table(Flow *f, int i0) {
       for (c = 0; c < C; c++) if (CELL(t, r, c).cs) {
           int pg = from;
           float y = y0;
-          cell_put(f, at[r * C + c], x[c], &pg, &y, 1, 0);
+          cell_put(f, at[r * C + c], x[c], &pg, &y, 1, 0, rule);
           if (pg > last || (pg == last && y > yend)) {
             last = pg;
             yend = y;
@@ -3247,7 +2877,7 @@ static int flow_table(Flow *f, int i0) {
     }
     r = g;
   }
-  f->y += 3;
+  f->y += rule;
   free(h);
   free(at);
   free(ch);
@@ -3312,7 +2942,7 @@ Layout *doc_layout(Doc *d) {
   L->pw = TW(g->w);
   L->ph = TW(g->h);
   L->ml = TW(g->l);
-  L->mt = TW(g->t);
+  L->mt = floorf(TW(g->t) / UNIT + .01f) * UNIT;
   L->tw = TW(g->w - g->l - g->r);
   L->th = TW(g->h - g->t - g->b);
   L->npages = 1;
@@ -3333,6 +2963,7 @@ Layout *doc_layout(Doc *d) {
       }
   }
   labels(d, L);
+  g_grid = TW(g->grid);
   memset(&f, 0, sizeof f);
   f.d = d;
   f.L = L;
@@ -3581,6 +3212,7 @@ void expand_tokens(const Doc *d, const char *s, int page, int pages, char *out, 
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../common/deflate.h"
 #include "stb_image_write.h"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -3592,12 +3224,10 @@ unsigned char *img_rgba(const unsigned char *data, int len, int *w, int *h) {
   return stbi_load_from_memory(data, len, w, h, &c, 4);
 }
 int zlib_pack(const void *p, size_t n, Buf *out) {
-  int len = 0;
-  unsigned char *z;
-  if (n > 0x7FFFFFF0) return 0;
-  z = stbi_zlib_compress((unsigned char *)(uintptr_t)p, (int)n, &len, 6);
+  size_t len;
+  uint8_t *z = df_zlib(p, n, &len);
   if (!z) return 0;
-  buf_add(out, z, (size_t)len);
+  buf_add(out, z, len);
   free(z);
   return 1;
 }
@@ -3827,132 +3457,12 @@ typedef struct {
   const unsigned char *p;
   size_t n;
 } Zip;
-static unsigned rd16(const unsigned char *p) {
-  return p[0] | (unsigned)p[1] << 8;
-}
-static uint32_t rd32(const unsigned char *p) {
-  return rd16(p) | (uint32_t)rd16(p + 2) << 16;
-}
-static unsigned char *zip_get(const Zip *z, const char *name, size_t *out) {
-  size_t e, cd, nl = strlen(name);
-  int i, n;
-  *out = 0;
-  if (z->n < 22) return NULL;
-  for (e = z->n - 22; rd32(z->p + e) != 0x06054b50; e--) if (!e || z->n - e > 66000) return NULL;
-  n = (int)rd16(z->p + e + 10);
-  cd = rd32(z->p + e + 16);
-  for (i = 0; i < n && cd + 46 <= z->n && rd32(z->p + cd) == 0x02014b50; i++) {
-    const unsigned char *h = z->p + cd;
-    size_t fl = rd16(h + 28), cs = rd32(h + 20), us = rd32(h + 24), lo = rd32(h + 42);
-    if (cd + 46 + fl > z->n) return NULL;
-    if (fl == nl && !memcmp(h + 46, name, nl)) {
-      unsigned method = rd16(h + 10);
-      size_t off;
-      unsigned char *d;
-      int len = 0;
-      if (lo + 30 > z->n || us > 400u << 20) return NULL;
-      off = lo + 30 + rd16(z->p + lo + 26) + rd16(z->p + lo + 28);
-      if (off > z->n || cs > z->n - off) return NULL;
-      if (method == 0) {
-        d = xrealloc(NULL, cs + 1);
-        memcpy(d, z->p + off, cs);
-        d[cs] = 0;
-        *out = cs;
-        return d;
-      }
-      if (method != 8 || cs > 0x7FFFFFFF) return NULL;
-      d = xrealloc(NULL, us + 1);                                       /* the declared size is the limit */
-      len = stbi_zlib_decode_noheader_buffer((char *)d, (int)us, (const char *)z->p + off, (int)cs);
-      if (len < 0) {
-        free(d);
-        return NULL;
-      }
-      d[len] = 0;
-      *out = (size_t)len;
-      return d;
-    }
-    cd += 46 + fl + rd16(h + 30) + rd16(h + 32);
-  }
-  return NULL;
-}
 typedef struct {
   Buf out, cd;
   int n;
 } ZipW;
 int zip_store;                                                               /* tests: leave the parts uncompressed */
-static uint32_t crc32b(const unsigned char *p, size_t n) {
-  static uint32_t t[256];
-  uint32_t c = ~0u;
-  int i, k;
-  if (!t[1]) for (i = 0; i < 256; i++) {
-      uint32_t v = (uint32_t)i;
-      for (k = 0; k < 8; k++) v = v & 1 ? v >> 1 ^ 0xEDB88320u : v >> 1;
-      t[i] = v;
-    }
-  while (n--) c = t[(c ^ *p++) & 255] ^ c >> 8;
-  return ~c;
-}
-static void w16(Buf *b, unsigned v) {
-  unsigned char t[2] = { (unsigned char)v, (unsigned char)(v >> 8) };
-  buf_add(b, t, 2);
-}
-static void w32(Buf *b, uint32_t v) {
-  w16(b, v & 0xFFFF);
-  w16(b, v >> 16);
-}
-static void zip_add(ZipW *z, const char *name, const void *p, size_t n, int pack) {
-  Buf c = {0};
-  uint32_t crc = crc32b(p, n), at = (uint32_t)z->out.n;
-  const char *d = p;
-  size_t dn = n;
-  int m = 0, i;
-  if (pack && !zip_store && n && zlib_pack(p, n, &c) && c.n > 6 && c.n - 6 < n) {
-    d = c.p + 2;  /* without the zlib wrapper */
-    dn = c.n - 6;
-    m = 8;
-  }
-  for (i = 0; i < 2; i++) {
-    Buf *b = i ? &z->cd : &z->out;
-    w32(b, i ? 0x02014b50 : 0x04034b50);
-    if (i) w16(b, 20);
-    w16(b, 20);
-    w16(b, 0x800);
-    w16(b, (unsigned)m);
-    w16(b, 0);
-    w16(b, 0x5a21);
-    w32(b, crc);
-    w32(b, (uint32_t)dn);
-    w32(b, (uint32_t)n);
-    w16(b, (unsigned)strlen(name));
-    w16(b, 0);
-    if (i) {
-      w16(b, 0);
-      w16(b, 0);
-      w16(b, 0);
-      w32(b, 0);
-      w32(b, at);
-    }
-    buf_str(b, name);
-    if (!i) buf_add(b, d, dn);
-  }
-  z->n++;
-  free(c.p);
-}
-static void zip_end(ZipW *z, Buf *out) {
-  uint32_t at = (uint32_t)z->out.n;
-  buf_add(&z->out, z->cd.p, z->cd.n);
-  w32(&z->out, 0x06054b50);
-  w16(&z->out, 0);
-  w16(&z->out, 0);
-  w16(&z->out, (unsigned)z->n);
-  w16(&z->out, (unsigned)z->n);
-  w32(&z->out, (uint32_t)z->cd.n);
-  w32(&z->out, at);
-  w16(&z->out, 0);
-  buf_add(out, z->out.p, z->out.n);
-  free(z->out.p);
-  free(z->cd.p);
-}
+#include "../common/zip.h"
 
 /* ── XML ───────────────────────────────────────────────────────────── */
 enum { X_END, X_OPEN, X_CLOSE, X_TEXT };
@@ -4121,13 +3631,13 @@ static void esc_cp(Buf *b, uint32_t c) {
 typedef struct {
   CharFmt f;
   int set;
-  uint16_t ea;
-} RPr;                    /* ea: East Asian font */
+  uint16_t ea, hint;
+} RPr;                    /* ea: East Asian font; hint: it is for “ ” … → as well */
 typedef struct {
   ParaFmt f;
   int set, left_set;
 } PPr;
-enum { PS_ALIGN = 1, PS_LEFT = 2, PS_FIRST = 4, PS_RIGHT = 8, PS_BEFORE = 16, PS_AFTER = 32, PS_LINE = 64, PS_LIST = 128, PS_KEEP = 256, PS_BRK = 512, PS_TABS = 1024 };
+enum { PS_ALIGN = 1, PS_LEFT = 2, PS_FIRST = 4, PS_RIGHT = 8, PS_BEFORE = 16, PS_AFTER = 32, PS_LINE = 64, PS_LIST = 128, PS_KEEP = 256, PS_BRK = 512, PS_TABS = 1024, PS_CTX = 2048 };
 #define R_EA 0x10000
 typedef struct {
   char id[64], based[64], name[64];
@@ -4150,7 +3660,8 @@ typedef struct {
   char major[2][64], minor[2][64];
   struct {
     int id;
-    uint8_t bullet[9], none[9];
+    uint8_t bullet[9], none[9], ind[9];
+    int left[9], first[9];
   } *abs;
   int nabs;
   NumMap *num;
@@ -4257,6 +3768,7 @@ static void dx_rpr(Dx *D, const Xml *x, RPr *r) {
     uint16_t a = 0, e = 0;
     if (xml_attr(x, "w:ascii", t, sizeof t) && *t) a = (uint16_t)str_id(t);
     if (xml_attr(x, "w:eastAsia", t, sizeof t) && *t) e = (uint16_t)str_id(t);
+    if (xml_attr(x, "w:hint", t, sizeof t)) r->hint = 1 + !strcmp(t, "eastAsia");
     dx_theme_font(D, x, "w:asciiTheme", 0, &a);
     dx_theme_font(D, x, "w:eastAsiaTheme", 1, &e);
     if (a) {
@@ -4272,7 +3784,12 @@ static void dx_rpr(Dx *D, const Xml *x, RPr *r) {
 static void rpr_over(RPr *a, const RPr *b) {
   fmt_merge(&a->f, &b->f, b->set & 0xFFFF);
   if (b->set & R_EA) a->ea = b->ea;
+  if (b->hint) a->hint = b->hint;
   a->set |= b->set;
+}
+static void set_line(ParaFmt *f, long v, int rule) {
+  f->rule = (uint8_t)rule;
+  f->line = (int32_t)(rule ? CLAMP(v, 20, 31680) : CLAMP(v, 24, 2400));
 }
 static void dx_ppr(Dx *D, const Xml *x, PPr *p, int *numid) {
   const char *n = x->name;
@@ -4313,11 +3830,12 @@ static void dx_ppr(Dx *D, const Xml *x, PPr *p, int *numid) {
     }
     if ((v = xml_int(x, "w:line", -1)) > 0) {
       xml_attr(x, "w:lineRule", t, sizeof t);
-      f->line = !*t || !strcmp(t, "auto") ? v * 100 / 240 : v * 100 / 280;
-      if (f->line < 60) f->line = 60;
-      if (f->line > 1000) f->line = 1000;
+      set_line(f, v, !strcmp(t, "exact") ? LINE_EXACT : !strcmp(t, "atLeast") ? LINE_LEAST : LINE_AUTO);
       p->set |= PS_LINE;
     }
+  } else if (!strcmp(n, "w:contextualSpacing")) {
+    f->ctx = (uint8_t)on_val(x);
+    p->set |= PS_CTX;
   } else if (!strcmp(n, "w:keepNext")) {
     f->keep = (uint8_t)on_val(x);
     p->set |= PS_KEEP;
@@ -4359,7 +3877,11 @@ static void ppr_over(ParaFmt *a, const PPr *p) {
   if (s & PS_RIGHT) a->right = b->right;
   if (s & PS_BEFORE) a->before = b->before;
   if (s & PS_AFTER) a->after = b->after;
-  if (s & PS_LINE) a->line = b->line;
+  if (s & PS_LINE) {
+    a->line = b->line;
+    a->rule = b->rule;
+  }
+  if (s & PS_CTX) a->ctx = b->ctx;
   if (s & PS_KEEP) a->keep = b->keep;
   if (s & PS_BRK) a->pgbrk = b->pgbrk;
   if (s & PS_LIST) {
@@ -4382,8 +3904,8 @@ static void dx_list(Dx *D, PPr *p, int numid) {
           p->f.list = D->abs[k].bullet[p->f.lvl] ? LS_BULLET : LS_NUMBER;
           p->f.num = (uint16_t)(numid > 60000 ? 60000 : numid);
           if (!(p->set & PS_LEFT)) {
-            p->f.left = 420 * (p->f.lvl + 1);
-            p->f.first = -420;
+            p->f.left = D->abs[k].ind[p->f.lvl] ? D->abs[k].left[p->f.lvl] : 420 * (p->f.lvl + 1);
+            p->f.first = D->abs[k].ind[p->f.lvl] ? D->abs[k].first[p->f.lvl] : -420;
             p->set |= PS_LEFT | PS_FIRST;
           }
           return;
@@ -4513,7 +4035,8 @@ static void dx_styles(Dx *D) {
       u->pf.keep = 0;
       u->pf.align = AL_LEFT;
       u->pf.left = u->pf.first = u->pf.right = u->pf.before = u->pf.after = 0;
-      u->pf.line = 100;
+      u->pf.line = 240;
+      u->pf.rule = u->pf.ctx = 0;
       u->pf.ntab = 0;
       ppr_over(&u->pf, &D->defp);
       dx_resolve(D, &D->st[i], &r, &u->pf, 0);
@@ -4545,6 +4068,12 @@ static void dx_numbering(Dx *D) {
         xml_attr(&x, "w:val", t, sizeof t);
         D->abs[a].bullet[lv] = !strcmp(t, "bullet");
         D->abs[a].none[lv] = !strcmp(t, "none");
+      }
+      else if (!strcmp(x.name, "w:ind") && a >= 0 && n < 0) {
+        int h = xml_int(&x, "w:hanging", -99999), v = xml_int(&x, "w:left", xml_int(&x, "w:start", 0));
+        D->abs[a].ind[lv] = 1;
+        D->abs[a].left[lv] = v < 0 ? 0 : v;
+        D->abs[a].first[lv] = h != -99999 ? -h : xml_int(&x, "w:firstLine", 0);
       }
       else if (!strcmp(x.name, "w:num")) {
         n = xml_int(&x, "w:numId", 0);
@@ -4775,7 +4304,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
   D.defr.f.hps = 20;
   D.defr.f.font = (uint16_t)str_id("Times New Roman");
   D.defr.ea = 0;
-  D.defp.f.line = 100;
+  D.defp.f.line = 240;
   D.defp.set = PS_LINE;
   dx_themes(&D);
   dx_numbering(&D);
@@ -4828,6 +4357,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       if (!strcmp(nm, "w:trPr")) trpr = 1;
       else if (!strcmp(nm, "w:cellIns") || !strcmp(nm, "w:cellDel") || !strcmp(nm, "w:cellMerge")) lose(d, "表の行の変更履歴");
       if (!strcmp(nm, "w:p")) {
+        para_free(p);                                        /* one within another, in damaged files */
         p = para_new(d, ST_NORMAL);
         memset(&pp, 0, sizeof pp);
         numid = 0;
@@ -4892,6 +4422,10 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         g->b = abs(xml_int(&x, "w:bottom", 1701));
         if (g->l + g->r > g->w - 1000) g->l = g->r = (g->w - 1000) / 2;
         if (g->t + g->b > g->h - 1000) g->t = g->b = (g->h - 1000) / 2;
+      }
+      else if (!strcmp(nm, "w:docGrid")) {
+        xml_attr(&x, "w:type", t, 64);
+        d->s.pg.grid = *t && strcmp(t, "default") ? CLAMP(xml_int(&x, "w:linePitch", 0), 0, 31680) : 0;
       }
       else if (!strcmp(nm, "w:cols")) {
         PageSetup *g = &d->s.pg;
@@ -5100,7 +4634,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         base = (ParaFmt) {
           0
         };
-        base.line = 100;
+        base.line = 240;
         ppr_over(&base, &D.defp);
         pr = D.defr;
         if (ps) dx_resolve(&D, ps, &pr, &base, 0);
@@ -5169,7 +4703,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       while (q < x.te) {
         uint32_t c = (uint32_t)next_cp(&q, x.te);
         if (c == '\n') c = ' ';
-        if (c != 0xFFFC) put_cp(p, c, is_cjk(c) || (c >= 0x2010 && c < 0x2700) ? fcache_e : fcache_a);
+        if (c != 0xFFFC) put_cp(p, c, is_cjk(c) || (rr.hint == 2 && c >= 0x2010 && c < 0x2700) ? fcache_e : fcache_a);
       }
     } else if (instr) add_text(&ins, &x);
   }
@@ -5180,8 +4714,15 @@ Doc *docx_read(const unsigned char *data, size_t size) {
   {
     Xml c;
     char *q = dx_part(&D, "word/settings.xml", &c);
+    d->s.pg.outdent = 1;
     if (q) {
-      while ((e = xml_next(&c))) if (e == X_OPEN && !strcmp(c.name, "w:trackRevisions")) d->track = on_val(&c);
+      while ((e = xml_next(&c))) if (e == X_OPEN) {
+          if (!strcmp(c.name, "w:trackRevisions")) d->track = on_val(&c);
+          else if (!strcmp(c.name, "w:compatSetting")) {
+            xml_attr(&c, "w:name", t, 64);
+            if (!strcmp(t, "compatibilityMode")) d->s.pg.outdent = xml_int(&c, "w:val", 12) < 15;
+          }
+        }
       free(q);
     }
   }
@@ -5282,8 +4823,9 @@ static void w_ppr(Buf *b, const ParaFmt *f, const ParaFmt *base) {            /*
     for (i = 0; i < f->ntab; i++) buf_fmt(b, "<w:tab w:val=\"%s\"%s w:pos=\"%d\"/>", f->tab[i].kind == TAB_RIGHT ? "right" : f->tab[i].kind == TAB_CENTER ? "center" : "left", f->tab[i].leader ? " w:leader=\"dot\"" : "", f->tab[i].pos);
     buf_str(b, "</w:tabs>");
   }
-  if (!base || f->before != base->before || f->after != base->after || f->line != base->line) buf_fmt(b, "<w:spacing w:before=\"%d\" w:after=\"%d\" w:line=\"%d\" w:lineRule=\"auto\"/>", f->before, f->after, (f->line * 240 + 50) / 100);
+  if (!base || f->before != base->before || f->after != base->after || f->line != base->line || f->rule != base->rule) buf_fmt(b, "<w:spacing w:before=\"%d\" w:after=\"%d\" w:line=\"%d\" w:lineRule=\"%s\"/>", f->before, f->after, f->line, f->rule == LINE_EXACT ? "exact" : f->rule ? "atLeast" : "auto");
   if (!base || f->list || f->left != base->left || f->first != base->first || f->right != base->right) buf_fmt(b, "<w:ind w:left=\"%d\" w:right=\"%d\" w:%s=\"%d\"/>", f->left, f->right, f->first < 0 ? "hanging" : "firstLine", abs(f->first));
+  if (base ? f->ctx != base->ctx : f->ctx) buf_fmt(b, "<w:contextualSpacing w:val=\"%d\"/>", f->ctx);
   if (!base || f->align != base->align) buf_fmt(b, "<w:jc w:val=\"%s\"/>", jc_name[f->align & 3]);
 }
 static void w_text(Buf *b, const Para *p, int i, int e, int del) {
@@ -5534,6 +5076,7 @@ void docx_write(const Doc *d, Buf *out) {
   if (d->s.ftr) buf_str(&body, "<w:footerReference w:type=\"default\" r:id=\"rId5\"/>");
   buf_fmt(&body, "<w:pgSz w:w=\"%d\" w:h=\"%d\"%s/><w:pgMar w:top=\"%d\" w:right=\"%d\" w:bottom=\"%d\" w:left=\"%d\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>", g->w, g->h, g->w > g->h ? " w:orient=\"landscape\"" : "", g->t, g->r, g->b, g->l);
   if (g->cols > 1) buf_fmt(&body, "<w:cols w:num=\"%d\" w:space=\"%d\"%s/>", g->cols, g->gap, g->sep ? " w:sep=\"1\"" : "");
+  if (g->grid) buf_fmt(&body, "<w:docGrid w:type=\"lines\" w:linePitch=\"%d\"/>", g->grid);
   buf_str(&body, "</w:sectPr></w:body></w:document>");
   zip_add(&w.z, "word/document.xml", body.p, body.n, 1);
   free(body.p);
@@ -5585,8 +5128,8 @@ void docx_write(const Doc *d, Buf *out) {
     t.n = 0;
   }
   free(w.cmts.p);
-  if (d->track) {
-    buf_str(&t, XHEAD "<w:settings " NS "><w:trackRevisions/></w:settings>");
+  {
+    buf_fmt(&t, XHEAD "<w:settings " NS ">%s<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"%d\"/></w:compat></w:settings>", d->track ? "<w:trackRevisions/>" : "", g->outdent ? 14 : 15);
     zip_add(&w.z, "word/settings.xml", t.p, t.n, 1);
     t.n = 0;
   }
@@ -5598,7 +5141,7 @@ void docx_write(const Doc *d, Buf *out) {
   if (d->s.hdr) buf_str(&t, "<Relationship Id=\"rId4\" Type=\"" RT "header\" Target=\"header1.xml\"/>");
   if (d->s.ftr) buf_str(&t, "<Relationship Id=\"rId5\" Type=\"" RT "footer\" Target=\"footer1.xml\"/>");
   if (w.ncmt) buf_str(&t, "<Relationship Id=\"rId6\" Type=\"" RT "comments\" Target=\"comments.xml\"/>");
-  if (d->track) buf_str(&t, "<Relationship Id=\"rId7\" Type=\"" RT "settings\" Target=\"settings.xml\"/>");
+  buf_str(&t, "<Relationship Id=\"rId7\" Type=\"" RT "settings\" Target=\"settings.xml\"/>");
   buf_add(&t, w.rel.p, w.rel.n);
   buf_str(&t, "</Relationships>");
   zip_add(&w.z, "word/_rels/document.xml.rels", t.p, t.n, 1);
@@ -5616,7 +5159,7 @@ void docx_write(const Doc *d, Buf *out) {
   if (d->s.hdr) buf_str(&t, "<Override PartName=\"/word/header1.xml\" ContentType=\"" CT "header+xml\"/>");
   if (d->s.ftr) buf_str(&t, "<Override PartName=\"/word/footer1.xml\" ContentType=\"" CT "footer+xml\"/>");
   if (w.ncmt) buf_str(&t, "<Override PartName=\"/word/comments.xml\" ContentType=\"" CT "comments+xml\"/>");
-  if (d->track) buf_str(&t, "<Override PartName=\"/word/settings.xml\" ContentType=\"" CT "settings+xml\"/>");
+  buf_str(&t, "<Override PartName=\"/word/settings.xml\" ContentType=\"" CT "settings+xml\"/>");
   buf_str(&t, "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/></Types>");
   zip_add(&w.z, "[Content_Types].xml", t.p, t.n, 1);
   free(t.p);
@@ -5661,10 +5204,10 @@ Doc *rtf_read(const unsigned char *s, size_t n) {
   memset(&tb, 0, sizeof tb);
   d->s.st[ST_NORMAL].cf.hps = 24;
   d->s.st[ST_NORMAL].pf.align = AL_LEFT;
-  d->s.st[ST_NORMAL].pf.line = 100;
+  d->s.st[ST_NORMAL].pf.line = 240;
   st[0].f = d->s.st[ST_NORMAL].cf;
   st[0].uc = 1;
-  st[0].p.line = 100;
+  st[0].p.line = 240;
   p = para_new(d, ST_NORMAL);
   p->pf = st[0].p;
 #define S st[sp]
@@ -5973,7 +5516,7 @@ Doc *rtf_read(const unsigned char *s, size_t n) {
     else if (W("highlight") || W("cb") || W("chcbpat")) S.f.hilite = v > 0 && v < ncol ? col[v] : NO_COLOR;
     else if (W("pard")) {
       memset(&S.p, 0, sizeof S.p);
-      S.p.line = 100;
+      S.p.line = 240;
       S.intbl = 0;
       p->pf = S.p;
     }
@@ -5987,9 +5530,9 @@ Doc *rtf_read(const unsigned char *s, size_t n) {
     else if (W("sb")) S.p.before = (int)(v < 0 ? 0 : v > 20000 ? 20000 : v);
     else if (W("sa")) S.p.after = (int)(v < 0 ? 0 : v > 20000 ? 20000 : v);
     else if (W("sl")) {
-      long a = labs(v);
-      if (a) S.p.line = (int32_t)(a * 100 / 240 < 60 ? 60 : a * 100 / 240 > 1000 ? 1000 : a * 100 / 240);
+      if (v) set_line(&S.p, labs(v), v < 0 ? LINE_EXACT : LINE_LEAST);         /* \slmult1 follows for a multiple */
     }
+    else if (W("slmult") && v == 1 && S.p.rule) set_line(&S.p, S.p.line, LINE_AUTO);
     else if (W("keepn")) S.p.keep = 1;
     else if (W("pagebb")) S.p.pgbrk = 1;
     else if (W("wcstyle")) {
@@ -6206,7 +5749,7 @@ static void rw_para(Rw *w, const Doc *d, int idx) {
   int i, k;
   uint32_t last = 0xFFFFFFFFu;
   Buf *b = &w->b;
-  buf_fmt(b, "\\pard%s\\q%c\\li%d\\fi%d\\ri%d\\sb%d\\sa%d\\sl%d\\slmult1", p->tbl ? "\\intbl" : "", "lcrj"[f->align & 3], f->left, f->first, f->right, f->before, f->after, f->line * 240 / 100);
+  buf_fmt(b, "\\pard%s\\q%c\\li%d\\fi%d\\ri%d\\sb%d\\sa%d\\sl%d\\slmult%d", p->tbl ? "\\intbl" : "", "lcrj"[f->align & 3], f->left, f->first, f->right, f->before, f->after, f->rule == LINE_EXACT ? -f->line : f->line, !f->rule);
   if (f->keep) buf_str(b, "\\keepn");
   if (f->pgbrk) buf_str(b, "\\pagebb");
   if (f->style >= ST_H1 && f->style <= ST_H3) buf_fmt(b, "\\outlinelevel%d", f->style - ST_H1);
@@ -6389,7 +5932,8 @@ static void h_para(Buf *b, const Doc *d, const Para *p, const char *tag, int *no
   if (f->align != (f->style ? s->align : AL_LEFT)) buf_fmt(b, "text-align:%s;", al[f->align & 3]);
   if (!f->list && f->left != s->left) buf_fmt(b, "margin-left:%gpt;", f->left / 20.);
   if (!f->list && f->first != s->first) buf_fmt(b, "text-indent:%gpt;", f->first / 20.);
-  if (f->line != s->line) buf_fmt(b, "line-height:%g;", f->line * .013);
+  if (f->rule) buf_fmt(b, "line-height:%gpt;", f->line / 20.);
+  else if (f->line != s->line || s->rule) buf_fmt(b, "line-height:%g;", f->line * .013 / 2.4);
   if (f->pgbrk) buf_str(b, "page-break-before:always;");
   buf_str(b, "\">");
   for (i = 0; i < p->n; i = e) {
@@ -6446,7 +5990,7 @@ void html_write(const Doc *d, Buf *b) {
     buf_fmt(b, i <= ST_H3 ? "%s{" : ".%s{", i <= ST_H3 ? tag[i] : style_docx[i][0]);
     buf_str(b, "font-family:'");
     esc(b, str_get(s->cf.font));
-    buf_fmt(b, "',%s;font-size:%gpt;font-weight:%s;font-style:%s;text-align:%s;margin:%gpt 0 %gpt %gpt;line-height:%g;", i == ST_CODE ? "monospace" : font_serif(str_get(s->cf.font)) ? "serif" : "sans-serif", s->cf.hps / 2., s->cf.b ? "bold" : "normal", s->cf.i ? "italic" : "normal", al[s->pf.align & 3], s->pf.before / 20., s->pf.after / 20., s->pf.left / 20., s->pf.line * .013);
+    buf_fmt(b, "',%s;font-size:%gpt;font-weight:%s;font-style:%s;text-align:%s;margin:%gpt 0 %gpt %gpt;line-height:%g;", i == ST_CODE ? "monospace" : font_serif(str_get(s->cf.font)) ? "serif" : "sans-serif", s->cf.hps / 2., s->cf.b ? "bold" : "normal", s->cf.i ? "italic" : "normal", al[s->pf.align & 3], s->pf.before / 20., s->pf.after / 20., s->pf.left / 20., (s->pf.rule ? 240 : s->pf.line) * .013 / 2.4);
     if (s->cf.color != NO_COLOR) buf_fmt(b, "color:#%06x", s->cf.color);
     buf_str(b, "}\n");
   }
@@ -6931,10 +6475,6 @@ Doc *txt_read(const unsigned char *data, size_t n) {
   else para_free(p);
   free(u);
   return finish(d);
-}
-const char *path_ext(const char *path) {
-  const char *e = strrchr(path, '.'), *s = strrchr(path, '/');
-  return e && (!s || e > s) ? e + 1 : "";
 }
 static int ext_is(const char *path, const char *e) {
   const char *x = path_ext(path);
@@ -8965,7 +8505,7 @@ static void pg_pstyle(const Pg *G, uint64_t id, CharFmt *f, ParaFmt *q, int dept
         float a = pb_f(t.m, 2, 1);
         int mode = (int)pb_u(t.m, 1, 0);
         a = mode ? (f->hps ? a / (f->hps * .6f) : 1) : a;
-        q->line = (int)(CLAMP(a, .5f, 10) * 100 + .5f);
+        q->line = (int)(CLAMP(a, .5f, 10) * 240 + .5f);
       }
       break;
     case 14:
@@ -9003,7 +8543,7 @@ static void pg_pstyle(const Pg *G, uint64_t id, CharFmt *f, ParaFmt *q, int dept
 static Para *pg_para(Pg *G, uint64_t style, CharFmt *f) {
   Para *p = para_new(G->d, ST_NORMAL);
   ParaFmt q = {0};
-  q.line = 100;
+  q.line = 240;
   *f = G->d->s.st[ST_NORMAL].cf;
   f->hps = 24;
   pg_pstyle(G, style, f, &q, 0);

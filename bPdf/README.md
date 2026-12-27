@@ -1,52 +1,61 @@
 # bPdf
 
-PDF のツール集・ビューアー・エディターです。C と [luna-ui](../luna-ui) だけで書かれ、macOS / Windows / Linux / iOS / Android とブラウザー(WebAssembly)で動きます。
-処理はすべて端末の中で行います。通信するコードは入っておらず、Web 版も CSP で外部への送信を禁止しています。
+[日本語](README.ja.md)
 
-- **ツール 67 種**: 結合・分割・並べ替え・N-up・小冊子・ページ番号・透かし・スタンプ・墨消し・フォーム入力・画像/テキスト/Markdown 等との変換・圧縮・修復・AES-256 暗号化など。一覧は `build/bpdf-cli list`
-- **エディター**: 閲覧、検索、文字のコピー、マーカー・図形・ペン・文字・画像/署名、ページの回転・移動・複製・削除、取り消し
-- **ワークフロー**: ツールをつないで一括実行。手順はテキストで保存できます(パスワードは保存しません)
-- 日本語 / 英語、ライト / ダーク、スマートフォンの幅とタッチに対応
+A PDF toolbox, viewer and editor. Written in nothing but C and [luna-ui](../luna-ui), it runs on macOS / Windows / Linux / iOS / Android and in the browser (WebAssembly).
+All processing happens on your device. There is no networking code, and the web version also blocks outgoing requests with a CSP.
 
-## ビルド
+- **67 tools**: merge, split, reorder, N-up, booklet, page numbers, watermark, stamp, redaction, form filling, conversion to and from images / text / Markdown and more, compression, repair, AES-256 encryption and so on. `build/bpdf-cli list` shows them all
+- **Editor**: viewing, search, copying text, highlights, shapes, pen, text, images / signatures; rotate, move, duplicate and delete pages; undo
+- **Workflows**: chain tools and run them in one go. The steps can be saved as text (passwords are not saved)
+- Japanese / English, light / dark, phone-width layout and touch
+
+## Filling in PDF forms
+
+Open a PDF in the editor and click a pale purple field with the hand tool. Type in place, then press Enter or click outside the field to confirm. In multi-line fields, Enter starts a new line and Ctrl+Enter (⌘+Enter on a Mac) confirms. Esc discards the change. Tab and Shift+Tab move between the text and choice fields on the same page. Click to set checkboxes, radio buttons and choices. Save writes what you entered into the PDF. The pale purple markers are not saved.
+
+This works with AcroForm text fields, checkboxes, radio buttons and single-choice fields. For PDFs without form fields, such as scanned forms, use “Add text”.
+
+## Build
 
 | | |
 |---|---|
-| `make` | macOS は `build/bPdf.app`、Linux は `build/bpdf`(GLFW 3 と OpenGL が必要) |
-| `make web` / `make serve` | `build/web`(Emscripten が必要。初回に Noto Sans JP を取得) |
-| `make win` | `build/win/bpdf.exe`(MinGW-w64、または `WIN_CC="zig cc -target x86_64-windows-gnu"`) |
-| `make ios` | `build/ios/bPdf.app`(Xcode が必要) |
-| `make android` | `build/android/bPdf.apk`(SDK・NDK・JDK が必要、Android 9 以降) |
-| `make cli` / `make test` | コマンドライン版 / 全ツールのテスト |
+| `make` | `build/bPdf.app` on macOS, `build/bpdf` on Linux (needs GLFW 3 and OpenGL) |
+| `make web` / `make serve` | `build/web` (needs Emscripten; downloads Noto Sans JP the first time) |
+| `make win` | `build/win/bpdf.exe` (MinGW-w64, or `WIN_CC="zig cc -target x86_64-windows-gnu"`) |
+| `make ios` | `build/ios/bPdf.app` (needs Xcode) |
+| `make android` | `build/android/bPdf.apk` (needs the SDK, NDK and a JDK; Android 9 or later) |
+| `make cli` / `make test` | Command line version / tests of every tool |
 
-Linux のファイル選択は zenity か kdialog を使います。無くてもドロップで開けます。
+On Linux, file dialogs use zenity or kdialog. Without them you can still open files by dropping them on the window.
 
-## コマンドライン
+## Command line
 
-GUI と同じ実行ファイルに、ツール名を付けて呼びます。
+Run the same executable as the GUI with the name of a tool.
 
 ```sh
 bpdf merge -o all.pdf a.pdf b.pdf
 bpdf help watermark
-bpdf watermark text="社外秘" -o out.pdf in.pdf
-bpdf workflow -o outdir steps.txt *.pdf     # 1 行に 1 ツール: compress / encrypt user=x again=x
+bpdf watermark text="Confidential" -o out.pdf in.pdf
+bpdf workflow -o outdir steps.txt *.pdf     # one tool per line: compress / encrypt user=x again=x
 ```
 
-## ファイル
+## Files
 
 | | |
 |---|---|
-| `bpdf_core.c` / `.h` | エンジンとツールの表 `bp_tools[]`。1 行足すと GUI・CLI・ワークフローすべてに現れます |
-| `bpdf.c` | 画面、各 OS のファイル操作、コマンドライン |
-| `web.html` | Web 版のページ |
-| `Makefile` | ビルド。Info.plist などの付属ファイルもここから生成 |
-| `test.sh` | テスト |
+| `bpdf_core.c` / `.h` | The engine and the tool table `bp_tools[]`. A line added there shows up in the GUI, the CLI and workflows |
+| `bpdf.c` | Interface, file handling for each OS, command line |
+| `web.html` | The page of the web version |
+| `thirdparty/cats/` | PDF, SVG, image and font handling (cats-codec). To try a copy from elsewhere: `make CATS=/path/to/luna-apps` |
+| `Makefile` | The build. Also generates Info.plist and other supporting files |
+| `test.sh` | Tests |
 
-## できないこと
+## What it cannot do
 
-OCR、PDF/A 変換、文字のアウトライン化、フォームの新規作成、リニアライズ、HEIC / WebP / DjVu / XPS / MOBI / RTF。
-Office 形式との変換は文字と表が中心で、レイアウトの再現はしません。JPEG 2000 / JBIG2 / CCITT の画像は表示できません。
+OCR, PDF/A conversion, turning text into outlines, creating new forms, linearization, HEIC / WebP / DjVu / XPS / MOBI / RTF.
+Conversion to and from Office formats focuses on text and tables and does not reproduce the layout. JPEG 2000 / JBIG2 / CCITT images cannot be displayed.
 
-## ライセンス
+## License
 
-Copyright (c) 2026 Yuichiro Nakada / MPL-2.0。Web 版に入る Noto Sans JP、Inter、Fira Code は SIL Open Font License です。
+Copyright (c) 2026 Yuichiro Nakada / MPL-2.0. Noto Sans JP, Inter and Fira Code, which are included in the web version, are under the SIL Open Font License.

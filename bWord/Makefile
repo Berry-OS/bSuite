@@ -5,7 +5,7 @@ B        := build
 UI       := ../luna-ui
 PLATFORM := $(UI)/examples/platform
 SRC      := main.c word.c
-DEP      := $(SRC) word.h $(wildcard $(UI)/*.h)
+DEP      := $(SRC) word.h $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers
@@ -26,10 +26,10 @@ endif
 MAC := $(B)/macos/$(APP).app/Contents
 macos: $(MAC)/MacOS/$(APP)
 MACOBJ := $(B)/macos/main.o $(B)/macos/word.o
-$(B)/macos/main.o: main.c word.h $(wildcard $(UI)/*.h)
+$(B)/macos/main.o: main.c word.h $(wildcard ../common/*.h $(UI)/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -I$(UI) -x objective-c -c $< -o $@
-$(B)/macos/word.o: word.c word.h
+$(B)/macos/word.o: word.c word.h $(wildcard ../common/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -I$(UI) -c $< -o $@
 $(MAC)/MacOS/$(APP): $(MACOBJ)
@@ -104,12 +104,12 @@ android: $(DEP)
 		LIB_PATH=$(abspath $(AND)/libluna-example.so) OUTPUT_APK=$(abspath $(AND)/$(APP).apk) sh $(AND)/build-apk.sh
 
 # ASan and UBSan are on; the long groups run in parts, side by side
-TESTS := edit.0 table.0 layout.0 files.0 md.0 md.1 random.0 random.1 random.2 damage.0 damage.1 damage.2 damage.3
+TESTS := edit.0 table.0 layout.0 spacing.0 files.0 md.0 md.1 random.0 random.1 random.2 damage.0 damage.1 damage.2 damage.3
 test: $(B)/unit
 	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%)
 run-%: $(B)/unit
 	@$(B)/unit $(subst ., $(B)/test ,$*)
-$(B)/unit: test.c word.c word.h
+$(B)/unit: test.c word.c word.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
 	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined test.c word.c -o $@ -lm $(if $(filter Darwin,$(UNAME)),-liconv)
 

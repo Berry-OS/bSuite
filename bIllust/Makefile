@@ -6,7 +6,7 @@ UI       := ../luna-ui
 PLATFORM := $(UI)/examples/platform
 ENG      := doc.c draw.c file.c
 SRC      := app.c $(ENG)
-DEP      := $(SRC) il.h $(wildcard $(UI)/*.h)
+DEP      := $(SRC) il.h $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers
@@ -27,10 +27,10 @@ endif
 MAC := $(B)/macos/$(APP).app/Contents
 macos: $(MAC)/MacOS/$(APP)
 MACOBJ := $(SRC:%.c=$(B)/macos/%.o)
-$(B)/macos/app.o: app.c il.h $(wildcard $(UI)/*.h)
+$(B)/macos/app.o: app.c il.h $(wildcard ../common/*.h $(UI)/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -I$(UI) -x objective-c -c $< -o $@
-$(B)/macos/%.o: %.c il.h
+$(B)/macos/%.o: %.c il.h $(wildcard ../common/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -I$(UI) -c $< -o $@
 $(MAC)/MacOS/$(APP): $(MACOBJ)
@@ -110,7 +110,7 @@ test: $(B)/unit
 	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%)
 run-%: $(B)/unit
 	@$(B)/unit $(subst ., ,$*) $(B)/test
-$(B)/unit: test.c $(ENG) il.h
+$(B)/unit: test.c $(ENG) il.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
 	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined -fno-sanitize=shift test.c $(ENG) -o $@ -lm
 

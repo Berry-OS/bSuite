@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bCad
+GenericName=Parametric 3D CAD
+GenericName[ja]=3D CAD
+Comment=Design solid parts with sketches and features
+Comment[ja]=スケッチと寸法から立体の部品を設計します
+Exec=bcad %f
+Icon=applications-engineering
+Terminal=false
+Categories=Graphics;3DGraphics;Engineering;
+MimeType=application/x-bsuite-bcad;model/step;application/x-extension-fcstd;model/stl;model/obj;image/vnd.dxf;

@@ -606,6 +606,18 @@ static void file_tests(void) {
     book_free(fb);
     if (fr) book_free(fr);
   }
+  {                                              /* column widths, also after the book was given another default */
+    Book *wb = book_new(1);
+    size_t wn;
+    col_info(wb->sheets[0], 1, 1)->w = 137;
+    wb->sheets[0]->defw = 64;
+    unsigned char *wz = xlsx_write(wb, &wn);
+    Book *wr = xlsx_read(wz, wn, err, sizeof err);
+    CHECK(wr && col_width(wr->sheets[0], 0) == 64 && col_width(wr->sheets[0], 1) == 137 && col_width(wr->sheets[0], 500) == 64);
+    free(wz);
+    book_free(wb);
+    if (wr) book_free(wr);
+  }
   /* damaged files must be refused or read, never crash */
   for (size_t i = 0; i < n; i += 7) {
     unsigned char old = z[i];

@@ -1,4 +1,4 @@
-APPS := bDesign bIllust bPdf bPhoto bPre bSheet bWord
+APPS := b3D bCad bDesign bIllust bPdf bPhoto bPre bSheet bWord
 TARGETS := linux macos windows web ios android test clean
 
 .PHONY: all native $(APPS) $(TARGETS)
@@ -13,8 +13,12 @@ wasm: web
 .PHONY: html wasm-suite
 html wasm-suite: build/web/bSuite.html
 
-build/web/bSuite.html: web pack_suite.py platform/web/launcher.html
+build/web/bSuite.html: web pack_suite.py platform/web/launcher.html platform/FONTS.txt
 	python3 pack_suite.py $@ $(APPS)
+
+.PHONY: web-server
+web-server: web pack_suite.py platform/web/launcher.html
+	python3 pack_suite.py --server build/server/bSuite.html $(APPS)
 
 $(APPS):
 	$(MAKE) -C $@ native

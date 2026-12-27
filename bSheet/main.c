@@ -574,7 +574,7 @@ static double colx(const Sheet *s, int c) {
   double x = 0;
   int n = c < s->ncols ? c : s->ncols;
   for (int i = 0; i < n; i++) x += col_width(s, i);
-  return x + (double)(c - n) * DEF_COLW;
+  return x + (double)(c - n) * def_width(s);
 }
 #define rowy row_top
 static int col_at(const Sheet *s, double x) {
@@ -585,7 +585,7 @@ static int col_at(const Sheet *s, double x) {
     if (x < w) return c;
     x -= w;
   }
-  c += (int)(x / DEF_COLW);
+  c += (int)(x / def_width(s));
   return c < MAX_COLS ? c : MAX_COLS - 1;
 }
 #define row_at row_at_y
@@ -833,7 +833,7 @@ static void autofit_col(int c) {
     if (!x || x->v.t == T_EMPTY || merge_at(s, r, c)) continue;
     const Style *st = &BK->styles[x->st];
     cell_display(s, r, c, t, sizeof t, NULL);
-    for (char *p = strtok(t, "\n"); p; p = strtok(NULL, "\n")) w = fmaxf(w, text_w(p, cell_px(st), st->bold) + (float)st->indent * 9);
+    for (char *p = strtok(t, "\n"); p; p = strtok(NULL, "\n")) w = fmaxf(w, text_w(p, cell_px(st), st->bold) + (float)st->indent * 12);
     if (s->has_filter && r == s->filter.r0) w += 16;
   }
   if (w > 0) col_info(s, c, 1)->w = (int)ceilf(fminf(w + 11, 600));
@@ -1260,7 +1260,7 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
   uint32_t col = NO_COLOR;
   cell_display(s, r, c, b, sizeof b, &col);
   const Style *st = t->st;
-  float px = cell_px(st) * g_zoom, pad = 3 * g_zoom, ind = (float)st->indent * 9 * g_zoom;
+  float px = cell_px(st) * g_zoom, pad = 3 * g_zoom, ind = (float)st->indent * 12 * g_zoom;
   int num = cl->v.t == T_NUM, wrap = st->wrap || (cl->v.t == T_STR && strchr(b, '\n'));
   int al = st->halign ? st->halign : num ? HA_RIGHT : cl->v.t == T_BOOL || cl->v.t == T_ERR ? HA_CENTER : HA_LEFT;
   float tw = wrap ? w : text_w(b, px, t->bold);
@@ -1425,7 +1425,7 @@ if (c == NO_COLOR) c = f == NO_COLOR ? TH->fg : lum(f) > 128 ? 0x1B1F1D : 0xFFFF
 else if (g_dark && f == NO_COLOR && lum(c) < 110) c = mix(c, 0xFFFFFF, 0.45);
 float px = cell_px(st) * g_zoom, pad = 3 * g_zoom, lh = px * 1.3f;
 int wrap = st->wrap || strchr(t->t, '\n');
-float ty = st->valign == VA_TOP ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - lh) / 2 : t->y + t->h - lh - 0.5f * g_zoom;
+float ty = st->valign == VA_TOP ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - lh) / 2 : t->y + t->h - lh - fmaxf(fminf(.1f * px, (t->h - lh) / 2), 0.5f * g_zoom);
 int need = wrap || t->tx < t->cx0 || t->tx + t->tw > t->cx1 || lh > t->h;
 if (need) {
   Box k = isect(pb, box(t->cx0, t->y, t->cx1 - t->cx0 - p, t->h));
@@ -6491,10 +6491,15 @@ static int on_touch(const LunaTouchEvent *e, void *ud) {
   int down = e->phase == LUNA_TOUCH_DOWN, up = e->phase == LUNA_TOUCH_UP || e->phase == LUNA_TOUCH_CANCEL;
   Sheet *s = cur();
   if (down && !T.on) {
-    if (!inside(g_grid, e->x, e->y) || over_ui(e->x, e->y) || g_nmenu) return 0;
+    int bar = !inside(g_grid, e->x, e->y) || over_ui(e->x, e->y) || g_nmenu;
+    if (bar && !on_button(0, LUNA_PRESS, 0, e->x, e->y, NULL)) return 0;
     memset(&T, 0, sizeof T);
     T.on = 1;
     T.id = e->id;
+    if (bar) {                                                    /* the formula bar, or a tap that closes a menu */
+      T.drag = 3;
+      return 1;
+    }
     T.x = T.x0 = e->x;
     T.y = T.y0 = e->y;
     T.t = g_now;
@@ -6506,7 +6511,19 @@ static int on_touch(const LunaTouchEvent *e, void *ud) {
     }
     return 1;
   }
-  if (!T.on) return 0;
+  if (!T.on) {
+    if (up && M.kind == M_UI) M.kind = M_NONE;
+    return 0;
+  }
+  if (T.drag == 3) {
+    if (e->id != T.id) return 1;
+    if (up) {
+      on_button(0, LUNA_RELEASE, 0, e->x, e->y, NULL);
+      T.on = 0;
+    }
+    else on_move(e->x, e->y, NULL);
+    return 1;
+  }
   if (down) {
     T.id2 = e->id;
     T.x2 = e->x;
@@ -7329,7 +7346,7 @@ static void on_render(int fbw, int fbh, void *ud) {
     luna_invalidate_gl_state();
   }
   if (g_frames < 1 << 30) g_frames++;
-  if (g_frames < 4) g_dirty = 1;         /* the fonts settle in the first frames */
+  if (g_frames < 4 || *g_shot) mark();          /* the fonts settle in the first frames */
   if (*g_shot && g_script_end && g_frames == g_script_end + 24) luna_request_screenshot(g_shot);
   if (*g_shot && g_script_end && g_frames == g_script_end + 28) {
     g_quit_ok = 1;

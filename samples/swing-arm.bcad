@@ -1,0 +1,286 @@
+bcad 1
+unit mm
+density 7.85
+body 1 "ブラケット" C9A77C
+body 2 "腕" E58A2B
+body 3 "ボルト" D9DCE1
+body 4 "ナット" D9DCE1
+part 1 "ブラケット"
+  params 
+  x 0
+  y 0
+  z 0
+  rx 0
+  ry 0
+  rz 0
+  file "ブラケット.bcad"
+  | bcad 1
+  | unit mm
+  | density 7.85
+  | param 板厚 3 mm
+  | param 高さ 45 mm
+  | body 1 "ブラケット" 8DB4BE
+  | box 1 "板"
+  |   width 60
+  |   depth 40
+  |   height 板厚
+  |   x 0
+  |   y 0
+  |   z 0
+  |   op new
+  |   anchor center
+  | end
+  | flange 2 "立ち上がり"
+  |   length 高さ
+  |   angle 90
+  |   radius 3
+  |   gap 0
+  |   gap2 0
+  |   measure outside
+  |   edges edge 1 30 0 3 0 0 0 0
+  | end
+  | hole 3 "軸の穴"
+  |   diameter 8.4
+  |   depth 15
+  |   cdiameter 11
+  |   cdepth 6
+  |   cangle 90
+  |   type simple
+  |   through yes
+  |   tip drill
+  |   at face 1 36 0 30 0 0 0 0 0
+  | end
+  | hole 4 "取付穴"
+  |   diameter 5.5
+  |   depth 15
+  |   cdiameter 11
+  |   cdepth 6
+  |   cangle 90
+  |   type simple
+  |   through yes
+  |   tip drill
+  |   at face 1 -15 12 3 0 0 0 0 0
+  |   at face 1 -15 -12 3 0 0 0 0 0
+  | end
+end
+part 2 "腕"
+  params 
+  x 0
+  y 0
+  z 0
+  rx 0
+  ry 0
+  rz 0
+  file "腕.bcad"
+  | bcad 1
+  | unit mm
+  | density 7.85
+  | param 長さ 80 mm
+  | body 1 "腕" E58A2B
+  | box 1 "腕"
+  |   width 長さ
+  |   depth 16
+  |   height 5
+  |   x 長さ / 2 - 8 mm
+  |   y 0
+  |   z 0
+  |   op new
+  |   anchor center
+  | end
+  | fillet 2 "丸み"
+  |   radius 7.5
+  |   chain yes
+  |   edges edge 1 -8 8 2.5 0 0 0 0
+  |   edges edge 1 -8 -8 2.5 0 0 0 0
+  |   edges edge 1 72 8 2.5 0 0 0 0
+  |   edges edge 1 72 -8 2.5 0 0 0 0
+  | end
+  | hole 3 "穴"
+  |   diameter 8.4
+  |   depth 15
+  |   cdiameter 11
+  |   cdepth 6
+  |   cangle 90
+  |   type simple
+  |   through yes
+  |   tip drill
+  |   at face 1 0 0 5 0 0 0 0 0
+  | end
+  | hole 4 "先の穴"
+  |   diameter 6
+  |   depth 15
+  |   cdiameter 11
+  |   cdepth 6
+  |   cangle 90
+  |   type simple
+  |   through yes
+  |   tip drill
+  |   at face 1 64 0 5 0 0 0 0 0
+  | end
+end
+part 3 "ボルト"
+  params 
+  x 0
+  y 0
+  z 0
+  rx 0
+  ry 0
+  rz 0
+  file "ボルト.bcad"
+  | bcad 1
+  | unit mm
+  | density 7.85
+  | body 1 "ボルト M8×20" D9DCE1
+  | cylinder 1 "軸"
+  |   diameter 8
+  |   height 20
+  |   x 0
+  |   y 0
+  |   z 0
+  |   op new
+  | end
+  | sketch 2 "六角"
+  |   plane xy
+  |   p 7.5056 0
+  |   p 3.7528 6.5
+  |   p -3.7528 6.5
+  |   p -7.5056 0
+  |   p -3.7528 -6.5
+  |   p 3.7528 -6.5
+  |   line 0 1
+  |   line 1 2
+  |   line 2 3
+  |   line 3 4
+  |   line 4 5
+  |   line 5 0
+  | end
+  | extrude 3 "頭"
+  |   distance 5.3
+  |   distance2 10
+  |   taper 0
+  |   op join
+  |   side one
+  |   flip yes
+  |   profile feature 2
+  | end
+  | chamfer 4 "先"
+  |   distance 1
+  |   angle 45
+  |   chain yes
+  |   edges edge 1 0 0 20 0 0 0 0
+  | end
+  | thread 5 "ねじ"
+  |   pitch 1
+  |   length 14
+  |   size auto
+  |   extent length
+  |   hand right
+  |   style model
+  |   face face 1 4 0 18 0 0 0 0 0
+  | end
+end
+part 4 "ナット"
+  params 
+  x 0
+  y 0
+  z 0
+  rx 0
+  ry 0
+  rz 0
+  file "ナット.bcad"
+  | bcad 1
+  | unit mm
+  | density 7.85
+  | body 2 "ナット M8" D9DCE1
+  | sketch 1 "六角"
+  |   plane xy
+  |   p 7.5056 0
+  |   p 3.7528 6.5
+  |   p -3.7528 6.5
+  |   p -7.5056 0
+  |   p -3.7528 -6.5
+  |   p 3.7528 -6.5
+  |   line 0 1
+  |   line 1 2
+  |   line 2 3
+  |   line 3 4
+  |   line 4 5
+  |   line 5 0
+  | end
+  | extrude 2 "ナット"
+  |   distance 6.5
+  |   distance2 10
+  |   taper 0
+  |   op new
+  |   side one
+  |   flip no
+  |   profile feature 1
+  | end
+  | hole 3 "下穴"
+  |   diameter 6.8
+  |   depth 15
+  |   cdiameter 11
+  |   cdepth 6
+  |   cangle 90
+  |   type simple
+  |   through yes
+  |   tip drill
+  |   at face 2 0 0 6.5 0 0 0 0 0
+  | end
+  | thread 4 "ねじ"
+  |   pitch 1
+  |   length 10
+  |   size auto
+  |   extent full
+  |   hand right
+  |   style model
+  |   face face 2 3.4 0 3 0 0 0 0 0
+  | end
+end
+joint 5 "腕を軸に"
+  offset 0
+  x 0
+  y 0
+  angle 120
+  from 0
+  to 180
+  facing face
+  motion turn
+  moving edge 2 4.2 -2.84797569e-15 0 2 8 2 997124948
+  fixed edge 1 36 4.13619256 30.7293223 1 994896510 1 997124948
+end
+joint 6 "ボルト"
+  offset 5
+  x 0
+  y 0
+  angle 0
+  from 0
+  to 360
+  facing face
+  motion fixed
+  moving edge 3 -4 1.99840144e-15 0 3 506952113 3 76616874
+  fixed edge 1 36 4.13619256 30.7293223 1 994896510 1 997124948
+end
+joint 7 "ナット"
+  offset 0
+  x 0
+  y 0
+  angle 105
+  from 0
+  to 360
+  facing face
+  motion fixed
+  moving edge 4 2.74753413 1.99608165 0 4 576293595 4 997124948
+  fixed edge 1 33 -4.13619256 30.7293223 1 423059895 1 997124948
+end
+drawing
+  paper auto
+  section none 
+  hidden yes
+  picture yes
+  centre yes
+  parts yes
+  title "腕の組立"
+  note "腕はボルトを軸に 180° 回る"
+  dimensions auto
+end

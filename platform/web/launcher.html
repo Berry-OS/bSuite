@@ -9,14 +9,16 @@ body{margin:0;background:#f4f6fa;color:#192941;font:16px system-ui,sans-serif}
 main{width:min(960px,92%);margin:9vh auto}
 h1{font-size:42px;letter-spacing:-2px;margin:0 0 30px}
 nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:16px}
+nav[hidden]{display:none}
 a{color:inherit;background:white;text-decoration:none;padding:24px;border-radius:16px;border:1px solid #dfe5ee}
 a:hover,a:focus-visible{outline:2px solid var(--accent)}
 svg{display:block;background:var(--accent);border-radius:13px;padding:10px;margin-bottom:24px}
 strong{font-size:21px}
 small{display:block;color:#54657b;margin-top:5px;font-size:14px}
+#status{white-space:pre-line;line-height:1.7}
 </style>
 <body>
-<main><h1>bSuite</h1><nav></nav></main>
+<main><h1>bSuite</h1><nav></nav><p id="status" role="status" hidden></p></main>
 <script>
 (() => {
 const pages = /*PAGES*/;
@@ -27,7 +29,9 @@ const apps = {
   bIllust: ['#854cbd','Vector drawing','ベクター描画','M4 20l3-11 9-5 4 4-5 9zM4 20l7-7M11 11h2v2h-2z'],
   bPhoto:  ['#08798d','Photo editing','写真編集','M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M16 8h1v1h-1z'],
   bDesign: ['#b33878','Page layout','ページレイアウト','M4 3h16v18H4zM8 7h8v5H8zM8 16h3M14 16h2'],
-  bPdf:    ['#c7393d','PDF editing','PDF編集','M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4']
+  bPdf:    ['#c7393d','PDF editing','PDF編集','M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4'],
+  bCad:    ['#a8691a','Parametric CAD','3D CAD','M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9'],
+  b3D:     ['#d9701f','3D modelling','3D 制作','M12 4a8 8 0 1 0 .01 0M4 12h16M12 4c-5 5-5 11 0 16M12 4c5 5 5 11 0 16']
 };
 const ja = navigator.language.startsWith('ja');
 if (ja) document.documentElement.lang = 'ja';
@@ -35,21 +39,48 @@ for (const name of Object.keys(apps)) {
   if (!pages[name]) continue;
   const [color,en,jp,path] = apps[name];
   const link = document.createElement('a');
-  link.href = '?app=' + name;
+  link.href = typeof pages[name] === 'string' ? pages[name] : '?app=' + name;
   link.style.setProperty('--accent',color);
   link.innerHTML = `<svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="white"
     stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>
     <strong>${name}</strong><small>${ja ? jp : en}</small>`;
   document.querySelector('nav').append(link);
 }
-document.addEventListener('DOMContentLoaded', () => {
+// fonts/NAME.js calls bSuiteFont(key, data). The key tells a font of another build apart.
+const fonts = {};
+window.bSuiteFont = (key, data) => { fonts[key] = data; };
+const loadFont = part => new Promise((done, failed) => {
+  const [file, key] = part.split('?');
+  const script = document.createElement('script');
+  script.src = 'fonts/' + part;
+  script.onload = () => fonts[key] ? done() : failed(file);
+  script.onerror = () => failed(file);
+  document.head.append(script);
+});
+document.addEventListener('DOMContentLoaded', async () => {
   const requested = new URLSearchParams(location.search).get('app') ||
     location.pathname.split('/').pop().replace(/\.html?$/i,'');
   const name = Object.keys(pages).find(key => key.toLowerCase() === requested.toLowerCase());
   if (!name) return;
-  const html = pages[name].map(part => {
+  const page = pages[name];
+  if (typeof page === 'string') {
+    location.replace(page);
+    return;
+  }
+  const status = document.getElementById('status');
+  document.querySelector('nav').hidden = true;
+  status.hidden = false;
+  status.textContent = ja ? name + ' を読み込んでいます…' : 'Loading ' + name + '…';
+  const needed = new Set(page.filter(Array.isArray).flat().filter(id => typeof id === 'string'));
+  const missing = (await Promise.allSettled([...needed].map(loadFont))).filter(r => r.reason).map(r => 'fonts/' + r.reason);
+  if (missing.length) {
+    status.textContent = (ja ? 'フォントを読み込めません。bSuite.html と同じ版の fonts フォルダーを、bSuite.html の隣に置いてください。\n' :
+      'Fonts are missing. Keep the fonts folder of the same version next to bSuite.html.\n') + missing.join('\n');
+    return;
+  }
+  const html = page.map(part => {
     if (typeof part === 'string') return part;
-    const calls = part.map(id => "unpack('" + document.getElementById('p' + id).textContent + "')");
+    const calls = part.map(id => "unpack('" + (typeof id === 'string' ? fonts[id.split('?')[1]] : document.getElementById('p' + id).textContent) + "')");
     if (calls.length === 1) return calls[0];
     return 'Promise.all([' + calls.join(',') + ']).then(files => new Blob(files).arrayBuffer())';
   }).join('');

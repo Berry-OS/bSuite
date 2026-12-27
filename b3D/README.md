@@ -1,0 +1,122 @@
+# b3D
+
+[日本語](README.ja.md)
+
+A 3D app in C on [luna-ui](../luna-ui): model, animate and render, with controls close to Blender's. Scripts written for Blender's Python (`bpy`) run in it, and the MCP server made for Blender connects as it is.
+Linux, Windows, macOS, iOS, Android and the web (WASM) are built from one source. It contains no Blender code and does not need Blender.
+
+Copyright (c) 2026 Yuichiro Nakada / MPL-2.0.
+
+![b3D showing a scene through its camera](../shots/b3D.png)
+![The same scene rendered](../shots/b3D-render.png)
+
+## Getting started
+
+The interface is in Japanese; the labels you need are given in parentheses.
+
+1. Choose Add → Human (追加 → 人間) and pick hair, clothes, pose, face, motion, colors and height. The space bar plays the motion.
+2. `Tab` enters edit mode; `1` `2` `3` select vertices, edges or faces. `E` extrudes, `I` insets, `Ctrl+B` bevels, `Ctrl+R` cuts a loop.
+3. Type a number during an operation to set its value, `X` `Y` `Z` to choose an axis. `F9` changes the values of the last operation.
+4. `F12` renders.
+
+The scene above comes from [samples/friends.py](../samples/friends.py).
+
+| Control | |
+|---|---|
+| Middle drag / Shift+middle drag / wheel | Orbit / pan / zoom (one finger orbits, two pan and zoom) |
+| `G` `R` `S` | Move, rotate, scale |
+| `1` `3` `7` `0` (number pad) | Front, right, top, camera |
+| `Shift+D` / `X` / `A` | Duplicate / delete / select all |
+| `I` / space | Keyframe / play |
+
+## Features
+
+- Shapes: cube, spheres, cylinder, cone, torus, monkey and more, Bézier and NURBS curves, text, and a cute little human
+- Editing: extrude, inset, bevel, loop cut, bridge, merge, spin, symmetrize, convex hull, UV unwrapping, proportional editing, sculpting
+- 21 modifiers: subdivision, mirror, array, bevel, solidify, boolean, decimate, triangulate, smooth, displace, simple deform, screw, weld, remesh, wireframe, cast, wave, edge split, curve, shrinkwrap, cloth
+- Materials: shader nodes including the Principled BSDF. Values are edited in a list; nodes are rewired from Python
+- Animation: keyframes, parents, constraints (track, copy location, rotation and scale, follow path)
+- Rendering: a CPU path tracer with point, sun, spot and area lights, sky, environment images, depth of field and numbered PNGs
+- Import: glTF / GLB, OBJ, STL, PLY, STEP, FreeCAD (FCStd), bCad
+- Export: GLB, OBJ, STL, PLY, PNG
+
+The `.b3d` format is JSON.
+
+## Using it from an AI (MCP)
+
+[blender-mcp](https://github.com/ahujasid/blender-mcp) connects without changes.
+
+1. Start the server in b3D under Edit → MCP server (編集 → MCP サーバー).
+2. `claude mcp add blender -- uvx blender-mcp`
+
+To work without a window, b3D is an MCP server itself:
+
+    claude mcp add b3d -- b3d --mcp scene.b3d
+
+Its tools are `execute_blender_code`, `get_scene_info`, `get_object_info`, `get_viewport_screenshot`, `render_image`, `bpy_api_lookup` and `describe_node_type`.
+
+The server is off until you start it and listens on this computer only (127.0.0.1:9876). Whoever connects can run Python with your rights, including reading and writing your files. Stop it when you do not need it.
+
+`preview` and `convert` of the [bSuite MCP server](../README.md#mcp) support b3D, too. They do not run scripts.
+
+## Python
+
+Use Edit → Python script (編集 → Python スクリプト) or the command line. Python 3 is required (`B3D_PYTHON` gives its location). Not available on the web, iOS and Android.
+
+    import bpy
+    bpy.ops.object.human_add(hair="twin", outfit="dress", pose="wave", face="smile", motion="wave", height=1.6)
+
+`human_add` exists in b3D only. hair: `short bob long twin pony`; outfit: `tee dress hoodie`; pose: `stand wave banzai walk sit`; face: `smile open wink calm`; motion: `none walk wave bounce`.
+
+`character="mai"` adds Mai (舞雪) instead, with drawn outlines and shiny hair. pose: `chest stand hands wave banzai walk sit`; face: `open happy shy surprise puru smile wink calm`; motion: `none walk wave bounce puru`. `hand_r` and `hand_l` shape the hands: `relaxed fist hold flat open`. outfit: `casual sailor`.
+
+    bpy.ops.object.human_add(character="mai", pose="chest", face="happy")
+
+Her hair, skirt, cardigan and sleeves carry a `CLOTH` modifier: they hang, lag behind and swing back when she moves, and the parts of her body push them out. It works on any mesh. The modelled shape is how it hangs at rest; `pin_top` and `pin_bottom` (0 to 1 of the height) say where it is held and where it is free.
+
+    m = o.modifiers.new("Cloth", "CLOTH")
+    m.stiffness, m.damping, m.wind = 8, .4, (.5, 0, 0)
+
+Every frame from `frame_start` on is computed once and kept, so a single frame always looks the same. It differs from Blender's cloth: there are no vertex groups, no folding onto itself, and only parts of the same figure (same root object) are obstacles.
+    bpy.context.scene.view_settings.view_transform = "Standard"    # closer to the colors of a drawing
+
+`bpy.data`, `bpy.context`, `bpy.ops`, `bmesh` and `mathutils` cover the features above. Not every Blender script will run.
+
+## Command line
+
+    b3d --convert scene.b3d scene.glb scene.png --size 1280x720 --samples 128
+    b3d --convert part.FCStd part.glb         # a file without lights gets one, for pictures only
+    b3d --convert scene.b3d cut_####.png --frames 1-96     # many frames, faster than one by one: light found for one is used again for the next (--alone: not)
+    b3d --convert scene.b3d scene.png --device cpu         # without the graphics card
+
+With OpenGL 4.3 (Linux and Windows) the graphics cards, all of them, find what the rays hit while the processor computes the materials. The picture is the same. On macOS, phones and the web the processor does it alone. In scripts: `scene.cycles.device = 'CPU'` or `'GPU'` (as it is from the start).
+    b3d --info scene.b3d                      # the contents as JSON
+    b3d --python script.py --save scene.b3d
+    b3d --mcp [scene.b3d]                     # MCP server on standard input and output
+    b3d --serve [port] [scene.b3d]            # server for blender-mcp, without a window
+
+## Not there
+
+- Reading or writing `.blend` files
+- Armatures and skinning, shape keys, rigid bodies, fluids, cloth over arbitrary objects, particles, geometry nodes, grease pencil, compositor, drivers, vertex groups
+- A node graph editor, video files, texture baking
+- More than one UV map or color layer, custom normals, volumes, anisotropy. The displacement and RGB curves nodes have no effect; subsurface scattering is approximated by diffuse reflection
+- glTF export writes `.glb` only
+
+## Build
+
+    make            # for this computer (Linux needs GLFW 3)
+    make windows    # MinGW-w64
+    make web        # Emscripten; a single file, build/web/b3D.html
+    make ios-sim    # Xcode; for a device: make ios IOS_SIGN_IDENTITY=...
+    make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
+    make test       # meshes, modifiers, files, human, light (ASan / UBSan)
+
+| | Checked |
+|---|---|
+| Linux | Editing, sculpting, playback, rendering, saving and loading, Python, command line, a connection from blender-mcp 2.7.0 |
+| Web | Starts, draws, adds a human and renders in Chrome |
+| Windows | Starts, draws, adds a human and runs Python under Wine (not on real Windows) |
+| macOS / iOS / Android | Not built (no Xcode or NDK here) |
+
+The source is `scene.h` and `scene.c` (shapes, files, renderer), `b3d.c` (window, command line), `bpy.py` (Python and MCP) and `test.c`. STEP, FreeCAD and booleans use `cad.c` of [bCad](../bCad).

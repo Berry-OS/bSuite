@@ -1,57 +1,59 @@
 # bPre
 
-C と [luna-ui](../luna-ui) で書いたプレゼンテーション アプリです。macOS・Windows・Linux・iOS・Android・Web (WASM) を 1 つのソースから作ります。
+[日本語](README.ja.md)
 
-| ファイル | 内容 |
+A presentation app in C on [luna-ui](../luna-ui). macOS, Windows, Linux, iOS, Android and the web (WASM) are built from one source.
+
+| File | Contents |
 |---|---|
-| `pre.h`, `pre.c` | エンジン。スライドのモデルと編集、文字組みと描画、PPTX の読み書き、PDF 書き出し |
-| `main.c` | 画面とスライド ショー。スライドは OpenGL、リボン・メニュー・ダイアログは luna-ui の HTML/CSS |
-| `test.c` | エンジンのテスト (`make test`、ASan / UBSan つき) |
+| `pre.h`, `pre.c` | The engine: slide model and editing, text layout and drawing, reading and writing PPTX, PDF export |
+| `main.c` | Interface and slide show. Slides are drawn with OpenGL; the ribbon, menus and dialogs are luna-ui HTML/CSS |
+| `test.c` | Engine tests (`make test`, with ASan / UBSan) |
 
-`../luna-ui` は bSuite 共通のライブラリです。別の場所を使う場合は `make UI=PATH` でビルドします。
+`../luna-ui` is the library shared by all of bSuite. Use `make UI=PATH` to build with a copy from elsewhere.
 
-## ビルド
+## Build
 
-    make            # このコンピューター用 (macOS の .app、Linux は GLFW 3 が必要、または Windows)
-    make run        # macOS: ビルドして開く
-    make windows    # MinGW-w64、または WINDOWS_CC="zig cc -target x86_64-windows-gnu"
-    make web        # Emscripten。make web-run で http://localhost:8000/ に公開
-    make ios-sim    # Xcode。実機は make ios IOS_SIGN_IDENTITY=...
+    make            # for this computer (a macOS .app, Linux with GLFW 3, or Windows)
+    make run        # macOS: build and open
+    make windows    # MinGW-w64, or WINDOWS_CC="zig cc -target x86_64-windows-gnu"
+    make web        # Emscripten; make web-run serves it at http://localhost:8000/
+    make ios-sim    # Xcode; for a device: make ios IOS_SIGN_IDENTITY=...
     make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
     make test
 
-| | 確認したこと |
+| | Tested |
 |---|---|
-| macOS | 起動、編集、スライド ショー、保存と書き出し、画面の確認 |
-| Web | Chrome で日本語入力、編集、ファイルを開く・保存、スライド ショー、スマホ幅のタッチ操作 |
-| Windows | コンパイルとリンクまで (起動は未確認) |
-| iOS | 実機用とシミュレーター用のビルドまで (起動は未確認) |
-| Linux | コンパイルまで (リンクと起動は未確認) |
-| Android | 未ビルド (NDK がないため) |
+| macOS | Startup, editing, slide show, saving and exporting, checking the display |
+| Web | In Chrome: Japanese input, editing, opening and saving files, slide show, touch at phone width |
+| Windows | Compiled and linked only (startup untested) |
+| iOS | Built for devices and the simulator only (startup untested) |
+| Linux | Compiled only (linking and startup untested) |
+| Android | Not built (no NDK available) |
 
-保存した PPTX は bPre 自身での読み直しと macOS のクイックルックで確かめました。PowerPoint と Keynote では未確認です。
+Saved PPTX files were checked by reading them back in bPre and with Quick Look on macOS. PowerPoint and Keynote are untested.
 
-Web 版は `build/web` の静的ファイルだけで動きます (約 14 MB)。ブラウザーのフォントは使えないため、BIZ UDPゴシックと
-BIZ UDP明朝 (SIL Open Font License) をビルド時に取得して同梱します。ほかのアプリからの貼り付けは Ctrl/Cmd+V で行います。保存はダウンロードになります。
+The web version runs from the static files in `build/web` alone (about 14 MB). Browsers do not give access to their fonts, so the build
+downloads and bundles BIZ UDPGothic and BIZ UDPMincho (SIL Open Font License). Paste from other apps with Ctrl/Cmd+V. Files are saved as downloads.
 
-## 機能
+## Features
 
-- スライド: 9 種類のレイアウト、テーマ 8 種 (色とフォント)、背景 (色・グラデーション・画像)、サイズ、並べ替え、一覧表示、非表示、ノート、フッターと番号
-- 図形: 基本図形・矢印・星・吹き出し・フローチャートなど (黄色いハンドルで変形)、図形につながる線、ペンと蛍光ペン。
-  塗り、枠線、影、回転、反転、整列、等間隔、重なり、グループ化。位置は他の図形やスライドの中央に吸い付きます (Alt か Ctrl で切)
-- 文字: フォント、サイズ、色、蛍光ペン、上付き・下付き、箇条書きと番号、行間、縦書き、段組み、あふれたら縮小、リンク (URL とスライド)
-- 表 (結合、行と列、スタイル)、グラフ 7 種 (表計算からの貼り付け)、画像 (切り取り、透明度、差し替え、代替テキスト)
-- 画面切り替え 11 種 (「変形」は同じ図形どうしをつなぎます)、アニメーション (開始・強調・終了、段落ごと、同時・直後、時間と遅れ)
-- スライド ショー: 発表者ビュー (次のスライド、ノート、経過時間)、ペン、レーザー ポインター、黒/白の画面、番号 + Enter で移動、自動で進む
-- 検索と置換、元に戻す、ズーム、タッチ操作、日本語入力
-- 書き出し: PPTX、PDF (文字検索可。ノート付きも可)、PNG、アウトライン (TXT)。TXT / Markdown の見出しと箇条書きからスライドを作れます
+- Slides: 9 layouts, 8 themes (colors and fonts), backgrounds (color, gradient, image), size, reordering, overview, hidden slides, notes, footers and numbers
+- Shapes: basic shapes, arrows, stars, callouts, flowchart symbols and more (adjusted with the yellow handles), connectors attached to shapes, pen and highlighter.
+  Fill, outline, shadow, rotation, flipping, alignment, even spacing, stacking order, grouping. Positions snap to other shapes and the center of the slide (hold Alt or Ctrl to turn this off)
+- Text: font, size, color, highlighter, superscript and subscript, bullets and numbering, line spacing, vertical text, columns, shrink on overflow, links (URLs and slides)
+- Tables (merging, rows and columns, styles), 7 kinds of charts (paste from a spreadsheet), images (crop, transparency, replace, alternative text)
+- 11 transitions (Morph connects matching shapes), animations (entrance, emphasis, exit, by paragraph, with or after previous, duration and delay)
+- Slide show: presenter view (next slide, notes, elapsed time), pen, laser pointer, black / white screen, number + Enter to jump, automatic advance
+- Find and replace, undo, zoom, touch, Japanese input
+- Export: PPTX, PDF (searchable text, optionally with notes), PNG, outline (TXT). Headings and lists in TXT / Markdown can be turned into slides
 
-ないもの: 自動保存と復元、動画と音声、コメント、スペル チェック、SmartArt の編集、絵文字の表示 (□ になります)、別画面への発表者ビュー (同じ画面で切り替えます)。
-開いたファイルに保存できない要素があるときは、上書きする前に知らせます。
+Not there: autosave and recovery, video and audio, comments, spell checking, SmartArt editing, emoji (shown as □), presenter view on a separate display (you switch to it on the same screen).
+When an opened file contains elements that cannot be saved, the app tells you before overwriting it.
 
-## コマンドライン
+## Command line
 
     bPre [FILE]
-    bPre --convert IN OUT         # 入力 pptx, txt, md、出力 pptx, pdf, png, txt
-    bPre --render IN NAME         # 全スライドを NAME-01.png … に
-    bPre --shot OUT.png [FILE]    # 画面を保存して終了
+    bPre --convert IN OUT         # input pptx, txt, md; output pptx, pdf, png, txt
+    bPre --render IN NAME         # all slides as NAME-01.png …
+    bPre --shot OUT.png [FILE]    # save a picture of the window and quit

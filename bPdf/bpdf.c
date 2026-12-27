@@ -362,7 +362,9 @@ static struct {
   int side;
   BpFile image;
   /* dialog and files */
-  int dlg;
+  int dlg, field_page, field_index;
+  BpWidget field;
+  char field_valid[LUNA_UI_TEXT_CAP];
   BpFile pend;
   int pick, pick_i;
   int touch, top; /* top: show the start of the page (the result of a run) */
@@ -535,7 +537,10 @@ static const char *const app_css =
   ".tn{font-size:11px;color:var(--sub);margin-top:4px;}"
   "#stage{flex:1;min-width:0;overflow:auto;background:var(--stage);}"
   "#pages{display:flex;flex-direction:column;align-items:center;padding:14px;min-width:100%;box-sizing:border-box;}"
-  ".pg{background-color:#fff;background-size:100% 100%;margin-bottom:14px;flex-shrink:0;box-shadow:0 2px 9px rgba(0,0,0,.22);}"
+  ".pg{position:relative;background-color:#fff;background-size:100% 100%;margin-bottom:14px;flex-shrink:0;box-shadow:0 2px 9px rgba(0,0,0,.22);}"
+  "#fieldEdit{position:absolute;background:#fff;color:#17172a;border:1px solid var(--acc);border-radius:2px;padding:0 2px;line-height:1.2;z-index:2;}"
+  "#fieldList{position:absolute;background:var(--card);border:1px solid var(--acc);overflow-y:auto;z-index:3;box-sizing:border-box;}"
+  "#fieldList .opt{margin:0;border:0;border-radius:0;flex-shrink:0;}"
   "#pno{width:54px;height:30px;text-align:center;}#find{width:150px;height:30px;}"
   "#empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;}"
   "#empty .btn{margin-top:16px;height:44px;padding:0 24px;}"
@@ -806,7 +811,7 @@ static void draw_flow(void)
 /* ================================================================== editor */
 
 static const char *const tool_ic[T_N] = {"\uf256", "\uf246", "\uf245", "\uf031", "\uf591", "\uf0cd", "\uf0cc", "\uf0c8", "\uf111", "\uf068", "\uf061", "\uf304", "\uf5b7"};
-static const char *const tool_nm[T_N][2] = {{"移動・スクロール", "Hand"}, {"文字を選んでコピー", "Select and copy text"}, {"注釈を選択・移動", "Select and move annotations"}, {"文字を入れる", "Add text"}, {"マーカー", "Highlight"}, {"下線", "Underline"}, {"取り消し線", "Strike out"},
+static const char *const tool_nm[T_N][2] = {{"移動・フォーム入力", "Hand and fill forms"}, {"文字を選んでコピー", "Select and copy text"}, {"注釈を選択・移動", "Select and move annotations"}, {"文字を入れる", "Add text"}, {"マーカー", "Highlight"}, {"下線", "Underline"}, {"取り消し線", "Strike out"},
   {"四角", "Rectangle"}, {"楕円", "Ellipse"}, {"直線", "Line"}, {"矢印", "Arrow"}, {"ペン", "Pen"}, {"画像・署名", "Picture or signature"}
 };
 
@@ -848,6 +853,7 @@ static void window_for(int p) {
 }
 static void doc_close(void)
 {
+  bp_widget_free(&A.field);
   pages_free();
   bp_doc_free(A.doc);
   A.doc = NULL;
@@ -1037,7 +1043,8 @@ static void paint(int p) /* the page with everything that is not part of the doc
   Page *g = &A.pg[p];
   if (!g->px || !g->tw) return;
   size_t n = (size_t)g->tw * (size_t)g->th * 4;
-  int over = (A.drag && A.dpage == p) || (A.sel >= 0 && A.sel_page == p) || (A.hit_page == p && A.hit);
+  int annots = A.tool == T_HAND ? bp_doc_annot_count(A.doc, p) : 0;
+  int over = annots || (A.drag && A.dpage == p) || (A.sel >= 0 && A.sel_page == p) || (A.hit_page == p && A.hit);
   if (!over) {
     upload(p, g->px);
     return;
@@ -1049,6 +1056,11 @@ static void paint(int p) /* the page with everything that is not part of the doc
   double k = g->tw / g->w;
   const double *c = pal[A.color], blue[3] = {.31, .27, .9}, orange[3] = {1, .6, 0};
   int W = g->tw, H = g->th;
+  for (int i = 0; i < annots; i++) {
+    double r[4];
+    if (bp_doc_widget_rect(A.doc, p, i, r))
+      box_fill(w, W, H, r[0] * k, r[1] * k, r[2] * k, r[3] * k, blue, .14);
+  }
   if (A.hit_page == p && A.hit) {
     int qn = 0;
     for (const char *q = A.find; *q; q++) if ((*q & 0xC0) != 0x80 && *q != ' ') qn++;
@@ -1129,11 +1141,11 @@ static void page_stale(int p) {
 }
 
 /* ---- changes to the document */
-static void snapshot(void)
+static int snapshot(void)
 {
   size_t n, total = 0;
   unsigned char *d = bp_doc_save(A.doc, &n);
-  if (!d) return;
+  if (!d) return 0;
   for (int i = 0; i < A.nundo; i++) total += A.undo[i].n;
   while (A.nundo && (A.nundo == 40 || total + n > (size_t)200 << 20)) {
     total -= A.undo[0].n;
@@ -1143,6 +1155,7 @@ static void snapshot(void)
   A.undo[A.nundo].d = d;
   A.undo[A.nundo].n = n;
   A.undo[A.nundo++].page = A.page;
+  return 1;
 }
 static void unsnap(void) {
   if (A.nundo) free(A.undo[--A.nundo].d);
@@ -1285,6 +1298,136 @@ static void to_page(int p, double mx, double my, double *x, double *y)
   *x = fmin(fmax((mx - a) / A.zoom, 0), A.pg[p].w);
   *y = fmin(fmax((my - b) / A.zoom, 0), A.pg[p].h);
 }
+static int field_at(int p, double mx, double my)
+{
+  if (p < 0) return -1;
+  double x, y, r[4];
+  to_page(p, mx, my, &x, &y);
+  for (int i = bp_doc_annot_count(A.doc, p) - 1; i >= 0; i--)
+    if (bp_doc_widget_rect(A.doc, p, i, r) && x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]) return i;
+  return -1;
+}
+static int field_apply(const char *text, int option)
+{
+  if (!snapshot()) return 0;
+  if (!bp_doc_widget_set(A.doc, A.field_page, A.field_index, text, option)) {
+    unsnap();
+    return 0;
+  }
+  changed();
+  /* The same field can have widgets on several pages. */
+  for (int i = 0; i < A.npg; i++) page_stale(i);
+  return 1;
+}
+/* Keep the active input inside its page so the stage scrolls and clips it. */
+static int field_parent(void)
+{
+  char id[24];
+  snprintf(id, sizeof id, "pg%d", A.field_page);
+  return el(id);
+}
+/* Reject an over-limit edit as a unit, including a paste or an IME commit. */
+static void field_check_length(int e)
+{
+  if (e < 0 || A.field.limit <= 0 || luna_ime_composing()) return;
+  const char *v = luna_get_value(e);
+  if (!strcmp(v, A.field_valid)) return;
+  int n = 0;
+  for (const unsigned char *s = (const unsigned char *)v; *s; s++)
+    if ((*s & 0xc0) != 0x80) n++;
+  if (n <= A.field.limit) snprintf(A.field_valid, sizeof A.field_valid, "%s", v);
+  else {
+    luna_set_value(e, A.field_valid);
+    toast(L("%d 文字以内で入力してください", "Enter at most %d characters"), A.field.limit);
+  }
+}
+static int field_finish(int commit)
+{
+  if (!A.field.kind) return 1;
+  int e = el("fieldEdit");
+  if (commit && e >= 0) {
+    field_check_length(e);
+    const char *v = luna_get_value(e);
+    if (strcmp(v, A.field.value) && !field_apply(v, -1)) {
+      toast("%s", L("入力できませんでした", "Could not update field"));
+      luna_focus_element(e);
+      return 0;
+    }
+  }
+  if (e >= 0 && luna_focused_element() == e) luna_focus_element(-1);
+  int page = field_parent();
+  if (page >= 0) luna_dom_set_inner_html(page, "");
+  bp_widget_free(&A.field);
+  return 1;
+}
+static void field_layout(void)
+{
+  double r[4];
+  if (!bp_doc_widget_rect(A.doc, A.field_page, A.field_index, r)) return;
+  double z = A.zoom, x = r[0] * z, y = r[1] * z;
+  double w = fmax(12, (r[2] - r[0]) * z), h = fmax(12, (r[3] - r[1]) * z);
+  double fs = A.field.kind == BP_FIELD_MULTI ? 11 * z : fmin(14 * z, h * .62);
+  char css[180];
+  int e = el("fieldEdit");
+  if (e >= 0) {
+    snprintf(css, sizeof css, "left:%.0fpx;top:%.0fpx;width:%.0fpx;height:%.0fpx;font-size:%.0fpx;",
+             x, y, w, h, fmax(9, fs));
+    luna_dom_set_attr(e, "style", css);
+  }
+  int list = el("fieldList");
+  if (list >= 0) {
+    double height = fmin(200, 34.0 * A.field.count + 2);
+    double top = y + (e >= 0 ? h : 0);
+    if (top + height > A.pg[A.field_page].h * z && y >= height) top = y - height;
+    snprintf(css, sizeof css, "left:%.0fpx;top:%.0fpx;width:%.0fpx;max-height:%.0fpx;",
+             x, top, w, height);
+    luna_dom_set_attr(list, "style", css);
+  }
+}
+static void field_open(void)
+{
+  BpWidget *f = &A.field;
+  int kind = f->kind;
+  if (!kind) return;
+  A.page = A.field_page;
+  if (kind == BP_FIELD_BUTTON) {
+    field_apply(NULL, -1);
+    bp_widget_free(f);
+    return;
+  }
+  if (strlen(f->value) >= LUNA_UI_TEXT_CAP) {
+    toast("%s", L("この欄の内容は長すぎて編集できません", "This value is too long to edit"));
+    bp_widget_free(f);
+    return;
+  }
+  Sb b = {0};
+  if (kind == BP_FIELD_MULTI) sbf(&b, "<textarea id=\"fieldEdit\"></textarea>");
+  else if (kind == BP_FIELD_TEXT || f->editable) sbf(&b, "<input id=\"fieldEdit\" type=\"text\"/>");
+  if (f->count) {
+    sbf(&b, "<div id=\"fieldList\">");
+    for (int i = 0; i < f->count; i++) {
+      sbf(&b, "<div id=\"choice%d\" class=\"opt%s\" onclick=\"ui_choice\">", i, i == f->selected ? " on" : "");
+      sbe(&b, f->options[i]);
+      sbf(&b, "</div>");
+    }
+    sbf(&b, "</div>");
+  }
+  if (!b.s) {
+    bp_widget_free(f);
+    return;
+  }
+  luna_dom_set_inner_html(field_parent(), b.s);
+  free(b.s);
+  field_layout();
+  if (f->count) luna_wire_onclick_handlers();
+  int e = el("fieldEdit");
+  if (e >= 0) {
+    snprintf(A.field_valid, sizeof A.field_valid, "%s", f->value);
+    luna_set_value(e, f->value);
+    luna_focus_element(e);
+    luna_input_select_all(e);
+  }
+}
 static int press(double mx, double my) /* 1: handled here */
 {
   if (A.view != V_EDIT || !A.doc || A.dlg || A.dirty) return 0;
@@ -1299,6 +1442,8 @@ static int press(double mx, double my) /* 1: handled here */
     float x, y, w, h;
     luna_element_bounds(s, &x, &y, &w, &h);
     if (mx < x || my < y || mx > x + w - 14 || my > y + h - 14) return 0;
+    A.field_page = p;
+    A.field_index = field_at(p, mx, my);
     A.panning = 1;
     A.px = mx;
     A.py = my;
@@ -1460,15 +1605,26 @@ static void release(void)
 static void press_hook(int hit, int button, int mods)
 {
   double x, y;
-  (void)hit;
   (void)mods;
   if (button != LUNA_MOUSE_BUTTON_LEFT || A.touch) return;
+  if (A.field.kind) {
+    for (int i = hit; i >= 0; i = elements[i].parent_idx)
+      if (i == el("fieldEdit") || i == el("fieldList")) return;
+    if (!field_finish(1)) return;
+  }
   luna_get_pointer(&x, &y);
   press(x, y);
 }
 static void release_hook(int hit, int moved) {
   (void)hit;
-  (void)moved;
+  if (!A.touch && A.panning && !moved && A.field_index >= 0 && A.doc && !A.dlg && A.view == V_EDIT) {
+    double x, y;
+    luna_get_pointer(&x, &y);
+    if (page_at(x, y) == A.field_page && field_at(A.field_page, x, y) == A.field_index) {
+      bp_doc_widget_get(A.doc, A.field_page, A.field_index, &A.field);
+      field_open();
+    }
+  }
   if (!A.touch) release();
 }
 static int on_touch(const LunaTouchEvent *e, void *u)
@@ -1554,6 +1710,7 @@ static void zoom_to(double z)
   A.zoom = z;
   A.zoomed = A.now;
   for (int i = A.first; i < last; i++) box_set('p', i, A.pg[i].tw != 0);
+  if (A.field.kind) field_layout();
   if (s >= 0) set_scroll_top(s, (float)(keep * z / old), 1);
   char t[16];
   snprintf(t, sizeof t, "%d%%", (int)(z * 75 + .5)); /* 100 % = 96 dpi */
@@ -2046,6 +2203,10 @@ static void ui_rall(LunaElement *e) {
 }
 static void open_guarded(const char *name, unsigned char *data, size_t size)
 {
+  if (!field_finish(1)) {
+    free(data);
+    return;
+  }
   if (A.doc && A.changed) {
     char *n = dup_s(name);
     file_free(&A.pend);
@@ -2149,7 +2310,7 @@ static void ui_open(LunaElement *e) {
 static void ui_save(LunaElement *e)
 {
   (void)e;
-  if (!A.doc) return;
+  if (!A.doc || !field_finish(1)) return;
   BpFile f = {A.name, NULL, 0};
   f.data = bp_doc_save(A.doc, &f.size);
   if (f.data) plat_save(&f);
@@ -2176,7 +2337,9 @@ static void tool_set(int t)
   }
   snprintf(id, sizeof id, "tool%d", A.tool);
   luna_remove_class(el(id), "on");
+  int repaint = (A.tool == T_HAND) != (t == T_HAND);
   A.tool = t;
+  if (repaint && A.doc) for (int i = A.first; i < A.npg && i < A.first + WIN; i++) paint(i);
   snprintf(id, sizeof id, "tool%d", t);
   luna_add_class(el(id), "on");
   toast("%s", tool_nm[t][bp_lang]);
@@ -2305,6 +2468,13 @@ static void ui_use(LunaElement *e)
   toast("%s", L("ツールを選んでください", "Choose a tool"));
   redo();
 }
+static void ui_choice(LunaElement *e)
+{
+  int k = id_num(e);
+  if (A.field.kind != BP_FIELD_CHOICE || k < 0 || k >= A.field.count) return;
+  if (k != A.field.selected && !field_apply(NULL, k)) return;
+  field_finish(0);
+}
 static void ui_dok(LunaElement *e) {
   (void)e;
   dialog_ok();
@@ -2398,6 +2568,40 @@ static int on_key(int key, int scancode, int action, int mods, void *u)
   (void)u;
   if (action == LUNA_RELEASE) return 0;
   int cmd = mods & (LUNA_MOD_CONTROL | LUNA_MOD_SUPER), f = luna_focused_element(), typing = f >= 0 && elements[f].is_input;
+  if (A.field.kind) {
+    if (luna_ime_composing()) return 0;
+    if (key == LUNA_KEY_ESCAPE) {
+      field_finish(0);
+      return 1;
+    }
+    if (key == LUNA_KEY_ENTER || key == LUNA_KEY_KP_ENTER) {
+      if (A.field.kind == BP_FIELD_MULTI && !cmd) return 0;
+      field_finish(1);
+      return 1;
+    }
+    if (key == LUNA_KEY_TAB) {
+      int p = A.field_page, step = mods & LUNA_MOD_SHIFT ? -1 : 1;
+      if (!field_finish(1)) return 1;
+      int n = bp_doc_annot_count(A.doc, p);
+      for (int k = 1; k <= n; k++) {
+        int i = (A.field_index + k * step + n) % n;
+        double r[4];
+        if (!bp_doc_widget_rect(A.doc, p, i, r)) continue;
+        int kind = bp_doc_widget_get(A.doc, p, i, &A.field);
+        if (!kind || kind == BP_FIELD_BUTTON) {
+          bp_widget_free(&A.field);
+          continue;
+        }
+        A.field_index = i;
+        field_open();
+        break;
+      }
+      return 1;
+    }
+    if (cmd && (key == 'S' || key == 'O' || key == 'F' || key == 's' || key == 'o' || key == 'f')) {
+      if (!field_finish(1)) return 1;
+    } else return 0;
+  }
   if (A.dlg) {
     if (key == LUNA_KEY_ESCAPE) {
       A.dlg = D_NONE;
@@ -2584,6 +2788,8 @@ static void on_frame(double dt, void *u)
     luna_wire_onclick_handlers();
     free(b.s);
   }
+  if (A.field.kind && A.field.limit > 0) field_check_length(el("fieldEdit"));
+  if (A.dirty && A.field.kind && !field_finish(1)) return;
   if (A.dirty) draw();
   else if (A.view == V_EDIT && A.doc) {
     if (A.side && !--A.side) {
@@ -2606,7 +2812,7 @@ static void on_init(void *u)
 #define H(f) {#f, f}
     H(ui_nav), H(ui_lang), H(ui_dark), H(ui_cat), H(ui_tool), H(ui_back), H(ui_add), H(ui_fdel), H(ui_fup), H(ui_fdown), H(ui_check), H(ui_opt), H(ui_swatch), H(ui_pfile), H(ui_run), H(ui_cancel),
     H(ui_rsave), H(ui_rall), H(ui_ropen), H(ui_rnext), H(ui_step), H(ui_sadd), H(ui_stool), H(ui_sup), H(ui_sdown), H(ui_sdel), H(ui_fload), H(ui_fsave), H(ui_open), H(ui_save), H(ui_undo), H(ui_pen), H(ui_color),
-    H(ui_width), H(ui_fsize), H(ui_zin), H(ui_zout), H(ui_fit), H(ui_pprev), H(ui_pnext), H(ui_thumb), H(ui_rotl), H(ui_rotr), H(ui_pup), H(ui_pdown), H(ui_pdup), H(ui_pnew), H(ui_pdel), H(ui_find), H(ui_use), H(ui_dok), H(ui_dno)
+    H(ui_width), H(ui_fsize), H(ui_zin), H(ui_zout), H(ui_fit), H(ui_pprev), H(ui_pnext), H(ui_thumb), H(ui_rotl), H(ui_rotr), H(ui_pup), H(ui_pdown), H(ui_pdup), H(ui_pnew), H(ui_pdel), H(ui_find), H(ui_use), H(ui_choice), H(ui_dok), H(ui_dno)
 #undef H
   };
   (void)u;

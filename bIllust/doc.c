@@ -1499,98 +1499,13 @@ Path path_bool(const Path *pa, int ea, const Path *pb, int eb, int op) {
 }
 
 /* ── memory and strings ────────────────────────────────────────────── */
-void *xalloc(size_t n) {
-  void *p = calloc(1, n ? n : 1);
-  if (!p) {
-    fputs("out of memory\n", stderr);
-    exit(3);
-  }
-  return p;
-}
-void *xrealloc(void *p, size_t n) {
-  p = realloc(p, n ? n : 1);
-  if (!p) {
-    fputs("out of memory\n", stderr);
-    exit(3);
-  }
-  return p;
-}
+#include "../common/buf.h"
+#include "../common/text.h"
 char *xstrdup(const char *s) {
   size_t n = strlen(s) + 1;
   char *p = xalloc(n);
   memcpy(p, s, n);
   return p;
-}
-void buf_add(Buf *b, const void *p, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) * 2;
-    b->p = xrealloc(b->p, b->cap);
-  }
-  if (n) memcpy(b->p + b->n, p, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-void buf_str(Buf *b, const char *s) {
-  buf_add(b, s, strlen(s));
-}
-void buf_fmt(Buf *b, const char *f, ...) {
-  char t[2048], *p = t;
-  int n;
-  va_list a;
-  va_start(a, f);
-  n = vsnprintf(t, sizeof t, f, a);
-  va_end(a);
-  if (n >= (int)sizeof t) {
-    p = xalloc((size_t)n + 1);
-    va_start(a, f);
-    vsnprintf(p, (size_t)n + 1, f, a);
-    va_end(a);
-  }
-  if (n > 0) buf_add(b, p, (size_t)n);
-  if (p != t) free(p);
-}
-int u8_get(const char **s) {
-  const unsigned char *p = (const unsigned char *)*s;
-  int n, i;
-  uint32_t c;
-  if (!*p) return 0;
-  n = *p < 0x80 ? 0 : (*p & 0xE0) == 0xC0 ? 1 : (*p & 0xF0) == 0xE0 ? 2 : (*p & 0xF8) == 0xF0 ? 3 : -1;
-  if (n < 0) {
-    (*s)++;
-    return 0xFFFD;
-  }
-  c = n ? *p & (0x3F >> n) : *p;
-  for (i = 1; i <= n; i++) {
-    if ((p[i] & 0xC0) != 0x80) {
-      *s += i;
-      return 0xFFFD;
-    }
-    c = c << 6 | (p[i] & 0x3F);
-  }
-  *s += n + 1;
-  return c ? (int)c : 0xFFFD;
-}
-int u8_put(char *o, uint32_t c) {
-  if (c < 0x80) {
-    o[0] = (char)c;
-    return 1;
-  }
-  if (c < 0x800) {
-    o[0] = (char)(0xC0 | c >> 6);
-    o[1] = (char)(0x80 | (c & 63));
-    return 2;
-  }
-  if (c < 0x10000) {
-    o[0] = (char)(0xE0 | c >> 12);
-    o[1] = (char)(0x80 | (c >> 6 & 63));
-    o[2] = (char)(0x80 | (c & 63));
-    return 3;
-  }
-  o[0] = (char)(0xF0 | c >> 18);
-  o[1] = (char)(0x80 | (c >> 12 & 63));
-  o[2] = (char)(0x80 | (c >> 6 & 63));
-  o[3] = (char)(0x80 | (c & 63));
-  return 4;
 }
 
 /* ── objects ───────────────────────────────────────────────────────── */

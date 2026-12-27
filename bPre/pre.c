@@ -40,112 +40,26 @@
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../common/deflate.h"
 #include "stb_image_write.h"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
 
 /* ── memory, strings ───────────────────────────────────────────────── */
-void *xrealloc(void *p, size_t n) {
-  void *q = realloc(p, n ? n : 1);
-  if (!q) {
-    fputs("out of memory\n", stderr);
-    abort();
-  }
-  return q;
-}
-void *xalloc(size_t n) {
-  void *p = xrealloc(NULL, n);
-  memset(p, 0, n ? n : 1);
-  return p;
-}
+#include "../common/buf.h"
+#include "../common/text.h"
 static char *xstrdup(const char *s) {
   return xdup(s, strlen(s) + 1);
 }
 void *xdup(const void *p, size_t n) {
   return p ? memcpy(xrealloc(NULL, n), p, n) : NULL;
 }
-void buf_add(Buf *b, const void *p, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) * 3 / 2 + 64;
-    b->p = xrealloc(b->p, b->cap);
-  }
-  if (n) memcpy(b->p + b->n, p, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-void buf_str(Buf *b, const char *s) {
-  buf_add(b, s, strlen(s));
-}
 void buf_u8(Buf *b, uint32_t c) {
   char t[4];
   buf_add(b, t, (size_t)u8_put(t, c));
 }
-void buf_fmt(Buf *b, const char *f, ...) {
-  char t[1024];
-  va_list ap;
-  int n;
-  va_start(ap, f);
-  n = vsnprintf(t, sizeof t, f, ap);
-  va_end(ap);
-  if (n < (int)sizeof t) {
-    if (n > 0) buf_add(b, t, (size_t)n);
-    return;
-  }
-  char *q = xalloc((size_t)n + 1);
-  va_start(ap, f);
-  vsnprintf(q, (size_t)n + 1, f, ap);
-  va_end(ap);
-  buf_add(b, q, (size_t)n);
-  free(q);
-}
 
-int u8_get(const char **s) {
-  const unsigned char *p = (const unsigned char *)*s;
-  int c = p[0], n, i;
-  if (!c) return 0;
-  if (c < 0x80) {
-    *s += 1;
-    return c;
-  }
-  n = c >= 0xF0 && c < 0xF8 ? 3 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xC2 && c < 0xE0 ? 1 : 0;
-  if (!n) {
-    *s += 1;
-    return 0xFFFD;
-  }
-  c &= 0x3F >> n;
-  for (i = 1; i <= n; i++) {
-    if ((p[i] & 0xC0) != 0x80) {
-      *s += i;
-      return 0xFFFD;
-    }
-    c = c << 6 | (p[i] & 0x3F);
-  }
-  *s += n + 1;
-  return c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) || !c ? 0xFFFD : c;
-}
-int u8_put(char *o, uint32_t c) {
-  if (c < 0x80) {
-    o[0] = (char)c;
-    return 1;
-  }
-  if (c < 0x800) {
-    o[0] = (char)(0xC0 | c >> 6);
-    o[1] = (char)(0x80 | (c & 63));
-    return 2;
-  }
-  if (c < 0x10000) {
-    o[0] = (char)(0xE0 | c >> 12);
-    o[1] = (char)(0x80 | (c >> 6 & 63));
-    o[2] = (char)(0x80 | (c & 63));
-    return 3;
-  }
-  o[0] = (char)(0xF0 | c >> 18);
-  o[1] = (char)(0x80 | (c >> 12 & 63));
-  o[2] = (char)(0x80 | (c >> 6 & 63));
-  o[3] = (char)(0x80 | (c & 63));
-  return 4;
-}
 int is_cjk(uint32_t c) {
   return (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) ||
          (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x20000 && c <= 0x3FFFF);
@@ -195,42 +109,6 @@ static FILE *open_u8(const char *path, const wchar_t *mode) {
 #else
 #define OPEN(p, m) fopen(p, m)
 #endif
-unsigned char *file_read(const char *path, size_t *n) {
-  FILE *f = OPEN(path, "rb");
-  long len;
-  unsigned char *p = NULL;
-  *n = 0;
-  if (!f) return NULL;
-  if (!fseek(f, 0, SEEK_END) && (len = ftell(f)) >= 0 && len < 0x40000000 && !fseek(f, 0, SEEK_SET)) {
-    p = xrealloc(NULL, (size_t)len + 1);
-    if (fread(p, 1, (size_t)len, f) != (size_t)len) {
-      free(p);
-      p = NULL;
-    }
-    else {
-      p[len] = 0;
-      *n = (size_t)len;
-    }
-  }
-  fclose(f);
-  return p;
-}
-int file_write(const char *path, const void *p, size_t n) {
-  FILE *f = OPEN(path, "wb");
-  int ok;
-  if (!f) return 0;
-  ok = fwrite(p, 1, n, f) == n;
-  return !fclose(f) && ok;
-}
-const char *path_ext(const char *path) {
-  const char *b = path, *d = NULL;
-  for (; *path; path++) if (*path == '/' || *path == '\\') {
-      b = path + 1;
-      d = NULL;
-    }
-    else if (*path == '.' && path > b) d = path + 1;
-  return d ? d : "";
-}
 
 #define FCHUNK 1024
 static Fmt **g_fmt;
@@ -372,139 +250,17 @@ int png_encode(const uint8_t *rgba, int w, int h, Buf *out) {
   return stbi_write_png_to_func(to_buf, out, w, h, 4, rgba, w * 4);
 }
 int zlib_pack(const void *p, size_t n, Buf *out) {
-  int len = 0;
-  unsigned char *z;
-  if (n > 0x7FFFFFF0) return 0;
-  z = stbi_zlib_compress((unsigned char *)(uintptr_t)p, (int)n, &len, 6);
+  size_t len;
+  uint8_t *z = df_zlib(p, n, &len);
   if (!z) return 0;
-  buf_add(out, z, (size_t)len);
+  buf_add(out, z, len);
   free(z);
   return 1;
 }
 
 /* ── ZIP ───────────────────────────────────────────────────────────── */
-static unsigned rd16(const unsigned char *p) {
-  return p[0] | (unsigned)p[1] << 8;
-}
-static uint32_t rd32(const unsigned char *p) {
-  return rd16(p) | (uint32_t)rd16(p + 2) << 16;
-}
-unsigned char *zip_get(const Zip *z, const char *name, size_t *out) {
-  size_t e, cd, nl = strlen(name);
-  int i, n;
-  *out = 0;
-  if (z->n < 22) return NULL;
-  for (e = z->n - 22; rd32(z->p + e) != 0x06054b50; e--) if (!e || z->n - e > 66000) return NULL;
-  n = (int)rd16(z->p + e + 10);
-  cd = rd32(z->p + e + 16);
-  for (i = 0; i < n && cd + 46 <= z->n && rd32(z->p + cd) == 0x02014b50; i++) {
-    const unsigned char *h = z->p + cd;
-    size_t fl = rd16(h + 28), cs = rd32(h + 20), us = rd32(h + 24), lo = rd32(h + 42);
-    if (cd + 46 + fl > z->n) return NULL;
-    if (fl == nl && !memcmp(h + 46, name, nl)) {
-      unsigned method = rd16(h + 10);
-      size_t off;
-      unsigned char *d;
-      int len = 0;
-      if (lo + 30 > z->n || us > 400u << 20) return NULL;
-      off = lo + 30 + rd16(z->p + lo + 26) + rd16(z->p + lo + 28);
-      if (off > z->n || cs > z->n - off) return NULL;
-      if (method == 0) {
-        d = xrealloc(NULL, cs + 1);
-        memcpy(d, z->p + off, cs);
-        d[cs] = 0;
-        *out = cs;
-        return d;
-      }
-      if (method != 8 || cs > 0x7FFFFFFF) return NULL;
-      d = xrealloc(NULL, us + 1);                                       /* the declared size is the limit */
-      len = stbi_zlib_decode_noheader_buffer((char *)d, (int)us, (const char *)z->p + off, (int)cs);
-      if (len < 0) {
-        free(d);
-        return NULL;
-      }
-      d[len] = 0;
-      *out = (size_t)len;
-      return d;
-    }
-    cd += 46 + fl + rd16(h + 30) + rd16(h + 32);
-  }
-  return NULL;
-}
 int zip_store;                                                               /* tests: leave the parts uncompressed */
-static uint32_t crc32b(const unsigned char *p, size_t n) {
-  static uint32_t t[256];
-  uint32_t c = ~0u;
-  int i, k;
-  if (!t[1]) for (i = 0; i < 256; i++) {
-      uint32_t v = (uint32_t)i;
-      for (k = 0; k < 8; k++) v = v & 1 ? v >> 1 ^ 0xEDB88320u : v >> 1;
-      t[i] = v;
-    }
-  while (n--) c = t[(c ^ *p++) & 255] ^ c >> 8;
-  return ~c;
-}
-static void w16(Buf *b, unsigned v) {
-  unsigned char t[2] = { (unsigned char)v, (unsigned char)(v >> 8) };
-  buf_add(b, t, 2);
-}
-static void w32(Buf *b, uint32_t v) {
-  w16(b, v & 0xFFFF);
-  w16(b, v >> 16);
-}
-void zip_add(ZipW *z, const char *name, const void *p, size_t n, int pack) {
-  Buf c = {0};
-  uint32_t crc = crc32b(p, n), at = (uint32_t)z->out.n;
-  const char *d = p;
-  size_t dn = n;
-  int m = 0, i;
-  if (pack && !zip_store && n && zlib_pack(p, n, &c) && c.n > 6 && c.n - 6 < n) {
-    d = c.p + 2;  /* without the zlib wrapper */
-    dn = c.n - 6;
-    m = 8;
-  }
-  for (i = 0; i < 2; i++) {
-    Buf *b = i ? &z->cd : &z->out;
-    w32(b, i ? 0x02014b50 : 0x04034b50);
-    if (i) w16(b, 20);
-    w16(b, 20);
-    w16(b, 0x800);
-    w16(b, (unsigned)m);
-    w16(b, 0);
-    w16(b, 0x5a21);
-    w32(b, crc);
-    w32(b, (uint32_t)dn);
-    w32(b, (uint32_t)n);
-    w16(b, (unsigned)strlen(name));
-    w16(b, 0);
-    if (i) {
-      w16(b, 0);
-      w16(b, 0);
-      w16(b, 0);
-      w32(b, 0);
-      w32(b, at);
-    }
-    buf_str(b, name);
-    if (!i) buf_add(b, d, dn);
-  }
-  z->n++;
-  free(c.p);
-}
-void zip_end(ZipW *z, Buf *out) {
-  uint32_t at = (uint32_t)z->out.n;
-  buf_add(&z->out, z->cd.p, z->cd.n);
-  w32(&z->out, 0x06054b50);
-  w16(&z->out, 0);
-  w16(&z->out, 0);
-  w16(&z->out, (unsigned)z->n);
-  w16(&z->out, (unsigned)z->n);
-  w32(&z->out, (uint32_t)z->cd.n);
-  w32(&z->out, at);
-  w16(&z->out, 0);
-  buf_add(out, z->out.p, z->out.n);
-  free(z->out.p);
-  free(z->cd.p);
-}
+#include "../common/zip.h"
 
 /* ── XML ───────────────────────────────────────────────────────────── */
 #define XCHUNK 65536
@@ -732,336 +488,11 @@ struct Face {
 unsigned char *(*font_resource)(const char *, size_t *);
 unsigned char *(*font_role)(int, size_t *);
 
-/* Candidates by file name, best first; "name#n" picks a face of a collection. */
-#define SANS_R "Arial.ttf|LiberationSans-Regular.ttf|Arimo-Regular.ttf|DejaVuSans.ttf|NotoSans-Regular.ttf|Roboto-Regular.ttf|Inter-Regular.ttf"
-#define SANS_B "Arial Bold.ttf|arialbd.ttf|LiberationSans-Bold.ttf|Arimo-Bold.ttf|DejaVuSans-Bold.ttf|NotoSans-Bold.ttf|Roboto-Bold.ttf"
-#define SANS_I "Arial Italic.ttf|ariali.ttf|LiberationSans-Italic.ttf|DejaVuSans-Oblique.ttf|Roboto-Italic.ttf"
-#define SANS_BI "Arial Bold Italic.ttf|arialbi.ttf|LiberationSans-BoldItalic.ttf|DejaVuSans-BoldOblique.ttf|Roboto-BoldItalic.ttf"
-#define SERIF_R "Times New Roman.ttf|times.ttf|LiberationSerif-Regular.ttf|Tinos-Regular.ttf|DejaVuSerif.ttf|NotoSerif-Regular.ttf|BIZUDPMincho-Regular.ttf"
-#define SERIF_B "Times New Roman Bold.ttf|timesbd.ttf|LiberationSerif-Bold.ttf|DejaVuSerif-Bold.ttf|NotoSerif-Bold.ttf"
-#define SERIF_I "Times New Roman Italic.ttf|timesi.ttf|LiberationSerif-Italic.ttf|DejaVuSerif-Italic.ttf|NotoSerif-Italic.ttf"
-#define SERIF_BI "Times New Roman Bold Italic.ttf|timesbi.ttf|LiberationSerif-BoldItalic.ttf|DejaVuSerif-BoldItalic.ttf|NotoSerif-BoldItalic.ttf"
-#define MONO_R "Courier New.ttf|cour.ttf|LiberationMono-Regular.ttf|DejaVuSansMono.ttf|DroidSansMono.ttf|FiraCode-Regular.ttf|CJK-Regular.ttf"
-#define MONO_B "Courier New Bold.ttf|courbd.ttf|LiberationMono-Bold.ttf|DejaVuSansMono-Bold.ttf|FiraCode-Bold.ttf"
-#define MONO_I "Courier New Italic.ttf|couri.ttf|LiberationMono-Italic.ttf|DejaVuSansMono-Oblique.ttf"
-#define MONO_BI "Courier New Bold Italic.ttf|courbi.ttf|LiberationMono-BoldItalic.ttf|DejaVuSansMono-BoldOblique.ttf"
-#define GOTHIC_R "ヒラギノ角ゴシック W3.ttc|YuGothM.ttc|YuGothR.ttc|meiryo.ttc|msgothic.ttc|NotoSansCJK-Regular.ttc|NotoSansCJKjp-Regular.otf|NotoSansJP-Regular.ttf|NotoSansJP-Regular.otf|ipaexg.ttf|ipagp.ttf|TakaoPGothic.ttf|VL-PGothic-Regular.ttf|DroidSansFallbackFull.ttf|DroidSansFallback.ttf|CJK-Regular.ttf"
-#define GOTHIC_B "ヒラギノ角ゴシック W6.ttc|YuGothB.ttc|meiryob.ttc|NotoSansCJK-Bold.ttc|NotoSansCJKjp-Bold.otf|NotoSansJP-Bold.ttf"
-#define MINCHO_R "ヒラギノ明朝 ProN.ttc|yumin.ttf|msmincho.ttc|NotoSerifCJK-Regular.ttc|NotoSerifCJKjp-Regular.otf|NotoSerifJP-Regular.ttf|NotoSerifJP-Regular.otf|ipaexm.ttf|ipamp.ttf|TakaoPMincho.ttf|BIZUDPMincho-Regular.ttf"
-#define MINCHO_B "ヒラギノ明朝 ProN.ttc#2|yumindb.ttf|NotoSerifCJK-Bold.ttc|NotoSerifCJKjp-Bold.otf|NotoSerifJP-Bold.ttf"
-enum { G_SANS, G_SERIF, G_MONO, G_GOTHIC, G_MINCHO, G_SYMBOL, G_COUNT };
-static const char *const generic[G_COUNT][4] = { {SANS_R, SANS_B, SANS_I, SANS_BI}, {SERIF_R, SERIF_B, SERIF_I, SERIF_BI}, {MONO_R, MONO_B, MONO_I, MONO_BI},
-  {GOTHIC_R, GOTHIC_B, "", ""}, {MINCHO_R, MINCHO_B, "", ""}, {"Arial Unicode.ttf|seguisym.ttf|Apple Symbols.ttf|DejaVuSans.ttf|NotoSansSymbols2-Regular.ttf|NotoSansSymbols-Regular-Subsetted.ttf", "", "", ""}
-};
-static const struct {
-  const char *name;
-  int g;
-  const char *f[4];
-} FONTS[] = {
-  {"游明朝|Yu Mincho|YuMincho", G_MINCHO, {"yumin.ttf|YuMincho.ttc", "yumindb.ttf", "", ""}},
-  {"游ゴシック|Yu Gothic|YuGothic|游ゴシック Light", G_GOTHIC, {"YuGothM.ttc|YuGothR.ttc|YuGothic-Medium.otf", "YuGothB.ttc|YuGothic-Bold.otf", "", ""}},
-  {"ＭＳ 明朝|MS Mincho|ＭＳ Ｐ明朝|MS PMincho", G_MINCHO, {"msmincho.ttc", "", "", ""}},
-  {"ＭＳ ゴシック|MS Gothic|ＭＳ Ｐゴシック|MS PGothic", G_GOTHIC, {"msgothic.ttc", "", "", ""}},
-  {"メイリオ|Meiryo|Meiryo UI", G_GOTHIC, {"meiryo.ttc", "meiryob.ttc", "", ""}},
-  {"Arial|Helvetica", G_SANS, {SANS_R, SANS_B, SANS_I, SANS_BI}},
-  {"Calibri", G_SANS, {"calibri.ttf|Carlito-Regular.ttf", "calibrib.ttf|Carlito-Bold.ttf", "calibrii.ttf|Carlito-Italic.ttf", "calibriz.ttf|Carlito-BoldItalic.ttf"}},
-  {"Verdana", G_SANS, {"Verdana.ttf", "Verdana Bold.ttf|verdanab.ttf", "Verdana Italic.ttf|verdanai.ttf", "Verdana Bold Italic.ttf|verdanaz.ttf"}},
-  {"Times New Roman|Times", G_SERIF, {SERIF_R, SERIF_B, SERIF_I, SERIF_BI}},
-  {"Georgia", G_SERIF, {"Georgia.ttf", "Georgia Bold.ttf|georgiab.ttf", "Georgia Italic.ttf|georgiai.ttf", "Georgia Bold Italic.ttf|georgiaz.ttf"}},
-  {"Courier New|Courier", G_MONO, {MONO_R, MONO_B, MONO_I, MONO_BI}},
-};
 const char *const font_list[] = { "游明朝", "游ゴシック", "ＭＳ 明朝", "ＭＳ ゴシック", "メイリオ", "Arial", "Calibri", "Verdana", "Times New Roman", "Georgia", "Courier New", NULL };
-#ifndef _WIN32
-static char **g_ff;
-static int g_nff = -1;            /* every font file found below the font directories */
-#endif
-#ifndef _WIN32
-static void scan(const char *dir, int depth) {
-  DIR *h = opendir(dir);
-  struct dirent *e;
-  char p[1024];
-  if (!h) return;
-  while ((e = readdir(h)) && g_nff < 20000) {
-    const char *x = strrchr(e->d_name, '.');
-    if (e->d_name[0] == '.') continue;
-    if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
-    if (x && (!strcmp(x, ".ttf") || !strcmp(x, ".ttc") || !strcmp(x, ".otf") || !strcmp(x, ".TTF") || !strcmp(x, ".TTC"))) {
-      if (g_nff % 256 == 0) g_ff = xrealloc(g_ff, sizeof *g_ff * (size_t)(g_nff + 256));
-      g_ff[g_nff] = xrealloc(NULL, strlen(p) + 1);
-      strcpy(g_ff[g_nff++], p);
-    } else if (depth > 0) scan(p, depth - 1);
-  }
-  closedir(h);
-}
-#endif
-static int same_name(const char *a, const char *b) {
-  for (; *a && *b; a++, b++) {
-    int x = *a | (*a >= 'A' && *a <= 'Z' ? 32 : 0), y = *b | (*b >= 'A' && *b <= 'Z' ? 32 : 0);
-    if (x != y) return 0;
-  }
-  return *a == *b;
-}
-static unsigned char *load_named(const char *name, size_t *n) {
-  char p[1024];
-  unsigned char *d;
-#ifdef _WIN32
-  const char *w = getenv("WINDIR"), *l = getenv("LOCALAPPDATA");
-  snprintf(p, sizeof p, "%s\\Fonts\\%s", w ? w : "C:\\Windows", name);
-  if ((d = file_read(p, n))) return d;
-  if (l) {
-    snprintf(p, sizeof p, "%s\\Microsoft\\Windows\\Fonts\\%s", l, name);
-    if ((d = file_read(p, n))) return d;
-  }
-#else
-  static const char *const dirs[] = { "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/system/fonts", NULL };
-  int i;
-  for (i = 0; dirs[i]; i++) {
-    snprintf(p, sizeof p, "%s/%s", dirs[i], name);
-    if ((d = file_read(p, n))) return d;
-  }
-  if (g_nff < 0) {
-    const char *home = getenv("HOME");
-    g_nff = 0;
-    scan("/usr/share/fonts", 6);
-    scan("/usr/local/share/fonts", 6);
-    if (home) {
-      snprintf(p, sizeof p, "%s/.local/share/fonts", home);
-      scan(p, 4);
-      snprintf(p, sizeof p, "%s/.fonts", home);
-      scan(p, 4);
-      snprintf(p, sizeof p, "%s/Library/Fonts", home);
-      scan(p, 2);
-    }
-  }
-  for (i = 0; i < g_nff; i++) {
-    const char *b = strrchr(g_ff[i], '/');
-    if (same_name(b + 1, name) && (d = file_read(g_ff[i], n))) return d;
-  }
-#endif
-  if (font_resource) {
-    snprintf(p, sizeof p, "fonts/%s", name);
-    if ((d = font_resource(p, n))) return d;
-  }
-  return NULL;
-}
-
-static Face **g_face;
-static int g_nface;
-static Face *face_from(const char *key, unsigned char *data, int index) {
-  Face *f = xalloc(sizeof *f);
-  int a, d, g, off;
-  f->key = xrealloc(NULL, strlen(key) + 1);
-  strcpy(f->key, key);
-  f->id = g_nface;
-  f->idx = index;
-  if (data) {
-    off = stbtt_GetFontOffsetForIndex(data, index);
-    if (off < 0) off = stbtt_GetFontOffsetForIndex(data, 0);
-    if (off >= 0 && stbtt_InitFont(&f->f, data, off)) {
-      f->ok = 1;
-      f->em = stbtt_ScaleForMappingEmToPixels(&f->f, 1);
-      stbtt_GetFontVMetrics(&f->f, &a, &d, &g);
-      /* Fonts disagree wildly about line gaps; keep the pitch in the range printed text uses. */
-      float h = (float)(a - d + g) * f->em, box = (float)(a - d) * f->em;
-      h = h < 1.17f ? 1.17f : h > 1.42f ? 1.42f : h;
-      f->height = h;
-      f->asc = (float)a * f->em + (h - box) / 2;
-    } else free(data);
-  }
-  g_face = xrealloc(g_face, sizeof *g_face * (size_t)(g_nface + 1));
-  return g_face[g_nface++] = f;
-}
-static Face *face_named(const char *spec) {
-  char key[256], *h;
-  int i, idx = 0;
-  size_t n;
-  snprintf(key, sizeof key, "%s", spec);
-  for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, key)) return g_face[i];
-  if ((h = strrchr(key, '#'))) {
-    idx = atoi(h + 1);
-    *h = 0;
-  }
-  unsigned char *d = load_named(key, &n);
-  if (h) *h = '#';
-  return face_from(key, d, idx);
-}
-static Face *face_first(const char *list) {
-  char one[256];
-  const char *e;
-  for (; *list; list = *e ? e + 1 : e) {
-    size_t n;
-    if (!(e = strchr(list, '|'))) e = list + strlen(list);
-    n = (size_t)(e - list);
-    if (n >= sizeof one) continue;
-    memcpy(one, list, n);
-    one[n] = 0;
-    Face *f = face_named(one);
-    if (f->ok) return f;
-  }
-  return NULL;
-}
-static Face *face_role(int role) {
-  char key[32];
-  int i;
-  size_t n = 0;
-  snprintf(key, sizeof key, "role:%d", role);
-  for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, key)) return g_face[i]->ok ? g_face[i] : NULL;
-  if (!font_role) return NULL;
-  Face *f = face_from(key, font_role(role, &n), 0);
-  return f->ok ? f : NULL;
-}
+#define WORD_METRICS
+#include "../common/fonts.h"
 int face_id(const Face *f) {
   return f->id;
-}
-
-/* ── font families ─────────────────────────────────────────────────── */
-typedef struct {
-  Face *f;
-  uint8_t sb, si;
-} Slot;
-typedef struct {
-  uint32_t cp;
-  GRef g;
-} GHash;
-typedef struct {
-  int font, b, i, n;
-  Slot s[8];
-  GHash *h;
-  int hc, hn;
-} Fam;
-static Fam **g_fam;
-static int g_nfam;
-
-static int in_list(const char *list, const char *name) {
-  size_t n = strlen(name), k;
-  for (;; list += k + 1) {
-    const char *e = strchr(list, '|');
-    k = e ? (size_t)(e - list) : strlen(list);
-    if (k == n && !strncmp(list, name, n)) return 1;
-    if (!e) return 0;
-  }
-}
-static int guess(const char *s) {
-  static const char *const serif[] = { "明朝", "Mincho", "Serif", "Times", "Georgia", "Cambria", "Century", "Garamond", "Roman", "Palatino", "Book", "教科書", NULL };
-  static const char *const mono[] = { "Courier", "Consol", "Mono", "Menlo", "Code", "Monaco", NULL };
-  static const char *const jp[] = { "ゴシック", "Gothic", "メイリオ", "Meiryo", "角ゴ", "Sans CJK", "Sans JP", "BIZ", NULL };
-  int i, g = G_SANS;
-  for (i = 0; jp[i]; i++) if (strstr(s, jp[i])) g = G_GOTHIC;
-  for (i = 0; mono[i]; i++) if (strstr(s, mono[i])) g = G_MONO;
-  for (i = 0; serif[i]; i++) if (strstr(s, serif[i]) && !strstr(s, "Sans")) g = (unsigned char)s[0] >= 0x80 || strstr(s, "Mincho") ? G_MINCHO : G_SERIF;
-  return g;
-}
-
-static void slot(Fam *m, Face *f, int b, int i) {
-  int k;
-  if (!f || m->n >= 8) return;
-  for (k = 0; k < m->n; k++) if (m->s[k].f == f) return;
-  m->s[m->n].f = f;
-  m->s[m->n].sb = (uint8_t)b;
-  m->s[m->n].si = (uint8_t)i;
-  m->n++;
-}
-static void slot_styles(Fam *m, const char *const f[4], int b, int i) {
-  Face *x;
-  if (b && i && (x = face_first(f[3]))) {
-    slot(m, x, 0, 0);
-    return;
-  }
-  if (b && (x = face_first(f[1]))) {
-    slot(m, x, 0, i);
-    return;
-  }
-  if (i && (x = face_first(f[2]))) {
-    slot(m, x, b, 0);
-    return;
-  }
-  slot(m, face_first(f[0]), b, i);
-}
-static Fam *family(int font, int b, int i) {
-  static Fam *last;
-  int k, g = -1;
-  const char *name = str_get(font);
-  if (last && last->font == font && last->b == b && last->i == i) return last;
-  for (k = 0; k < g_nfam; k++) if (g_fam[k]->font == font && g_fam[k]->b == b && g_fam[k]->i == i) return last = g_fam[k];
-  Fam *m = xalloc(sizeof *m);
-  m->font = font;
-  m->b = b;
-  m->i = i;
-  g_fam = xrealloc(g_fam, sizeof *g_fam * (size_t)(g_nfam + 1));
-  g_fam[g_nfam++] = m;
-  for (k = 0; k < (int)(sizeof FONTS / sizeof *FONTS); k++) if (in_list(FONTS[k].name, name)) {
-      g = FONTS[k].g;
-      slot_styles(m, FONTS[k].f, b, i);
-      break;
-    }
-  if (g < 0) {                                       /* some other installed font: try its name as the file name */
-    char f[4][200];
-    const char *q[4];
-    static const char *const suf[4] = { "", " Bold", " Italic", " Bold Italic" };
-    g = guess(name);
-    for (k = 0; k < 4; k++) {
-      snprintf(f[k], sizeof f[k], "%.60s%s.ttf|%.60s%s.otf|%.60s%s.ttc", name, suf[k], name, suf[k], name, suf[k]);
-      q[k] = f[k];
-    }
-    if (*name && !strpbrk(name, "/\\|#")) slot_styles(m, q, b, i);
-  }
-  slot_styles(m, generic[g], b, i);
-  if (g == G_SANS || g == G_MONO) slot_styles(m, generic[G_GOTHIC], b, i);
-  if (g == G_SERIF) slot_styles(m, generic[G_MINCHO], b, i);
-  if (g == G_MINCHO || g == G_SERIF) slot_styles(m, generic[G_GOTHIC], b, i);
-  if (m->n < 2 || g >= G_GOTHIC) slot_styles(m, generic[G_SANS], b, i);
-  slot(m, face_role(2), b, i);                       /* LUNA_FONT_CJK, then the regular UI face */
-  slot(m, face_first(generic[G_SYMBOL][0]), 0, i);
-  if (!m->n) slot(m, face_role(0), b, i);
-  if (!m->n) slot(m, face_first("Inter-Regular.ttf|FiraCode-Regular.ttf"), b, i);
-  return last = m;
-}
-GRef font_glyph(int font, int b, int i, uint32_t cp) {
-  Fam *m = family(font, b, i);
-  uint32_t h;
-  int k, g = 0, adv, lsb;
-  GRef r;
-  if (cp == 0xA0 || cp == 0x2007 || cp == 0x202F) cp = ' ';
-  if (cp == 0x2011) cp = '-';
-  if (m->hn * 2 >= m->hc) {
-    GHash *o = m->h;
-    int oc = m->hc;
-    m->hc = oc ? oc * 2 : 512;
-    m->h = xalloc(sizeof *m->h * (size_t)m->hc);
-    for (k = 0; k < oc; k++) if (o[k].cp) {
-        for (h = o[k].cp * 2654435761u & (uint32_t)(m->hc - 1); m->h[h].cp; h = (h + 1) & (uint32_t)(m->hc - 1)) {} m->h[h] = o[k];
-      }
-    free(o);
-  }
-  for (h = cp * 2654435761u & (uint32_t)(m->hc - 1); m->h[h].cp; h = (h + 1) & (uint32_t)(m->hc - 1)) if (m->h[h].cp == cp) return m->h[h].g;
-  memset(&r, 0, sizeof r);
-  for (k = 0; k < m->n; k++) if ((g = stbtt_FindGlyphIndex(&m->s[k].f->f, (int)cp))) break;
-  if (k == m->n) k = 0;
-  if (m->n) {
-    r.face = m->s[k].f;
-    r.glyph = g;
-    r.sb = m->s[k].sb;
-    r.si = m->s[k].si;
-    stbtt_GetGlyphHMetrics(&r.face->f, g, &adv, &lsb);
-    r.adv = (float)adv * r.face->em;
-  } else r.adv = is_cjk(cp) ? 1.f : .5f;
-  if (cp) {
-    m->h[h].cp = cp;
-    m->h[h].g = r;
-    m->hn++;
-  }
-  return r;
-}
-void font_metrics(int font, int b, int i, float *asc, float *height) {
-  Fam *m = family(font, b, i);
-  if (m->n) {
-    *asc = m->s[0].f->asc;
-    *height = m->s[0].f->height;
-  }
-  else {
-    *asc = .95f;
-    *height = 1.25f;
-  }
 }
 float text_width(const char *s, int font, int b, float pt) {
   float w = 0;
@@ -5201,6 +4632,7 @@ static void add_line(TLay *L, TLine l) {
   if (L->n % 32 == 0) L->l = xrealloc(L->l, sizeof(TLine) * (size_t)(L->n + 32));
   L->l[L->n++] = l;
 }
+/* PowerPoint: every font takes 1.2 em, shared between above and below in the font's own proportion. */
 static void metrics(LCache *c, const Para *p, int a, int b, float *asc, float *h) {
   int i;
   float as, ht;
@@ -5209,11 +4641,13 @@ static void metrics(LCache *c, const Para *p, int a, int b, float *asc, float *h
     uint32_t f = i < p->n ? p->t[i].f : p->ef;
     if (i > a && f == p->t[i - 1].f) continue;
     const Look *k = lk(c, p, f);
-    font_metrics(k->font, k->b, k->i, &as, &ht);
-    if (ht * k->pt > *h) {
-      *h = ht * k->pt;
+    if (word_metrics(k->font, k->b, k->i, &as, &ht)) {
+      ht /= 1.3f;
+      as -= .15f * ht;
     }
-    if (as * k->pt > *asc) *asc = as * k->pt;
+    as *= 1.2f / ht * k->pt;
+    if (1.2f * k->pt > *h) *h = 1.2f * k->pt;
+    if (as > *asc) *asc = as;
   }
 }
 static TLay *lay(const Theme *t, const Body *b, float w, float H, int no, float sc) {
@@ -5280,12 +4714,12 @@ static TLay *lay(const Theme *t, const Body *b, float w, float H, int no, float 
       metrics(&c, p, a, e, &l.asc, &l.h);
       if (f.line >= 0) {
         float h = l.h * f.line / 100;
-        l.asc += h - l.h;
+        if (h != l.h) l.asc = fmaxf(l.asc + fminf(h - l.h, 0), .75f * h);
         l.h = h;
       }
       else {
         float h = -f.line * sc;
-        l.asc *= h / fmaxf(l.h, .01f);
+        l.asc = .75f * h;
         l.h = h;
       }
       l.y = y;
@@ -5609,7 +5043,7 @@ static uint32_t ser_col(const State *st, int i) {
   int k = i / 6 % 4;
   return color_rgb(&st->th, TCOL(TC_A1 + i % 6, mod[k][0], mod[k][1]));
 }
-static double nice(double v) {
+static double nice_step(double v) {
   double e = pow(10, floor(log10(v))), f = v / e;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
 }
@@ -5741,7 +5175,7 @@ static void draw_chart(Dev *d, const State *st, const Shape *s, Mat m) {
     }
   }
   if (hi <= lo) hi = lo + 1;
-  step = nice((hi - lo) / CLAMP((bar ? x1 - x0 : y1 - y0) / (pt * (bar ? 5 : 3)), 2, 8));
+  step = nice_step((hi - lo) / CLAMP((bar ? x1 - x0 : y1 - y0) / (pt * (bar ? 5 : 3)), 2, 8));
   hi = ceil(hi / step - 1e-9) * step;
   lo = floor(lo / step + 1e-9) * step;
   if (bar) {
@@ -6205,6 +5639,7 @@ typedef struct {
   Rels *rel;
   Lvl def[NLVL], title[NLVL], body[NLVL], other[NLVL];
   float lnw[4];
+  Shadow shs[4];           /* the shadows of the theme, by effectRef */
   char (*sl)[300];
   int nsl;
   Slide *cur;
@@ -6483,10 +5918,10 @@ static void rd_line(Rd *r, const Node *n, Line *l) {
   if ((k = xn(n, "headEnd"))) for (i = 0; i < EN_COUNT; i++) if (!strcmp(xa(k, "type"), en[i])) l->head = (uint8_t)i;
   if ((k = xn(n, "tailEnd"))) for (i = 0; i < EN_COUNT; i++) if (!strcmp(xa(k, "type"), en[i])) l->tail = (uint8_t)i;
 }
-static void rd_shadow(Rd *r, const Node *sp, Shadow *s) {
+static void rd_shadow(Rd *r, const Node *sp, Shadow *s, int theme) {
   const Node *e = xn(sp, "effectLst"), *n;
   if (!e) {
-    if (xn(sp, "effectDag")) lose(r->d, "図形の効果");
+    if (!theme && xn(sp, "effectDag")) lose(r->d, "図形の効果");
     return;
   }
   s->on = 0;
@@ -6497,8 +5932,8 @@ static void rd_shadow(Rd *r, const Node *sp, Shadow *s) {
       s->dist = len_pt(n, "dist", 0);
       s->dir = (float)xf(n, "dir", 0) / 60000;
     }
-    else lose(r->d, "光彩・反射などの効果");
-  if (xn(sp, "scene3d/camera") && xn(sp, "sp3d/bevelT")) lose(r->d, "3-D 効果");
+    else if (!theme) lose(r->d, "光彩・反射などの効果");
+  if (!theme && xn(sp, "scene3d/camera") && xn(sp, "sp3d/bevelT")) lose(r->d, "3-D 効果");
 }
 
 /* ── reading: text ─────────────────────────────────────────────────── */
@@ -6967,6 +6402,7 @@ static void rd_sp(Rd *r, const Node *n) {
       s.fill.c[0] = rd_color(r, k, &s.fill.al[0]);
       if (s.fill.c[0] == C_NONE) s.fill.type = FI_NONE;
     }
+    if ((k = xn(st, "effectRef")) && (i = (int)xf(k, "idx", 0)) > 0 && i < 4) s.sh = r->shs[i];
     if ((k = xn(st, "lnRef")) && (i = (int)xf(k, "idx", 0)) > 0) {
       s.line.on = 1;
       s.line.c = rd_color(r, k, &s.line.al);
@@ -6980,7 +6416,7 @@ static void rd_sp(Rd *r, const Node *n) {
   }
   if (rd_fill(r, sp, &f)) s.fill = f;
   rd_line(r, xn(sp, "ln"), &s.line);
-  rd_shadow(r, sp, &s.sh);
+  rd_shadow(r, sp, &s.sh, 0);
   if (is(n, "cxnSp") || (s.geo >= 0 && !s.path && !s.geoname && geos[s.geo].group == 'l')) {
     if (geos[s.geo].group != 'l') s.geo = geo_find("line");
     s.kind = K_LINE;
@@ -7364,6 +6800,8 @@ static void rd_theme(Rd *r, const char *name) {
       r->th.major_ea = str_id(e);
     }
   }
+  memset(r->shs, 0, sizeof r->shs);
+  for (i = 1, n = xn(t, "fmtScheme/effectStyleLst") ? xn(t, "fmtScheme/effectStyleLst")->kid : NULL; n && i < 4; n = n->next, i++) rd_shadow(r, n, &r->shs[i], 1);
   for (i = 1, n = xn(t, "fmtScheme/lnStyleLst") ? xn(t, "fmtScheme/lnStyleLst")->kid : NULL; n && i < 4; n = n->next, i++) r->lnw[i] = len_pt(n, "w", 1);
   xml_free(x);
 }

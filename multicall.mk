@@ -1,30 +1,39 @@
 OBJCOPY ?= objcopy
 CFLAGS ?= -Os
-SUITE_CATS ?= $(firstword $(wildcard ./cats ../luna-shell/luna-apps/cats ../../luna-shell/luna-apps/cats $(HOME)/Dropbox/_Works/特許/QRVN/qfkey/apps/luna-shell/luna-apps/cats))
+# The engines compute; only the windows are built for size.
+ENGINE_CFLAGS ?= -O2
 OUT := build/bsuite
-SOURCES := $(filter-out %/test.c,$(foreach app,$(APPS),$(wildcard $(app)/*.c)))
+BSUITE := bsuite
+GLFW_CFLAGS ?= $(shell pkg-config --cflags glfw3)
+GLFW_LIBS ?= $(shell pkg-config --libs glfw3)
+# scene.c has the engine of bCad in it, so these two are linked as one and share it.
+SOURCES := $(filter-out %/test.c bCad/cad.c,$(foreach app,$(APPS),$(wildcard $(app)/*.c)))
 OBJECTS := $(patsubst %.c,$(OUT)/%.o,$(SOURCES)) $(OUT)/bsuite.o
-SUITE_FLAGS = -std=gnu11 -Iluna-ui -I$(SUITE_CATS)/.. $(shell pkg-config --cflags glfw3) -ffunction-sections -fdata-sections
+SUITE_FLAGS = -std=gnu11 -Iluna-ui -IbPdf/thirdparty $(GLFW_CFLAGS) -ffunction-sections -fdata-sections
 # bSheet accesses the glyph atlas directly, so its translation unit owns Luna UI.
 $(OUT)/bSheet/main.o: UI_FLAGS := -DLUNA_UI_EXPORT_INTERNALS -DLUNA_UI_NANOSVG
 UI_FLAGS := -DLUNA_UI_SHARED_CLIENT
+$(OUT)/bCad/bcad.o: UI_FLAGS += -Dluna_app_config=bCad_config
+ENGINES := b3D/scene bDesign/bd_core bIllust/doc bIllust/draw bIllust/file bPdf/bpdf_core bPhoto/photo bPre/pre bSheet/sheet bWord/word
+$(ENGINES:%=$(OUT)/%.o): OPT_FLAGS := $(ENGINE_CFLAGS)
 $(OUT)/%.o: %.c multicall.mk
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(SUITE_FLAGS) $(if $(filter bsuite.c,$<),,$(UI_FLAGS) -DLUNA_UI_TEXT_CAP=4096 -Dmain=$(firstword $(subst /, ,$<))_main) -MMD -MP -c $< -o $@
-bsuite: $(OUT)/bsuite.o $(APPS:%=$(OUT)/%.o)
-	$(CC) $(LDFLAGS) -Wl,--gc-sections -o $@ $^ $(shell pkg-config --libs glfw3) -lGL -lm -pthread -ldl
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(OPT_FLAGS) $(SUITE_FLAGS) $(if $(filter bsuite.c,$<),,$(UI_FLAGS) -DLUNA_UI_TEXT_CAP=4096 -Dmain=$(firstword $(subst /, ,$<))_main) -MMD -MP -c $< -o $@
+UNITS := $(filter-out bCad,$(APPS))
+$(BSUITE): $(OUT)/bsuite.o $(UNITS:%=$(OUT)/%.o)
+	$(CC) $(LDFLAGS) -Wl,--gc-sections -o $@ $^ $(GLFW_LIBS) -lGL -lm -pthread -ldl
 -include $(OBJECTS:.o=.d)
 
 # Keep each editor's private engine symbols local (e.g. doc_open and buf_add).
 define app_object
-$(OUT)/$(1).o: $(filter $(OUT)/$(1)/%,$(OBJECTS))
+$(OUT)/$(1).o: $(filter $(addsuffix /%,$(2:%=$(OUT)/%)),$(OBJECTS))
 	$(LD) -r -o $$@ $$^
-	$(if $(filter-out bSheet,$(1)),$(OBJCOPY) --keep-global-symbol=$(1)_main $$@)
+	$(if $(filter-out bSheet,$(1)),$(OBJCOPY) $(2:%=--keep-global-symbol=%_main) $$@)
 endef
-$(foreach app,$(APPS),$(eval $(call app_object,$(app))))
+$(foreach app,$(UNITS),$(eval $(call app_object,$(app),$(if $(filter b3D,$(app)),b3D bCad,$(app)))))
 
 .PHONY: multicall check-bsuite install-bsuite clean-bsuite
-multicall: bsuite
+multicall: $(BSUITE)
 check-bsuite: bsuite
 	@test "$$(./bsuite --list | paste -sd ' ')" = "$(APPS)"
 	@set -e; for app in $(APPS); do \
@@ -66,21 +75,22 @@ check-desktop:
 	    grep -Fq "$$cmd.desktop;" "$$root/applications/mimeinfo.cache"; \
 	  done; \
 	  grep -Fq 'application/x-bsuite-bdesign:*.bdesign' "$$root/mime/globs2"; \
+	  grep -Fq 'application/x-bsuite-bcad:*.bcad' "$$root/mime/globs2"; \
+	  grep -Fq 'application/x-bsuite-b3d:*.b3d' "$$root/mime/globs2"; \
 	  grep -Fq 'image/x-bsuite-bphoto:*.bph' "$$root/mime/globs2"
 
 clean: clean-bsuite
 clean-bsuite:
 	rm -rf $(OUT) bsuite
-	rm -f build/web/bSuite.html build/web/bSuite.html.tmp
+	rm -rf build/web/bSuite.html build/web/bSuite.html.tmp build/web/fonts
 
 VERSION ?= $(shell TZ=Asia/Tokyo date +%Y%m%d)
 DIST := bsuite-$(VERSION)
-DISTFILES := README.md Makefile multicall.mk bsuite.c bsuite.spec platform/linux platform/web pack_web.py pack_suite.py $(foreach app,$(APPS),$(wildcard $(app)/*.c $(app)/*.h $(app)/*.md $(app)/*.html $(app)/*.sh) $(app)/Makefile) bDesign/data luna-ui
+DISTFILES := README.md Makefile multicall.mk bsuite.c bsuite.spec _make-release.sh install.sh common platform pack_web.py pack_suite.py $(foreach app,$(APPS),$(wildcard $(app)/*.c $(app)/*.h $(app)/*.md $(app)/*.html $(app)/*.sh $(app)/*.py) $(app)/Makefile) bPdf/thirdparty bDesign/data luna-ui
 
 .PHONY: dist-src rpm srpm
 dist-src:
-	@test -f "$(SUITE_CATS)/cats_pdf.h" || { echo "Set SUITE_CATS to the directory containing cats_pdf.h"; exit 1; }
-	tar --exclude=.git --exclude=build --transform='s,^,$(DIST)/,' -cf $(DIST).tar $(DISTFILES) -C "$(SUITE_CATS)/.." cats
+	tar --exclude=.git --exclude=build --transform='s,^,$(DIST)/,' -cf $(DIST).tar $(DISTFILES)
 
 # exFAT cannot represent RPM buildroot symlinks. Stage on a POSIX filesystem.
 rpm srpm: dist-src

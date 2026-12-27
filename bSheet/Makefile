@@ -5,7 +5,7 @@ B        := build
 UI       := ../luna-ui
 PLATFORM := $(UI)/examples/platform
 SRC      := main.c sheet.c
-DEP      := $(SRC) sheet.h $(wildcard $(UI)/*.h)
+DEP      := $(SRC) sheet.h $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers
@@ -99,7 +99,7 @@ android: $(DEP)
 
 test: $(B)/test
 	$(B)/test
-$(B)/test: test.c sheet.c sheet.h
+$(B)/test: test.c sheet.c sheet.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
 	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -fsanitize=address,undefined test.c sheet.c -o $@ -lm $(if $(filter Darwin,$(UNAME)),-liconv)
 

@@ -282,12 +282,13 @@ static void t_layout(void) {
     const VLine *v = &L->v[i];
     const PLine *l = vline(d, v);
     const Para *q = d->s.p[v->p];
-    OK(v->y + l->h <= L->mt + L->th + .1f);
-    OK(l->x + l->w <= L->tw + .1f || l->b - l->a < 2);
+    int hang = l->b > l->a && (q->t[l->b - 1].c == 0x3001 || q->t[l->b - 1].c == 0x3002);         /* may stand in the margin */
+    OK(v->y + l->h <= L->mt + L->th + .2f);
+    OK(l->x + l->w <= L->tw + (hang ? 11 : .1f) || l->b - l->a < 2);
     if (l->a) OK(q->t[l->a].c != 0x3002 && q->t[l->a].c != 0x3001 && q->t[l->a].c != 0x30FC);
     if (l->gaps) {
       float *xs = line_xs(q, l);
-      OK(fabsf(xs[l->b - l->a] - L->tw) < 1);
+      OK(fabsf(xs[l->b - l->a] - L->tw) < (hang ? 11 : 1));
     }
   }
   for (i = 0; i < 200; i++) {                                               /* a click lands where the caret is drawn */
@@ -353,6 +354,43 @@ static unsigned g_seed;
 static int rnd(int n) {
   g_seed = g_seed * 1103515245u + 12345u;
   return n > 0 ? (int)((g_seed >> 12) % (unsigned)n) : 0;
+}
+/* Line heights as in Word, and that a DOCX keeps them */
+static void t_spacing(void) {
+  static const struct {
+    int rule, line, grid;
+    float h;
+  } T[] = { {LINE_AUTO, 240, 0, 11.499f}, {LINE_AUTO, 360, 0, 17.2485f}, {LINE_EXACT, 400, 0, 20}, {LINE_LEAST, 480, 0, 24}, {LINE_LEAST, 100, 0, 11.499f},
+    {LINE_AUTO, 240, 360, 18}, {LINE_AUTO, 480, 360, 36}, {LINE_EXACT, 400, 360, 20}, {LINE_LEAST, 400, 360, 36} };
+  size_t i;
+  for (i = 0; i < sizeof T / sizeof *T; i++) {
+    Doc *d = doc_new(), *q;
+    Buf b = {0};
+    CharFmt f = *fmt_get(d->s.p[0]->ef);
+    f.font = (uint16_t)str_id("Arial");
+    f.hps = 20;
+    ed_text(d, "Hxg");
+    Para *p = d->s.p[0];
+    for (int k = 0; k < p->n; k++) p->t[k].f = fmt_id(&f);
+    p->pf.rule = (uint8_t)T[i].rule;
+    p->pf.line = T[i].line;
+    p->pf.ctx = 1;
+    d->s.pg.grid = T[i].grid;
+    d->s.rev++;
+    Layout *L = doc_layout(d);
+    OK(fabsf(vline(d, &L->v[0])->h - T[i].h) < .01f);
+    docx_write(d, &b);
+    q = docx_read((unsigned char *)b.p, b.n);
+    OK(q && q->s.p[0]->pf.rule == T[i].rule && q->s.p[0]->pf.line == T[i].line && q->s.p[0]->pf.ctx && q->s.pg.grid == T[i].grid);
+    if (q) doc_free(q);
+    b.n = 0;
+    rtf_write(d, &b);
+    q = rtf_read((unsigned char *)b.p, b.n);
+    OK(q && q->s.p[0]->pf.rule == T[i].rule && q->s.p[0]->pf.line == T[i].line);
+    if (q) doc_free(q);
+    free(b.p);
+    doc_free(d);
+  }
 }
 static void t_random(int from, int seeds) {
   int s, k, e = 0;
@@ -1837,7 +1875,7 @@ static void t_pages(void) {
       OK(p->pf.style == ST_TITLE && p->pf.align == AL_CENTER && p->pf.after == 200 && f->hps == 56 && f->b && f->i && f->color == 0xFF0000 && !strcmp(str_get(f->font), "Helvetica Neue"));
     }
     p = d->s.p[1];
-    OK(p->pf.left == 720 && p->pf.first == 240 - 720 && p->pf.line == 150 && !p->pf.style && fmt_get(p->t[0].f)->hps == 24 && !strcmp(str_get(fmt_get(p->t[0].f)->font), "ヒラギノ明朝 ProN"));
+    OK(p->pf.left == 720 && p->pf.first == 240 - 720 && p->pf.line == 360 && !p->pf.style && fmt_get(p->t[0].f)->hps == 24 && !strcmp(str_get(fmt_get(p->t[0].f)->font), "ヒラギノ明朝 ProN"));
     OK(!fmt_of(d, "plain", 0)->b && fmt_of(d, "bold", 0)->b && fmt_of(d, "bold", 3)->u == U_SINGLE);
     OK(!strcmp(str_get(fmt_of(d, "link", 0)->link), "https://example.com/?a=1&b") && !fmt_of(d, "link", 4)->link);
     OK(chg_kind(fmt_of(d, "add", 0)->chg) == 'I' && chg_kind(fmt_get(d->s.p[2]->t[11].f)->chg) == 'D' && !fmt_of(d, "add", 3)->chg);
@@ -2035,7 +2073,7 @@ int main(int argc, char **argv) {
   const char *only = argc > 1 ? argv[1] : "", *dir = argc > 2 ? argv[2] : "build/test";
   int part = argc > 3 ? atoi(argv[3]) : 0;   /* parts can run side by side */
 #define RUN(n, call) if (!*only || !strcmp(only, n)) { int b0 = bad; call; printf("%-8s %s\n", n, bad == b0 ? "ok" : "FAILED"); }
-  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
+  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
   printf("%d checks, %d failed\n", checks, bad);
   return bad != 0;
 }

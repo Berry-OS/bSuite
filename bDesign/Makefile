@@ -6,7 +6,7 @@
 
 UI      ?= ../luna-ui
 SRC      = bd_core.c bdesign.c
-DEP      = $(SRC) bd.h $(wildcard $(UI)/*.h) Makefile
+DEP      = $(SRC) bd.h $(wildcard ../common/*.h $(UI)/*.h) Makefile
 CFLAGS  ?= -O2
 ALL      = -std=gnu11 -Wall -Wextra -Wno-unused-function -I$(UI) $(CFLAGS)
 BUNDLE_ID ?= org.berryos.bdesign

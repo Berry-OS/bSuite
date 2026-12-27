@@ -112,6 +112,17 @@ unsigned char *bp_doc_render_rect(BpDoc *d, int page, int w, int h, int x, int y
 BpChar *bp_doc_text(BpDoc *d, int page, int *n);                                                     /* free() */
 int    bp_doc_annot_add(BpDoc *d, int page, const BpAnnot *a);
 int    bp_doc_annot_image(BpDoc *d, int page, const unsigned char *data, size_t size, double x0, double y0, double x1, double y1);
+/* AcroForm widgets use the same page coordinates and indices as annotations. */
+enum { BP_FIELD_TEXT = 1, BP_FIELD_MULTI, BP_FIELD_BUTTON, BP_FIELD_CHOICE };
+typedef struct {
+  int kind, limit, count, selected, editable;
+  char *label, *value, **options;
+} BpWidget;
+int    bp_doc_widget_rect(BpDoc *d, int page, int index, double rect[4]);
+int    bp_doc_widget_get(BpDoc *d, int page, int index, BpWidget *out);
+void   bp_widget_free(BpWidget *field);
+/* NULL text toggles a button or selects option (zero based). */
+int    bp_doc_widget_set(BpDoc *d, int page, int index, const char *text, int option);
 int    bp_doc_annot_count(BpDoc *d, int page);
 int    bp_doc_annot_rect(BpDoc *d, int page, int i, double r[4], int *ours); /* ours: made in bPdf, may be moved */
 int    bp_doc_annot_move(BpDoc *d, int page, int i, double x0, double y0, double x1, double y1);

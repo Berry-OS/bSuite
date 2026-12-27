@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=b3D
+GenericName=3D Modelling and Rendering
+GenericName[ja]=3D モデリングとレンダリング
+Comment=Model, animate and render 3D scenes
+Comment[ja]=3D の形を作り、動かし、レンダリングします
+Exec=b3d %f
+Icon=applications-graphics
+Terminal=false
+Categories=Graphics;3DGraphics;
+MimeType=application/x-bsuite-b3d;model/gltf-binary;model/gltf+json;model/obj;model/stl;

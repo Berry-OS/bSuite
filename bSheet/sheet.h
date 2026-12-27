@@ -258,6 +258,7 @@ struct Sheet {
   Protect prot;
   const char *code;          /* name of its VBA module */
   int frozen_r, frozen_c, gridlines;
+  int defw;                    /* px of a column nobody has resized; 0 = DEF_COLW */
   /* view state, kept with the sheet */
   int cur_r, cur_c, anc_r, anc_c;
   double top, left;
@@ -334,6 +335,9 @@ Style style_default(void);
 ColInfo *col_info(Sheet *s, int c, int make);
 RowInfo *row_info(Sheet *s, int r, int make);
 int  col_width(const Sheet *s, int c);
+static inline int def_width(const Sheet *s) {
+  return s->defw ? s->defw : DEF_COLW;
+}
 int  row_height(const Sheet *s, int r);
 double row_top(const Sheet *s, int r);                        /* px at 100 % */
 int  row_at_y(const Sheet *s, double y);

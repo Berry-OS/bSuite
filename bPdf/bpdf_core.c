@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "../common/deflate.h"
+#include "cats/cats_glib.h"
+#define cats_zlib_compress df_zlib                           /* faster, smaller and for much less memory */
 #include "cats/cats_pdf.h"
 #include "cats/cats_svg.h"
 #define STB_IMAGE_STATIC
@@ -6163,6 +6166,47 @@ static const char *bp_on_state(CatsPdf *pdf, PObj *w)
   while (g_hash_table_iter_next(&it, &k, NULL)) if (strcmp(k, "Off")) return k;
   return "Yes";
 }
+static void bp_write_field(CatsPdf *pdf, BpField *b, BpFonts *fo, BpFont *ft,
+                           const char *v, const char *display, PObj *clicked)
+{
+  pdf__touch(pdf, b->f);
+  PObj *kids = pdf__dget(pdf, b->f, "Kids");
+  int flags = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, b->f, "Ff")), 0);
+  gboolean radio = flags & (1 << 15);
+  guint nw = MAX(pdf__alen(kids), 1u);
+  if (!strcmp(b->type, "Btn")) {
+    gboolean off = !*v || !strcmp(v, "off") || !strcmp(v, "Off") || !strcmp(v, "0"), any = !strcmp(v, "on") || !strcmp(v, "1");
+    if (clicked) off = !strcmp(v, "Off");
+    const char *set = "Off";
+    for (guint k = 0; k < nw; k++) {
+      PObj *w = kids ? pdf__aget(pdf, kids, k) : b->f;
+      if (!w) continue;
+      pdf__touch(pdf, w);
+      const char *on = bp_on_state(pdf, w);
+      gboolean me = clicked ? (!off && (radio && !(flags & (1 << 25)) ? w == clicked : !strcmp(v, on))) :
+                         !off && (!strcmp(v, on) || (any && nw == 1));
+      if (me) set = on;
+      pdf__dset(w, "AS", bp_name(pdf, me ? on : "Off"));
+    }
+    pdf__dset(b->f, "V", bp_name(pdf, set));
+  } else if (strcmp(b->type, "Sig")) {
+    pdf__dset(b->f, "V", bp_str(pdf, v));
+    bp_del(b->f, "RV");
+    bp_del(b->f, "I");
+    for (guint k = 0; k < nw; k++) {
+      PObj *w = kids ? pdf__aget(pdf, kids, k) : b->f;
+      if (w) {
+        pdf__touch(pdf, w);
+        if (w != b->f && !bp_raw(w, "DA")) {
+          PObj *da = bp_raw(b->f, "DA");
+          if (da) pdf__dset(w, "DA", da);
+        }
+        bp_widget_text(pdf, fo, ft, w, display, strcmp(b->type, "Tx") ? 0 : flags);
+      }
+    }
+  }
+}
+
 static int t_form(BpJob *j)
 {
   CatsPdf *pdf = bp_load(j, 0);
@@ -6198,36 +6242,7 @@ static int t_form(BpJob *j)
     }
     char *v = g_strdup(val);
     g_strstrip(v);
-    PObj *kids = pdf__dget(pdf, b->f, "Kids");
-    int flags = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, b->f, "Ff")), 0);
-    guint nw = MAX(pdf__alen(kids), 1u);
-    if (!strcmp(b->type, "Btn")) {
-      gboolean off = !*v || !strcmp(v, "off") || !strcmp(v, "Off") || !strcmp(v, "0"), any = !strcmp(v, "on") || !strcmp(v, "1");
-      const char *set = "Off";
-      for (guint k = 0; k < nw; k++) {
-        PObj *w = kids ? pdf__aget(pdf, kids, k) : b->f;
-        if (!w) continue;
-        const char *on = bp_on_state(pdf, w);
-        gboolean me = !off && (!strcmp(v, on) || (any && nw == 1));
-        if (me) set = on;
-        pdf__dset(w, "AS", bp_name(pdf, me ? on : "Off"));
-      }
-      pdf__dset(b->f, "V", bp_name(pdf, set));
-    } else if (strcmp(b->type, "Sig")) {
-      pdf__dset(b->f, "V", bp_str(pdf, v));
-      bp_del(b->f, "RV");
-      bp_del(b->f, "I");
-      for (guint k = 0; k < nw; k++) {
-        PObj *w = kids ? pdf__aget(pdf, kids, k) : b->f;
-        if (w) {
-          if (w != b->f && !bp_raw(w, "DA")) {
-            PObj *da = bp_raw(b->f, "DA");
-            if (da) pdf__dset(w, "DA", da);
-          }
-          bp_widget_text(pdf, fo, ft, w, v, strcmp(b->type, "Tx") ? 0 : flags);
-        }
-      }
-    }
+    bp_write_field(pdf, b, fo, ft, v, v, NULL);
     g_free(v);
     c++;
   }
@@ -7161,6 +7176,103 @@ int bp_doc_annot_rect(BpDoc *d, int p, int i, double r[4], int *ours)
   if (ours) *ours = f.editable;
   g_free(f.contents);
   return 1;
+}
+static int bp_widget_kind(CatsPdf *pdf, PObj *w)
+{
+  if (!w || !pdf__is_name(pdf__dget(pdf, w, "Subtype"), "Widget") ||
+      ((int)pdf__dnum(pdf, w, "F", 0) & (1 | 2 | 32 | 64))) return 0;
+  PObj *oc = pdf__dget(pdf, w, "OC");
+  if (oc && !pdf__oc_visible(pdf, oc)) return 0;
+  int flags = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, w, "Ff")), 0);
+  if (flags & 1) return 0;
+  PObj *type = pdf__res(pdf, bp_inherited(pdf, w, "FT"));
+  if (pdf__is_name(type, "Btn") && !(flags & (1 << 16))) return BP_FIELD_BUTTON;
+  if (pdf__is_name(type, "Ch") && !(flags & (1 << 21))) return BP_FIELD_CHOICE;
+  if (pdf__is_name(type, "Tx") && !(flags & ((1 << 13) | (1 << 20))))
+    return flags & (1 << 12) ? BP_FIELD_MULTI : BP_FIELD_TEXT;
+  return 0;
+}
+int bp_doc_widget_rect(BpDoc *d, int p, int i, double r[4])
+{
+  return bp_widget_kind(d->pdf, pdf__annot_at(d->pdf, p, i, NULL)) &&
+         bp_doc_annot_rect(d, p, i, r, NULL) && r[2] > r[0] && r[3] > r[1];
+}
+static char *bp_option(CatsPdf *pdf, PObj *opt, int i, int label)
+{
+  PObj *item = pdf__aget(pdf, opt, i);
+  return pdf__str_utf8(pdf__alen(item) ? pdf__aget(pdf, item, label) : item);
+}
+void bp_widget_free(BpWidget *f)
+{
+  g_free(f->label);
+  g_free(f->value);
+  for (int k = 0; k < f->count; k++) g_free(f->options[k]);
+  g_free(f->options);
+  memset(f, 0, sizeof *f);
+}
+int bp_doc_widget_get(BpDoc *d, int p, int i, BpWidget *out)
+{
+  CatsPdf *pdf = d->pdf;
+  PObj *w = pdf__annot_at(pdf, p, i, NULL);
+  memset(out, 0, sizeof *out);
+  out->kind = bp_widget_kind(pdf, w);
+  if (!out->kind || out->kind == BP_FIELD_BUTTON) return out->kind;
+  out->label = pdf__str_utf8(pdf__res(pdf, bp_inherited(pdf, w, "TU")));
+  if (!out->label) out->label = pdf__str_utf8(pdf__res(pdf, bp_inherited(pdf, w, "T")));
+  out->value = pdf__str_utf8(pdf__res(pdf, bp_inherited(pdf, w, "V")));
+  if (!out->value) out->value = g_strdup("");
+  out->limit = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, w, "MaxLen")), 0);
+  out->selected = -1;
+  if (out->kind == BP_FIELD_CHOICE) {
+    PObj *opt = pdf__res(pdf, bp_inherited(pdf, w, "Opt"));
+    out->editable = ((int)pdf__num(pdf__res(pdf, bp_inherited(pdf, w, "Ff")), 0) >> 18) & 1;
+    out->count = pdf__alen(opt);
+    out->options = g_new0(char *, out->count);
+    for (int k = 0; k < out->count; k++) {
+      char *v = bp_option(pdf, opt, k, 0);
+      if (v && !strcmp(v, out->value)) out->selected = k;
+      out->options[k] = bp_option(pdf, opt, k, 1);
+      if (!out->options[k]) out->options[k] = g_strdup(v ? v : "");
+      g_free(v);
+    }
+  }
+  return out->kind;
+}
+int bp_doc_widget_set(BpDoc *d, int p, int i, const char *text, int option)
+{
+  CatsPdf *pdf = d->pdf;
+  PObj *w = pdf__annot_at(pdf, p, i, NULL);
+  int kind = bp_widget_kind(pdf, w);
+  if (!kind) return 0;
+  PObj *parent = pdf__dget(pdf, w, "Parent");
+  PObj *field = parent && !bp_raw(w, "T") ? parent : w;
+  int flags = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, w, "Ff")), 0);
+  BpField b = {field, NULL, kind == BP_FIELD_BUTTON ? "Btn" : kind == BP_FIELD_CHOICE ? "Ch" : "Tx"};
+  if (kind == BP_FIELD_BUTTON) {
+    const char *on = bp_on_state(pdf, w);
+    gboolean checked = pdf__is_name(pdf__dget(pdf, w, "AS"), on);
+    if (checked && (flags & (1 << 15)) && (flags & (1 << 14))) return 0;
+    bp_write_field(pdf, &b, NULL, NULL, checked ? "Off" : on, NULL, w);
+    return 1;
+  }
+  char *value = NULL, *label = NULL;
+  if (kind == BP_FIELD_CHOICE && !text) {
+    PObj *opt = pdf__res(pdf, bp_inherited(pdf, w, "Opt"));
+    if (option < 0 || (guint)option >= pdf__alen(opt)) return 0;
+    value = bp_option(pdf, opt, option, 0);
+    label = bp_option(pdf, opt, option, 1);
+    text = value;
+  } else if (kind == BP_FIELD_CHOICE && !(flags & (1 << 18))) return 0;
+  int limit = (int)pdf__num(pdf__res(pdf, bp_inherited(pdf, w, "MaxLen")), 0);
+  int ok = text && !(limit > 0 && g_utf8_strlen(text, -1) > limit);
+  if (ok) {
+    BpFonts *fo = bp_fonts_new(pdf);
+    bp_write_field(pdf, &b, fo, bp_font(fo, "sans", FALSE), text, label ? label : text, NULL);
+    bp_fonts_finish(fo);
+  }
+  g_free(value);
+  g_free(label);
+  return ok;
 }
 int bp_doc_annot_move(BpDoc *d, int p, int i, double x0, double y0, double x1, double y1) {
   return cats_pdf_annot_set_rect(d->pdf, p, i, x0, y0, x1, y1);

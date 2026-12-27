@@ -40,11 +40,12 @@ static int num(const char **s, double *v) {                  /* skips separators
   return 1;
 }
 static void out_num(Buf *b, double v) {
-  char t[48], *e;
-  snprintf(t, sizeof t, "%.4f", v);
-  for (e = t + strlen(t) - 1; *e == '0'; e--) *e = 0;
-  if (*e == '.') *e = 0;
-  buf_str(b, !strcmp(t, "-0") ? "0" : t);
+  size_t at = b->n;
+  buf_fmt(b, "%.4f", v);
+  while (b->p[b->n - 1] == '0') b->n--;
+  if (b->p[b->n - 1] == '.') b->n--;
+  if (b->n == at + 2 && b->p[at] == '-' && b->p[at + 1] == '0') b->p[at] = '0', b->n--;
+  b->p[b->n] = 0;
 }
 static void out_pt(Buf *b, Pt p) {
   out_num(b, p.x);
@@ -1752,51 +1753,13 @@ Doc *svg_read(const char *src, size_t n, char *err, size_t cap) {
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
+#include "../common/deflate.h"
 #include "stb_image_write.h"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
 
 /* ── files ─────────────────────────────────────────────────────────── */
-static FILE *open_u8(const char *path, const char *mode) {
-#ifdef _WIN32
-  wchar_t w[1024], m[8];
-  if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 1024) || !MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8)) return NULL;
-  return _wfopen(w, m);
-#else
-  return fopen(path, mode);
-#endif
-}
-unsigned char *file_read(const char *path, size_t *n) {
-  FILE *f = open_u8(path, "rb");
-  long len;
-  unsigned char *p = NULL;
-  *n = 0;
-  if (!f) return NULL;
-  if (!fseek(f, 0, SEEK_END) && (len = ftell(f)) >= 0 && len < 0x40000000 && !fseek(f, 0, SEEK_SET)) {
-    p = xalloc((size_t)len + 1);
-    if (fread(p, 1, (size_t)len, f) != (size_t)len) {
-      free(p);
-      p = NULL;
-    }
-    else *n = (size_t)len;
-  }
-  fclose(f);
-  return p;
-}
-int file_write(const char *path, const void *p, size_t n) {
-  FILE *f = open_u8(path, "wb");
-  int ok;
-  if (!f) return 0;
-  ok = fwrite(p, 1, n, f) == n;
-  return !fclose(f) && ok;
-}
-const char *path_ext(const char *p) {
-  const char *e = "";
-  for (; *p; p++) if (*p == '.') e = p + 1;
-    else if (*p == '/' || *p == '\\') e = "";
-  return e;
-}
 static int is_ext(const char *p, const char *x) {
   const char *e = path_ext(p);
   for (; *e && *x; e++, x++) if ((*e | 32) != (*x | 32)) return 0;
@@ -1864,11 +1827,7 @@ static void p_stream(Pdf *p, int id, const char *dict, const void *data, size_t 
   STBIW_FREE(z);
 }
 static void f2(Buf *b, double v) {
-  char t[48], *e;
-  snprintf(t, sizeof t, "%.4f", v);
-  for (e = t + strlen(t) - 1; *e == '0'; e--) *e = 0;
-  if (*e == '.') *e = 0;
-  buf_str(b, t);
+  out_num(b, v);
   buf_add(b, " ", 1);
 }
 static void p_mat(Buf *b, Mat m) {

@@ -21,6 +21,7 @@
 #define STBI_NO_STDIO
 #define STBI_NO_HDR
 #include "stb_image.h"
+#include "../common/deflate.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
 #define STBI_WRITE_NO_STDIO
@@ -6383,17 +6384,6 @@ static char *zip_get(const uint8_t *z, size_t n, const char *name, size_t *len) 
   }
   return NULL;
 }
-static uint32_t crc32_of(const uint8_t *d, size_t n) {
-  static uint32_t t[256];
-  if (!t[1]) for (uint32_t i = 0; i < 256; i++) {
-      uint32_t c = i;
-      for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ c >> 1 : c >> 1;
-      t[i] = c;
-    }
-  uint32_t c = 0xffffffffu;
-  while (n--) c = t[(c ^ *d++) & 255] ^ c >> 8;
-  return ~c;
-}
 typedef struct {
   BdBuf o, dir;
   int n;
@@ -6408,7 +6398,7 @@ static void p32(BdBuf *b, uint32_t v) {
 }
 static void zip_put(Zip *z, const char *name, BdBuf *b, int pack) {       /* empties b */
   int cn = 0;
-  uint32_t crc = crc32_of((uint8_t *)b->s, (size_t)b->n), at = (uint32_t)z->o.n;
+  uint32_t crc = df_crc32(0, (uint8_t *)b->s, (size_t)b->n), at = (uint32_t)z->o.n;
   unsigned char *c = pack ? stbi_zlib_compress((unsigned char *)b->s, b->n, &cn, 6) : NULL;
   uint32_t cs = c ? (uint32_t)cn - 6 : (uint32_t)b->n;                    /* without the zlib frame */
   for (int dir = 0; dir < 2; dir++) {

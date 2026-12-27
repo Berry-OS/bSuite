@@ -1,0 +1,9 @@
+Fonts bundled with bSuite. All are licensed under the SIL Open Font License,
+Version 1.1. The text follows in LICENSE.txt or below.
+
+BIZ UDPGothic: Copyright 2022 The BIZ UDGothic Project Authors (https://github.com/googlefonts/morisawa-biz-ud-gothic)
+BIZ UDPMincho: Copyright 2022 The BIZ UDMincho Project Authors (https://github.com/googlefonts/morisawa-biz-ud-mincho)
+Fira Code: Copyright 2014-2021 The Fira Code Project Authors (https://github.com/tonsky/FiraCode)
+Inter: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+LunaSymbols: derived from Font Awesome 7 Free, Copyright (c) Font Awesome (https://fontawesome.com)
+

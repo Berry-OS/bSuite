@@ -101,6 +101,18 @@ trailer << /Root 1 0 R /Size 18 >>
 %%EOF
 EOF
 
+if [ -n "$2" ]; then
+  sed 's@5 0 R 6 0 R 7 0 R]@5 0 R 6 0 R 7 0 R 18 0 R 19 0 R 20 0 R]@;s@9 0 R 14 0 R]@9 0 R 14 0 R 18 0 R 19 0 R 20 0 R]@;/^trailer/,$d' f.pdf >widgets.pdf
+  cat >>widgets.pdf <<'EOF'
+18 0 obj << /Subtype /Widget /FT /Ch /T (city) /Rect [20 30 120 50] /Opt [[(TYO) (Tokyo)] [(OSA) (Osaka)]] >> endobj
+19 0 obj << /Subtype /Widget /FT /Tx /T (locked) /Rect [130 30 230 50] /Ff 1 >> endobj
+20 0 obj << /Subtype /Widget /FT /Tx /T (notes) /Rect [240 30 340 70] /Ff 4096 /MaxLen 5 >> endobj
+trailer << /Root 1 0 R /Size 21 >>
+%%EOF
+EOF
+  n=$((n + 1)); "$2" || fail "editor form fields"
+fi
+
 t md2pdf a.pdf a.md;             c a.pdf 'pages=1 ' '見出し Alpha' '太字'
 t txt2pdf b.pdf b.txt;           c b.pdf 'pages=5 ' 'Line number 1/'
 t csv2pdf c.pdf c.csv;           c c.pdf 'Big, red'

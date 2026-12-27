@@ -1,8 +1,8 @@
 %{!?build_date:%global build_date %(TZ=Asia/Tokyo date +%Y%m%d)}
 Name:           bsuite
 Version:        %{build_date}
-Release:        b2
-Summary:        Seven desktop editors in one multicall executable
+Release:        b1
+Summary:        Eight desktop editors in one multicall executable
 License:        MPL-2.0 AND OFL-1.1 AND CC0-1.0
 Source0:        %{name}-%{version}.tar
 
@@ -18,7 +18,7 @@ BuildRequires:  pkgconfig(glfw3)
 BuildRequires:  pkgconfig(gl)
 
 %description
-bSuite provides bDesign, bIllust, bPdf, bPhoto, bPre, bSheet and bWord.
+bSuite provides b3D, bCad, bDesign, bIllust, bPdf, bPhoto, bPre, bSheet and bWord.
 Run bsuite --list to list the editors, or launch them by name.
 
 %prep
@@ -26,7 +26,7 @@ Run bsuite --list to list the editors, or launch them by name.
 
 %build
 # Localize each app's private symbols before the final link.
-%make_build bsuite CFLAGS="-Os -fPIE -fno-lto" SUITE_CATS=./cats
+%make_build bsuite CFLAGS="-Os -fPIE -fno-lto"
 
 %install
 %{__make} install-bsuite DESTDIR=%{buildroot} BINDIR=%{_bindir} DATADIR=%{_datadir}
@@ -49,6 +49,7 @@ done
 %doc README.md
 %license luna-ui/LICENSE bDesign/data/LICENSE.txt
 %{_bindir}/bsuite
+%{_bindir}/b[Cc]ad
 %{_bindir}/b[Dd]esign
 %{_bindir}/b[Ii]llust
 %{_bindir}/b[Pp]df
@@ -64,6 +65,8 @@ done
 %changelog
 * Thu Dec 24 2026 bSuite maintainers - 20261224-b2
 - Register the seven desktop editors and their supported document formats.
+- Add bCad, a parametric 3D CAD editor.
+- Add b3D, a modelling, animation and rendering editor with a Python interface like Blender's.
 
 * Thu Dec 24 2026 bSuite maintainers - 20261224-b1
 - Package the seven Linux applications as one multicall executable.

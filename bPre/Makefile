@@ -5,7 +5,7 @@ B        := build
 UI       := ../luna-ui
 PLATFORM := $(UI)/examples/platform
 SRC      := main.c pre.c
-DEP      := $(SRC) pre.h $(wildcard $(UI)/*.h)
+DEP      := $(SRC) pre.h $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers -Wno-misleading-indentation
@@ -26,10 +26,10 @@ endif
 MAC := $(B)/macos/$(APP).app/Contents
 macos: $(MAC)/MacOS/$(APP)
 MACOBJ := $(B)/macos/main.o $(B)/macos/pre.o
-$(B)/macos/main.o: main.c pre.h $(wildcard $(UI)/*.h)
+$(B)/macos/main.o: main.c pre.h $(wildcard ../common/*.h $(UI)/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -I$(UI) -x objective-c -c $< -o $@
-$(B)/macos/pre.o: pre.c pre.h
+$(B)/macos/pre.o: pre.c pre.h $(wildcard ../common/*.h)
 	@mkdir -p $(@D)
 	xcrun clang $(CFLAGS) -I$(UI) -c $< -o $@
 $(MAC)/MacOS/$(APP): $(MACOBJ)
@@ -106,7 +106,7 @@ android: $(DEP)
 # ASan and UBSan are on
 test: $(B)/unit
 	@$(B)/unit $(B)/test
-$(B)/unit: test.c pre.c pre.h
+$(B)/unit: test.c pre.c pre.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)/test
 	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -Wno-deprecated-declarations -fsanitize=address,undefined test.c pre.c -o $@ -lm
 

@@ -35,9 +35,18 @@ bootstrap = """
 var Module = window.Module || {};
 (async () => {
   async function unpack(s) {
-    const raw = atob(s), bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    // Decode complete Base64 groups on demand to bound temporary storage.
+    let offset = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        const raw = atob(s.slice(offset, offset + 65536));
+        offset += 65536;
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
+        controller.enqueue(bytes);
+        if (offset >= s.length) controller.close();
+      }
+    }).pipeThrough(new DecompressionStream('gzip'));
     return new Response(stream).arrayBuffer();
   }
   const [binary, data, code] = await Promise.all([

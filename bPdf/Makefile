@@ -18,12 +18,12 @@
 VERSION := $(shell sed -n 's/^\#define BPDF_VERSION "\(.*\)"/\1/p' bpdf_core.h)
 APPS    := ..
 UI      := $(APPS)/luna-ui
-CATS    ?= $(or $(firstword $(foreach d,$(APPS)/luna-shell/luna-apps ../../luna-shell/luna-apps $(HOME)/Dropbox/_Works/特許/QRVN/qfkey/apps/luna-shell/luna-apps,$(if $(wildcard $(d)/cats/cats_pdf.h),$(d)))),$(APPS)/luna-shell/luna-apps)
+CATS    ?= thirdparty
 B       := build
 OPT     ?= -O2
 CORE_F  := $(OPT) -std=gnu11 -w -DNDEBUG -I$(CATS) -I$(UI)
 GUI_F   := $(OPT) -std=gnu11 -w -DNDEBUG -I$(UI)
-DEPS    := bpdf_core.h Makefile $(wildcard $(CATS)/cats/*.h) $(wildcard $(UI)/*.h)
+DEPS    := bpdf_core.h Makefile $(wildcard $(CATS)/cats/*.h) $(wildcard ../common/*.h $(UI)/*.h)
 ICONS   := $(UI)/fonts/LunaSymbols-Solid.otf
 OS      := $(shell uname -s)
 PREFIX  ?= /usr/local
@@ -293,8 +293,10 @@ endif
 cli: $(B)/bpdf-cli
 $(B)/bpdf-cli: bpdf.c $(B)/core.o
 	$(CC) $(OPT) -std=gnu11 -Wall -DBPDF_CLI_ONLY $(MAC_F) bpdf.c $(B)/core.o -o $@ $(LIBS)
-test: cli
-	sh test.sh $(B)/bpdf-cli
+$(B)/form-test: test.c $(B)/core.o
+	$(CC) $(OPT) -std=gnu11 -Wall $(MAC_F) test.c $(B)/core.o -o $@ $(LIBS)
+test: cli $(B)/form-test
+	sh test.sh $(B)/bpdf-cli "$(abspath $(B)/form-test)"
 
 # ---- Windows (from any system: WIN_CC="zig cc -target x86_64-windows-gnu" works, too)
 WIN_CC ?= x86_64-w64-mingw32-gcc
@@ -319,14 +321,14 @@ $(B)/NotoSansJP-Regular.otf:
 	@mkdir -p $(B)
 	curl -fL --retry 3 -o $@ $(FONT_URL)
 web: $(WEBB)/$(notdir $(CURDIR)).html
-$(WEBB)/$(notdir $(CURDIR)).html: bpdf.c bpdf_core.c web.html $(DEPS) $(FONT_CJK) ../pack_web.py
+$(WEBB)/$(notdir $(CURDIR)).html: bpdf.c bpdf_core.c web.html $(DEPS) $(FONT_CJK) ../pack_web.py Makefile
 	@mkdir -p $(WEBB) $(B)/webfonts
 	cp $(ICONS) $(UI)/fonts/Inter-Regular.ttf $(UI)/fonts/FiraCode-Regular.ttf $(B)/webfonts/
 	cp $(FONT_CJK) $(B)/webfonts/NotoSansCJK-Regular.ttc
 	$(EMCC) $(CORE_F) -c bpdf_core.c -o $(WEBB)/core.o
 	$(EMCC) $(GUI_F) -c bpdf.c -o $(WEBB)/gui.o
 	$(EMCC) $(OPT) $(WEBB)/core.o $(WEBB)/gui.o -o $(WEBB)/bpdf.js --preload-file $(B)/webfonts@/fonts \
-	  -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=134217728 -sSTACK_SIZE=8388608 \
+	  -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_MEMORY=32MB -sSTACK_SIZE=8388608 \
 	  -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_luna_web_commit_utf8,_bpdf_web_file,_bpdf_web_dirty \
 	  -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToUTF8,lengthBytesUTF8,HEAPU8 -sENVIRONMENT=web
 	rm -f $(WEBB)/core.o $(WEBB)/gui.o

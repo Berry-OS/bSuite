@@ -1136,6 +1136,7 @@ static void F(comp)(Doc *d, int lo, int hi, int depth, Rect r, SMP *buf) {
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../common/deflate.h"
 #include "stb_image_write.h"
 #ifdef __clang__
 #pragma clang attribute pop
@@ -1175,91 +1176,8 @@ static void bph_write(Doc *d, Buf *b, int quick);
 
 /* ═══ pictures, history, compositing, layers, selections ═══ */
 /* ── small things ──────────────────────────────────────────────────── */
-void *xalloc(size_t n) {
-  void *p = calloc(1, n ? n : 1);
-  if (!p) {
-    fputs("out of memory\n", stderr);
-    exit(1);
-  }
-  return p;
-}
-void *xrealloc(void *q, size_t n) {
-  void *p = realloc(q, n ? n : 1);
-  if (!p) {
-    fputs("out of memory\n", stderr);
-    exit(1);
-  }
-  return p;
-}
-void buf_add(Buf *b, const void *p, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) + (b->n + n) / 2 + 64;
-    b->p = xrealloc(b->p, b->cap);
-  }
-  if (n) memcpy(b->p + b->n, p, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-static void buf_room(Buf *b, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = b->n + n + 1;
-    b->p = xrealloc(b->p, b->cap);
-  }
-}
-void buf_str(Buf *b, const char *s) {
-  buf_add(b, s, strlen(s));
-}
-void buf_fmt(Buf *b, const char *f, ...) {
-  char t[4096];
-  va_list a;
-  int n;
-  va_start(a, f);
-  n = vsnprintf(t, sizeof t, f, a);
-  va_end(a);
-  if (n > 0) buf_add(b, t, (size_t)MIN(n, (int)sizeof t - 1));
-}
-int u8_get(const char **s) {
-  const unsigned char *p = (const unsigned char *)*s;
-  int c = *p, n, i;
-  if (!c) return 0;
-  if (c < 0x80) {
-    (*s)++;
-    return c;
-  }
-  n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-  c &= n == 3 ? 7 : n == 2 ? 15 : 31;
-  for (i = 1; i <= n; i++) {
-    if ((p[i] & 0xC0) != 0x80) {
-      *s += i;
-      return 0xFFFD;
-    }
-    c = c << 6 | (p[i] & 63);
-  }
-  *s += n + 1;
-  return n ? c ? c : 0xFFFD : 0xFFFD;
-}
-int u8_put(char *o, uint32_t c) {
-  if (c < 0x80) {
-    o[0] = (char)c;
-    return 1;
-  }
-  if (c < 0x800) {
-    o[0] = (char)(0xC0 | c >> 6);
-    o[1] = (char)(0x80 | (c & 63));
-    return 2;
-  }
-  if (c < 0x10000) {
-    o[0] = (char)(0xE0 | c >> 12);
-    o[1] = (char)(0x80 | (c >> 6 & 63));
-    o[2] = (char)(0x80 | (c & 63));
-    return 3;
-  }
-  o[0] = (char)(0xF0 | c >> 18);
-  o[1] = (char)(0x80 | (c >> 12 & 63));
-  o[2] = (char)(0x80 | (c >> 6 & 63));
-  o[3] = (char)(0x80 | (c & 63));
-  return 4;
-}
+#include "../common/buf.h"
+#include "../common/text.h"
 Rect rect_and(Rect a, Rect b) {
   int x0 = MAX(a.x, b.x), y0 = MAX(a.y, b.y), x1 = MIN(a.x + a.w, b.x + b.w), y1 = MIN(a.y + a.h, b.y + b.h);
   return x1 > x0 && y1 > y0 ? (Rect) {
@@ -6246,57 +6164,6 @@ int text_hit(const Text *t, float x, float y) {
 }
 
 /* ═══ reading and writing: .bph (everything), .psd / .psb, and the flat picture formats ═══ */
-static FILE *open8(const char *path, const char *mode) {
-#ifdef _WIN32
-  wchar_t w[1024], m[8];
-  int i;
-  for (i = 0; mode[i] && i < 7; i++) m[i] = (wchar_t)mode[i];
-  m[i] = 0;
-  return MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 1024) ? _wfopen(w, m) : NULL;
-#else
-  return fopen(path, mode);
-#endif
-}
-unsigned char *file_read(const char *path, size_t *n) {
-  FILE *f = open8(path, "rb");
-  long len;
-  unsigned char *p = NULL;
-  *n = 0;
-  if (!f) return NULL;
-  if (!fseek(f, 0, SEEK_END) && (len = ftell(f)) >= 0 && len < 0x7FFFFFF0 && !fseek(f, 0, SEEK_SET) && (p = malloc((size_t)len + 1))) {
-    if (fread(p, 1, (size_t)len, f) != (size_t)len) {
-      free(p);
-      p = NULL;
-    }
-    else {
-      p[len] = 0;
-      *n = (size_t)len;
-    }
-  }
-  fclose(f);
-  return p;
-}
-int file_write(const char *path, const void *p, size_t n) {       /* beside the old file first: a full disk must not cost the picture */
-  char t[1100];
-  FILE *f;
-  int ok;
-  if (snprintf(t, sizeof t, "%s.part", path) >= (int)sizeof t || !(f = open8(t, "wb"))) return 0;
-  ok = fwrite(p, 1, n, f) == n;
-  ok = !fclose(f) && ok;
-#ifdef _WIN32
-  {
-    wchar_t a[1100], b[1100];
-    MultiByteToWideChar(CP_UTF8, 0, t, -1, a, 1100);
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, b, 1100);
-    if (ok) ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING);
-    if (!ok) DeleteFileW(a);
-  }
-#else
-  if (ok) ok = !rename(t, path);
-  if (!ok) remove(t);
-#endif
-  return ok;
-}
 void file_remove(const char *path) {
 #ifdef _WIN32
   wchar_t w[1100];
@@ -6304,12 +6171,6 @@ void file_remove(const char *path) {
 #else
   remove(path);
 #endif
-}
-const char *path_ext(const char *p) {
-  const char *e = NULL;
-  for (; *p; p++) if (*p == '.') e = p + 1;
-    else if (*p == '/' || *p == '\\') e = NULL;
-  return e ? e : p;
 }
 static int ext_is(const char *a, const char *b) {
   for (; *a && *b; a++, b++) if ((*a | 32) != *b) return 0;
@@ -7343,250 +7204,21 @@ static Icc *icc_find(const uint8_t *b, size_t n) {               /* the profile 
 }
 
 /* ── deflate: with codes made for each block, and in pieces that threads can share ── */
-typedef struct {
-  Buf *b;
-  uint64_t acc;
-  int n;
-} Bits;
-static void bits(Bits *w, uint32_t v, int n) {
-  w->acc |= (uint64_t)v << w->n;
-  w->n += n;
-  if (w->n >= 32) {
-    uint8_t t[4] = { (uint8_t)w->acc, (uint8_t)(w->acc >> 8), (uint8_t)(w->acc >> 16), (uint8_t)(w->acc >> 24) };
-    buf_add(w->b, t, 4);
-    w->acc >>= 32;
-    w->n -= 32;
-  }
-}
-static void bits_end(Bits *w) {
-  while (w->n > 0) {
-    w1(w->b, (int)(w->acc & 255));
-    w->acc >>= 8;
-    w->n -= 8;
-  }
-  w->n = 0;
-  w->acc = 0;
-}
-static void huff(const uint32_t *freq, int n, int lim, uint8_t *len, uint16_t *code) {      /* lengths of at most lim bits; codes with their bits reversed */
-  uint32_t f[286], w[572];
-  int up[572], live[286], i, k, m, max, cnt[17], next[17];
-  memcpy(f, freq, sizeof(uint32_t) * (size_t)n);
-  for (;;) {
-    for (i = m = 0; i < n; i++) {
-      len[i] = 0;
-      if (f[i]) {
-        w[i] = f[i];
-        live[m++] = i;
-      }
-    }
-    if (m < 2) {
-      for (i = 0; m < 2 && i < n; i++) if (!f[i]) {
-          f[i] = 1;
-          m++;
-        }
-      continue;
-    }
-    for (k = n; m > 1; k++) {
-      int a = 0, b = 1, t;
-      if (w[live[b]] < w[live[a]]) {
-        a = 1;
-        b = 0;
-      }
-      for (i = 2; i < m; i++) if (w[live[i]] < w[live[a]]) {
-          b = a;
-          a = i;
-        }
-        else if (w[live[i]] < w[live[b]]) b = i;
-      w[k] = w[live[a]] + w[live[b]];
-      up[live[a]] = up[live[b]] = k;
-      if (a > b) {
-        t = a;
-        a = b;
-        b = t;
-      }
-      live[a] = k;
-      live[b] = live[--m];
-    }
-    up[k - 1] = -1;
-    for (max = i = 0; i < n; i++) if (f[i]) {
-        int l = 0, q = i;
-        while (up[q] >= 0) {
-          q = up[q];
-          l++;
-        }
-        len[i] = (uint8_t)l;
-        max = MAX(max, l);
-      }
-    if (max <= lim) break;
-    for (i = 0; i < n; i++) if (f[i]) f[i] = f[i] / 2 + 1;
-  }
-  memset(cnt, 0, sizeof cnt);
-  for (i = 0; i < n; i++) cnt[len[i]]++;
-  cnt[0] = 0;
-  for (next[0] = 0, i = 1; i < 17; i++) next[i] = (next[i - 1] + cnt[i - 1]) << 1;
-  for (i = 0; i < n; i++) if (len[i]) {
-      int c = next[len[i]]++, r = 0;
-      for (k = 0; k < len[i]; k++) r |= (c >> k & 1) << (len[i] - 1 - k);
-      code[i] = (uint16_t)r;
-    }
-}
-static const uint16_t LB[30] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 999 }, DB[31] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577, 65535 };
-static int len_sym(int l) {
-  int i = 0;
-  while (LB[i + 1] <= l) i++;
-  return i;
-}
-static int dist_sym(int d) {
-  int i;
-  if (d < 5) return d - 1;
-  i = 31 - __builtin_clz((unsigned)(d - 1));
-  return i * 2 + ((d - 1) >> (i - 1) & 1);
-}
-static void block_out(Bits *w, const uint32_t *t, int n, int last) {           /* tokens: a byte, or length << 16 | distance */
-  static const uint8_t od[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
-  uint32_t lf[286] = { 0 }, df[30] = { 0 }, cf[19] = { 0 };
-  uint8_t ll[286 + 30], dl[30], cl[19], ls[259];
-  uint16_t lc[286], dc[30], cc[19];
-  int i, k, nl = 286, nd = 30, nc = 19, m = 0;
-  uint16_t rl[320];
-  for (i = 3; i < 259; i++) ls[i] = (uint8_t)len_sym(i);
-  for (i = 0; i < n; i++) if (t[i] >> 16) {
-      lf[257 + ls[t[i] >> 16]]++;
-      df[dist_sym((int)(t[i] & 65535))]++;
-    }
-    else lf[t[i]]++;
-  lf[256] = 1;
-  huff(lf, 286, 15, ll, lc);
-  huff(df, 30, 15, dl, dc);
-  while (nl > 257 && !ll[nl - 1]) nl--;
-  while (nd > 1 && !dl[nd - 1]) nd--;
-  memmove(ll + nl, dl, (size_t)nd);
-  for (i = 0; i < nl + nd; i += k) {
-    for (k = 1; i + k < nl + nd && ll[i + k] == ll[i] && k < (ll[i] ? 7 : 138); k++) {} if (!ll[i] && k >= 3) rl[m++] = (uint16_t)(k < 11 ? 17 | (k - 3) << 5 : 18 | (k - 11) << 5);
-    else if (ll[i] && k >= 4) {
-      rl[m++] = ll[i];
-      rl[m++] = (uint16_t)(16 | (k - 4) << 5);
-    }
-    else {
-      k = 1;
-      rl[m++] = ll[i];
-    }
-  }
-  for (i = 0; i < m; i++) cf[rl[i] & 31]++;
-  huff(cf, 19, 7, cl, cc);
-  while (nc > 4 && !cl[od[nc - 1]]) nc--;
-  bits(w, (uint32_t)last | 2 << 1, 3);
-  bits(w, (uint32_t)(nl - 257), 5);
-  bits(w, (uint32_t)(nd - 1), 5);
-  bits(w, (uint32_t)(nc - 4), 4);
-  for (i = 0; i < nc; i++) bits(w, cl[od[i]], 3);
-  for (i = 0; i < m; i++) {
-    int c = rl[i] & 31;
-    bits(w, cc[c], cl[c]);
-    if (c > 15) bits(w, rl[i] >> 5, c == 16 ? 2 : c == 17 ? 3 : 7);
-  }
-  for (i = 0; i < n; i++) if (t[i] >> 16) {
-      int l = (int)(t[i] >> 16), d = (int)(t[i] & 65535), s = ls[l], q = dist_sym(d);
-      bits(w, lc[257 + s], ll[257 + s]);
-      if (s >= 8 && s < 28) bits(w, (uint32_t)(l - LB[s]), (s - 4) >> 2);
-      bits(w, dc[q], dl[q]);
-      if (q >= 4) bits(w, (uint32_t)(d - DB[q]), (q >> 1) - 1);
-    }
-    else bits(w, lc[t[i]], ll[t[i]]);
-  bits(w, lc[256], ll[256]);
-}
-static void deflate_piece(Buf *o, const uint8_t *s, size_t n, int last) {
-  enum { HB = 15, TOK = 1 << 15 };
-  int *head = xrealloc(NULL, sizeof(int) << HB), *prev = xrealloc(NULL, sizeof(int) << 15), i = 0, N = (int)n, k = 0;
-  uint32_t *t = xrealloc(NULL, sizeof *t * (TOK + 2));
-  Bits w = { o, 0, 0 };
-  memset(head, 255, sizeof(int) << HB);
-#define H(p) ((((uint32_t)s[p] | (uint32_t)s[(p) + 1] << 8 | (uint32_t)s[(p) + 2] << 16) * 2654435761u) >> (32 - HB))
-#define PUT(p) do { if ((p) + 3 <= N) { uint32_t h_ = H(p); prev[(p) & 32767] = head[h_]; head[h_] = p; } } while (0)
-  while (i < N) {
-    int best = 2, at = 0, c, tries = 12, lim = MIN(N - i, 258);
-    if (lim >= 3) for (c = head[H(i)]; c >= 0 && i - c <= 32768 && tries--; c = prev[c & 32767]) {
-        int l;
-        if (s[c + best] != s[i + best] && best < lim) continue;
-        for (l = 0; l < lim && s[c + l] == s[i + l]; l++) {} if (l > best) {
-          best = l;
-          at = i - c;
-          if (l >= lim || l > 64) break;
-        }
-      }
-    if (best > 2 && !(best == 3 && at > 4096)) {
-      t[k++] = (uint32_t)best << 16 | (uint32_t)(at & 65535);
-      if (at == 32768) t[k - 1] = (uint32_t)best << 16 | 32768;
-      if (best < 64) for (c = 0; c < best; c++) PUT(i + c);
-      else {
-        for (c = 0; c < best; c += 4) PUT(i + c);
-      }
-      i += best;
-    }
-    else {
-      t[k++] = s[i];
-      PUT(i);
-      i++;
-    }
-    if (k >= TOK) {
-      block_out(&w, t, k, last && i >= N);
-      if (last && i >= N) k = -1;
-      else k = 0;
-      if (k < 0) break;
-    }
-  }
-  if (k > 0 || (last && k == 0)) block_out(&w, t, k, last);
-  if (!last) {
-    bits(&w, 0, 3);  /* an empty stored block: the next piece begins at a full byte */
-    while (w.n & 7) bits(&w, 0, 1);
-    bits(&w, 0, 16);
-    bits(&w, 0xFFFF, 16);
-  }
-  bits_end(&w);
-  free(head);
-  free(prev);
-  free(t);
-#undef H
-#undef PUT
-}
-static uint32_t adler(uint32_t a, const uint8_t *p, size_t n) {
-  uint32_t s = a & 65535, t = a >> 16;
-  while (n) {
-    size_t k = MIN(n, (size_t)5552);
-    n -= k;
-    while (k--) {
-      s += *p++;
-      t += s;
-    }
-    s %= 65521;
-    t %= 65521;
-  }
-  return t << 16 | s;
-}
 static uint32_t adler_join(uint32_t a, uint32_t b, size_t nb) {
   uint32_t M = 65521, r = (uint32_t)(nb % M), s1 = a & 65535, s2 = (uint32_t)((uint64_t)r * s1 % M);
   s1 += (b & 65535) + M - 1;
   s2 += (a >> 16) + (b >> 16) + M - r;
   return s2 % M << 16 | s1 % M;
 }
-static uint32_t crc32_(uint32_t c, const uint8_t *p, size_t n) {
-  static uint32_t t[256];
-  uint32_t i, k, v;
-  if (!t[255]) {
-    for (i = 0; i < 256; i++) {
-      for (v = i, k = 0; k < 8; k++) v = v & 1 ? 0xEDB88320u ^ v >> 1 : v >> 1;
-      __atomic_store_n(&t[i], v, __ATOMIC_RELAXED);
-    }
-  }
-  c = ~c;
-  while (n--) c = t[(c ^ *p++) & 255] ^ c >> 8;
-  return ~c;
+static void deflate_piece(Buf *o, const uint8_t *s, size_t n, int last) {
+  buf_room(o, DF_BOUND(n));
+  o->n += df_raw((uint8_t *)o->p + o->n, s, n, last);
+  o->p[o->n] = 0;
 }
 static void deflate_all(Buf *o, const uint8_t *s, size_t n) {
-  w1(o, 0x78);
-  w1(o, 0x9C);
+  w2(o, 0x789C);
   deflate_piece(o, s, n, 1);
-  w4(o, adler(1, s, n));
+  w4(o, df_adler(1, s, n));
 }
 
 /* ── profiles we write: RGB from primaries, CMYK from printed solids ── */
@@ -8180,7 +7812,7 @@ static void png_band(void *v, int a, int b) {
       w1(z, 0x9C);
     }
     deflate_piece(z, o, (row + 1) * (size_t)h, y0 + h == e->d->h);
-    e->ad[k] = adler(1, o, (row + 1) * (size_t)h);
+    e->ad[k] = df_adler(1, o, (row + 1) * (size_t)h);
     free(s);
     free(o);
     free(t);
@@ -8191,7 +7823,7 @@ static void png_chunk(Buf *b, const char *key, const void *p, size_t n) {
   w4(b, (uint32_t)n);
   buf_str(b, key);
   if (n) buf_add(b, p, n);
-  w4(b, crc32_(0, (uint8_t *)b->p + at + 4, n + 4));
+  w4(b, df_crc32(0, (uint8_t *)b->p + at + 4, n + 4));
 }
 static void png_write(Exp *e, Buf *b) {
   Buf q = { 0 }, c = { 0 };
@@ -8238,7 +7870,7 @@ static void png_write(Exp *e, Buf *b) {
     if (i == n - 1) w4(z, a);
     wput4(z, 0, (uint32_t)(z->n - 8));
     buf_add(b, z->p, z->n);
-    w4(b, crc32_(0, (uint8_t *)z->p + 4, z->n - 4));
+    w4(b, df_crc32(0, (uint8_t *)z->p + 4, z->n - 4));
     free(z->p);
   }
   png_chunk(b, "IEND", NULL, 0);
@@ -10486,7 +10118,7 @@ static uint8_t *raw_preview(const Raw *r, int *w, int *h) {
   if (best < 10000 || !(p = stbi_load_from_memory(r->t.b + off, (int)len, w, h, &c, 3))) return NULL;
   return p;
 }
-enum { CX = 96, CY = 64, TN = 32 };
+enum { GRID_X = 96, GRID_Y = 64, TN = 32 };
 typedef struct {
   float gain[4], m[9], tone[TN + 1];
 } Look;      /* white balance, the way to linear sRGB, and brightness: nodes over the square root */
@@ -10518,10 +10150,10 @@ static int solve3(double a[3][4]) {
 static void raw_cells(const Raw *r, float (*s)[4]) {             /* the crop in 96 x 64 cells: means of the three colors, and whether anything is burnt out */
   Rect c = r->crop;
   int i, j, x, y;
-  for (j = 0; j < CY; j++) for (i = 0; i < CX; i++) {
+  for (j = 0; j < GRID_Y; j++) for (i = 0; i < GRID_X; i++) {
       double v[3] = { 0 };
-      int n[3] = { 0 }, burnt = 0, x0 = c.x + c.w * i / CX, x1 = c.x + c.w * (i + 1) / CX, y0 = c.y + c.h * j / CY, y1 = c.y + c.h * (j + 1) / CY;
-      float *o = s[j * CX + i];
+      int n[3] = { 0 }, burnt = 0, x0 = c.x + c.w * i / GRID_X, x1 = c.x + c.w * (i + 1) / GRID_X, y0 = c.y + c.h * j / GRID_Y, y1 = c.y + c.h * (j + 1) / GRID_Y;
+      float *o = s[j * GRID_X + i];
       for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) for (int q = 0; q < r->spp; q++) {
             int k = r->spp == 3 ? q : CFA(r, x, y);
             float bl = r->black[r->spp == 3 ? q : (y & 1) * 2 + (x & 1)], p = ((float)r->px[((size_t)y * (size_t)r->w + (size_t)x) * (size_t)r->spp + (size_t)q] - bl) / (r->white - bl);
@@ -10537,17 +10169,17 @@ static void raw_cells(const Raw *r, float (*s)[4]) {             /* the crop in 
  * together with its brightness curve, by turns.  A usual matrix pulls gently where the picture has few colors. */
 static float raw_fit(const Raw *r, const uint8_t *jpg, int jw, int jh, Look *k, int know) {
   static const float usual[9] = { 1.7f, -.6f, -.1f, -.25f, 1.6f, -.35f, 0, -.55f, 1.55f };
-  float (*s)[4] = xalloc(sizeof *s * CX * CY), (*p)[3] = xalloc(sizeof *p * CX * CY), err = 0;
+  float (*s)[4] = xalloc(sizeof *s * GRID_X * GRID_Y), (*p)[3] = xalloc(sizeof *p * GRID_X * GRID_Y), err = 0;
   double ms[3] = { 0 }, mp[3] = { 0 };
-  int i, j, x, y, c, it, n = CX * CY, used = 0;
+  int i, j, x, y, c, it, n = GRID_X * GRID_Y, used = 0;
   float lin[256];
   for (i = 0; i < 256; i++) lin[i] = srgb_lin((float)i / 255);
   raw_cells(r, s);
-  for (j = 0; j < CY; j++) for (i = 0; i < CX; i++) {
+  for (j = 0; j < GRID_Y; j++) for (i = 0; i < GRID_X; i++) {
       double v[3] = { 0 };
       int q = 0;
-      for (y = jh * j / CY; y < jh * (j + 1) / CY; y++) for (x = jw * i / CX; x < jw * (i + 1) / CX; x++, q++) for (c = 0; c < 3; c++) v[c] += lin[jpg[((size_t)y * (size_t)jw + (size_t)x) * 3 + (size_t)c]];
-      for (c = 0; c < 3; c++) p[j * CX + i][c] = q ? (float)(v[c] / q) : 0;
+      for (y = jh * j / GRID_Y; y < jh * (j + 1) / GRID_Y; y++) for (x = jw * i / GRID_X; x < jw * (i + 1) / GRID_X; x++, q++) for (c = 0; c < 3; c++) v[c] += lin[jpg[((size_t)y * (size_t)jw + (size_t)x) * 3 + (size_t)c]];
+      for (c = 0; c < 3; c++) p[j * GRID_X + i][c] = q ? (float)(v[c] / q) : 0;
     }
   if (!know) {
     for (i = 0; i < n; i++) if (!s[i][3]) for (c = 0; c < 3; c++) {
@@ -10807,10 +10439,10 @@ static Doc *raw_read(const uint8_t *b, size_t n, int *is, char *err, size_t cap)
   }
   if (fit > .12f && !matrix) {                                 /* nothing to go by: gray on the average */
     static const float usual[9] = { 1.7f, -.6f, -.1f, -.25f, 1.6f, -.35f, 0, -.55f, 1.55f };
-    float (*s)[4] = xalloc(sizeof *s * CX * CY);
+    float (*s)[4] = xalloc(sizeof *s * GRID_X * GRID_Y);
     double m[3] = { 0 };
     raw_cells(&r, s);
-    for (i = 0; i < CX * CY; i++) if (!s[i][3]) for (j = 0; j < 3; j++) m[j] += s[i][j];
+    for (i = 0; i < GRID_X * GRID_Y; i++) if (!s[i][3]) for (j = 0; j < 3; j++) m[j] += s[i][j];
     for (j = 0; j < 3; j++) k.gain[j] = m[j] > 0 ? (float)(m[1] / m[j]) : 1;
     memcpy(k.m, usual, sizeof usual);
     free(s);

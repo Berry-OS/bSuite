@@ -48,11 +48,13 @@ typedef struct {
 } TabStop;
 typedef struct ParaFmt {
   int32_t left, first, right, before, after;
-  int32_t line;                       /* percent of single spacing */
+  int32_t line;                       /* LINE_AUTO: 1/240 of single spacing, else twips */
   uint16_t num;                       /* list instance: paragraphs sharing it count together */
-  uint8_t style, align, list, lvl, pgbrk, keep, ntab, pad;
+  uint8_t style, align, list, lvl, pgbrk, keep, ntab, rule, ctx, pad[3];   /* ctx: no space between paragraphs of the same style */
   TabStop tab[MAX_TABS];
 } ParaFmt;
+enum { LINE_AUTO, LINE_LEAST, LINE_EXACT };
+#define LINE_PCT(p) ((int32_t)((p) * 2.4 + .5))
 enum { PF_ALIGN = 1, PF_LEFT = 2, PF_FIRST = 4, PF_RIGHT = 8, PF_BEFORE = 16, PF_AFTER = 32, PF_LINE = 64, PF_PGBRK = 128, PF_LIST = 256 };
 
 enum { ST_NORMAL, ST_H1, ST_H2, ST_H3, ST_TITLE, ST_SUBTITLE, ST_QUOTE, ST_CODE, ST_CAPTION, ST_TOC1, ST_TOC2, ST_TOC3, ST_COUNT };
@@ -129,8 +131,8 @@ typedef struct {
 } Pos;       /* paragraph, offset */
 #define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 typedef struct {
-  int w, h, l, r, t, b, cols, gap, sep;
-} PageSetup;   /* twips; columns, space and line between them */
+  int w, h, l, r, t, b, cols, gap, sep, grid, outdent;
+} PageSetup;   /* twips; columns, space and line between them; pitch of the line grid (0 = none); tables stick out by the cell margin (before Word 2013) */
 int page_colw(const PageSetup *g);                    /* width of the text or of one column */
 typedef struct State {
   Para **p;
@@ -288,7 +290,7 @@ struct PLay {
   float w;
   int nl;
   PLine *l;
-  float label;
+  float label, grid;
 };
 typedef struct VLine {
   int p, li, page;

@@ -25,6 +25,8 @@
 
 /* ==== workbook, cells, styles, undo ===================================== */
 /* ── memory ──────────────────────────────────────────────────────────── */
+#include "../common/buf.h"
+#include "../common/deflate.h"
 static void oom(void) {
   fputs("bsheet: out of memory\n", stderr);
   abort();
@@ -39,11 +41,6 @@ void *xcalloc(size_t n, size_t m) {
   if (!p) oom();
   return p;
 }
-void *xrealloc(void *q, size_t n) {
-  void *p = realloc(q, n ? n : 1);
-  if (!p) oom();
-  return p;
-}
 char *xstrndup(const char *s, size_t n) {
   char *p = xmalloc(n + 1);
   memcpy(p, s, n);
@@ -54,35 +51,6 @@ char *xstrdup(const char *s) {
   return xstrndup(s ? s : "", s ? strlen(s) : 0);
 }
 
-void buf_add(Buf *b, const void *p, size_t n) {
-  if (b->n + n + 1 > b->cap) {
-    b->cap = (b->n + n + 1) * 2 + 64;
-    b->p = xrealloc(b->p, b->cap);
-  }
-  if (n) memcpy(b->p + b->n, p, n);
-  b->n += n;
-  b->p[b->n] = 0;
-}
-void buf_str(Buf *b, const char *s) {
-  buf_add(b, s, strlen(s));
-}
-void buf_fmt(Buf *b, const char *fmt, ...) {
-  char tmp[1024];
-  va_list ap;
-  va_start(ap, fmt);
-  int n = vsnprintf(tmp, sizeof tmp, fmt, ap);
-  va_end(ap);
-  if (n < (int)sizeof tmp) {
-    buf_add(b, tmp, n > 0 ? (size_t)n : 0);
-    return;
-  }
-  char *big = xmalloc((size_t)n + 1);
-  va_start(ap, fmt);
-  vsnprintf(big, (size_t)n + 1, fmt, ap);
-  va_end(ap);
-  buf_add(b, big, (size_t)n);
-  free(big);
-}
 
 /* The evaluation arena: chunks used as a stack, released by ar_reset(). */
 static struct {
@@ -980,8 +948,8 @@ RowInfo *row_info(Sheet *s, int r, int make) {
   return &s->rows[r];
 }
 int col_width(const Sheet *s, int c) {
-  if (c >= s->ncols) return DEF_COLW;
-  return s->cols[c].hidden ? 0 : s->cols[c].w ? s->cols[c].w : DEF_COLW;
+  if (c >= s->ncols) return def_width(s);
+  return s->cols[c].hidden ? 0 : s->cols[c].w ? s->cols[c].w : def_width(s);
 }
 int row_height(const Sheet *s, int r) {
   if (r >= s->nrows) return DEF_ROWH;
@@ -1580,7 +1548,7 @@ static void shift_cells(Book *b, Sheet *s, int is_row, int at, int n) {
   }
   for (int i = 0; i < s->nchart + s->npic; i++) {
     double *q = i < s->nchart ? (is_row ? &s->charts[i].y : &s->charts[i].x) : is_row ? &s->pics[i - s->nchart].y : &s->pics[i - s->nchart].x;
-    if (n > 0 && *q >= px0) *q += n * (is_row ? DEF_ROWH : DEF_COLW);
+    if (n > 0 && *q >= px0) *q += n * (is_row ? DEF_ROWH : def_width(s));
     if (n < 0 && *q >= px1) *q -= px1 - px0;
     else if (n < 0 && *q > px0) *q = px0;
   }
@@ -8736,17 +8704,6 @@ done:
 
 /* ==== files: deflate and zip ======================================== */
 
-static uint32_t crc32_of(const uint8_t *p, size_t n) {
-  static uint32_t t[256];
-  if (!t[1]) for (uint32_t i = 0; i < 256; i++) {
-      uint32_t c = i;
-      for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-      t[i] = c;
-    }
-  uint32_t c = 0xFFFFFFFFu;
-  while (n--) c = t[(c ^ *p++) & 255] ^ (c >> 8);
-  return ~c;
-}
 static const uint16_t g_lbase[29] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 };
 static const uint8_t g_lext[29] = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 };
 static const uint16_t g_dbase[30] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
@@ -8913,75 +8870,10 @@ static uint8_t *inflate_raw(const uint8_t *p, size_t n, size_t size) {   /* NULL
   o[size] = 0;
   return o;
 }
-typedef struct {
-  Buf *o;
-  uint32_t bits;
-  int nb;
-} BitOut;
-static void bits_out(BitOut *b, uint32_t v, int n) {
-  b->bits |= v << b->nb;
-  b->nb += n;
-  while (b->nb >= 8) {
-    uint8_t c = (uint8_t)b->bits;
-    buf_add(b->o, &c, 1);
-    b->bits >>= 8;
-    b->nb -= 8;
-  }
-}
-static void code_out(BitOut *b, uint32_t v, int n) {
-  uint32_t r = 0;
-  for (int i = 0; i < n; i++) r |= ((v >> i) & 1) << (n - 1 - i);
-  bits_out(b, r, n);
-}
-static void lit_out(BitOut *b, int s) {
-  if (s < 144) code_out(b, (uint32_t)(0x30 + s), 8);
-  else if (s < 256) code_out(b, (uint32_t)(0x190 + s - 144), 9);
-  else if (s < 280) code_out(b, (uint32_t)(s - 256), 7);
-  else code_out(b, (uint32_t)(0xC0 + s - 280), 8);
-}
-void deflate_raw(Buf *o, const uint8_t *p, size_t n) {       /* fixed codes, short hash chains */
-  BitOut b = { o, 0, 0 };
-  int32_t *head = xmalloc(sizeof(int32_t) * 32768), *prev = xmalloc(sizeof(int32_t) * 32768);
-  for (int i = 0; i < 32768; i++) head[i] = prev[i] = -1;
-  bits_out(&b, 3, 3);
-#define HASH3(q) ((((uint32_t)(q)[0] | (uint32_t)(q)[1] << 8 | (uint32_t)(q)[2] << 16) * 0x9E3779B1u) >> 17)
-  for (size_t i = 0; i < n;) {
-    size_t best = 0, dist = 0, max = n - i < 258 ? n - i : 258;
-    if (max >= 3) {
-      int32_t c = head[HASH3(p + i)];
-      for (int t = 0; t < 32 && c >= 0 && i - (size_t)c <= 32768 - 262; t++) {
-        size_t l = 0;
-        while (l < max && p[(size_t)c + l] == p[i + l]) l++;
-        if (l > best) {
-          best = l;
-          dist = i - (size_t)c;
-          if (l == max) break;
-        }
-        int32_t q = prev[c & 32767];
-        if (q >= c) break;
-        c = q;
-      }
-    }
-    size_t step = best >= 3 ? best : 1;
-    if (best >= 3) {
-      int l = 28, d = 29;
-      while (g_lbase[l] > best) l--;
-      lit_out(&b, 257 + l);
-      bits_out(&b, (uint32_t)(best - g_lbase[l]), g_lext[l]);
-      while (g_dbase[d] > dist) d--;
-      code_out(&b, (uint32_t)d, 5);
-      bits_out(&b, (uint32_t)(dist - g_dbase[d]), g_dext[d]);
-    } else lit_out(&b, p[i]);
-    for (; step; step--, i++) if (n - i >= 3) {
-        uint32_t h = HASH3(p + i);
-        prev[i & 32767] = head[h];
-        head[h] = (int32_t)i;
-      }
-  }
-  lit_out(&b, 256);
-  if (b.nb) bits_out(&b, 0, 8 - b.nb);
-  free(head);
-  free(prev);
+void deflate_raw(Buf *o, const uint8_t *p, size_t n) {
+  buf_room(o, DF_BOUND(n));
+  o->n += df_raw((uint8_t *)o->p + o->n, p, n, 1);
+  o->p[o->n] = 0;
 }
 
 typedef struct {
@@ -9012,7 +8904,7 @@ static void zip_add(ZOut *z, const char *name, Buf *d) {
   }
   e->method = c.p == NULL || c.n < d->n ? 8 : 0;
   e->name = xstrdup(name);
-  e->crc = crc32_of((const uint8_t *)(d->p ? d->p : c.p), d->n);
+  e->crc = df_crc32(0, (const uint8_t *)(d->p ? d->p : c.p), d->n);
   e->size = (uint32_t)d->n;
   e->csize = (uint32_t)c.n;
   e->off = (uint32_t)z->o.n;
@@ -9364,6 +9256,7 @@ typedef struct {
   char **ss;
   int nss;
   int *xf, nxf;                  /* cellXfs index -> style */
+  int digit;                     /* px of a digit in the first font: the unit of column widths */
   Xf *dxf;
   int ndxf;
   int d1904;
@@ -9428,6 +9321,21 @@ static void theme_read(Rd *R) {
   }
   free(t);
 }
+/* Column widths count digits of the workbook's first font. As in the Japanese Excel, a theme font stands for 游ゴシック. */
+static float digit_em(Xml *x, float now) {
+  static const struct {
+    const char *name;
+    float em;
+  } F[] = { {"Arial", .556f}, {"Times New Roman", .5f}, {"ＭＳ Ｐゴシック", .5455f}, {"ＭＳ ゴシック", .5455f}, {"游ゴシック", .5455f}, {"Yu Gothic", .5455f}, {"Meiryo UI", .58f}, {"メイリオ", .6f}, {"Meiryo", .6f} };
+  char v[128];
+  if (!attr(x, "val", v, sizeof v)) return now;
+  if (tag_is(x, "scheme")) {
+    if (strcmp(v, "minor") && strcmp(v, "major")) return now;
+    return .5455f;
+  }
+  for (size_t i = 0; i < sizeof F / sizeof *F; i++) if (!strcmp(v, F[i].name)) return F[i].em;
+  return .507f;
+}
 static void styles_read(Rd *R, const char *path) {
   char *t = zip_get(&R->z, path, NULL), v[512];
 #undef PUSH
@@ -9438,6 +9346,7 @@ static void styles_read(Rd *R, const char *path) {
   NF *nf = NULL;
   int nnf = 0;
   Xf *font = NULL, *fill = NULL, *bord = NULL, *cur = NULL, none = { .color = NO_COLOR, .fill = NO_COLOR, .bcolor = { 0 }, .size = 0 };
+  float em = .507f;
   int nfont = 0, nfill = 0, nbord = 0, sec = 0, side = -1, bgfirst = 0;   /* sec: 1 fonts 2 fills 3 borders 4 cellXfs 5 dxfs */
   Style st = style_default();
   Xml x = { t, 0, 0, 0, 0, 0, 0 };
@@ -9468,6 +9377,7 @@ static void styles_read(Rd *R, const char *path) {
       sec = tag_is(&x, "fonts") ? 1 : tag_is(&x, "fills") ? 2 : tag_is(&x, "borders") ? 3 : tag_is(&x, "cellXfs") ? 4 : tag_is(&x, "dxfs") ? 5 : 0;
       continue;
     }
+    if (sec == 1 && nfont == 1 && (tag_is(&x, "name") || tag_is(&x, "scheme"))) em = digit_em(&x, em);
     if (sec == 1 && tag_is(&x, "font")) PUSH(font, nfont);
     else if (sec == 2 && tag_is(&x, "fill")) PUSH(fill, nfill);
     else if (sec == 3 && tag_is(&x, "border")) PUSH(bord, nbord);
@@ -9545,6 +9455,7 @@ static void styles_read(Rd *R, const char *path) {
     }
   }
 #undef PUSH
+  if (nfont) R->digit = (int)fmaxf(em * (font[0].size ? font[0].size : 11) * 4 / 3 + .55f, 1);
   free(t);
   free(nf);
   free(font);
@@ -10041,6 +9952,12 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
     Valid v;
     char *f[2], *t[4], *sq;
   } dv;
+#define DV_FREE() do { \
+    for (int i = 0; i < 2; i++) free(dv.f[i]); \
+    for (int i = 0; i < 4; i++) free(dv.t[i]); \
+    free(dv.sq); \
+    memset(&dv, 0, sizeof dv); \
+  } while (0)
   memset(&dv, 0, sizeof dv);
   memset(&k, 0, sizeof k);
   if (!t) lost(R->b, "unreadable sheets");
@@ -10106,10 +10023,13 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
         if (z >= MAX_COLS) z = MAX_COLS - 1;
         if (custom || (cs > 0 && cs < R->nxf && R->xf[cs])) for (int i = a < 0 ? 0 : a; i <= z; i++, ncol++) {
             ColInfo *q = col_info(s, i, 1);
-            if (custom && w > 0 && w < 256) q->w = (int)(w * 7 + 0.5);
+            if (custom && w > 0 && w < 256) q->w = (int)(w * R->digit + 0.5);
             q->hidden = (uint8_t)hid;
             if (cs > 0 && cs < R->nxf) q->st = (uint16_t)R->xf[cs];
           }
+      } else if (tag_is(&x, "sheetFormatPr")) {
+        double w = attr_num(&x, "defaultColWidth", 0);
+        s->defw = w > 0 && w < 256 ? (int)(w * R->digit + 0.5) : (R->digit * 8 + 12) / 8 * 8;
       } else if (tag_is(&x, "sheetView")) s->gridlines = attr_bool(&x, "showGridLines", 1);
       else if (tag_is(&x, "pane") && attr(&x, "state", v, sizeof v) && !strncmp(v, "frozen", 6)) {
         double fr = attr_num(&x, "ySplit", 0), fc = attr_num(&x, "xSplit", 0);
@@ -10207,7 +10127,7 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
         static const char *const ty[] = { "none", "whole", "decimal", "list", "date", "time", "textLength", "custom" };
         static const char *const op[] = { "between", "notBetween", "equal", "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual", "lessThanOrEqual" };
         static const char *const at[] = { "errorTitle", "error", "promptTitle", "prompt" };
-        memset(&dv, 0, sizeof dv);
+        DV_FREE();                                           /* a damaged file may not have closed the last one */
         dv.on = 1;
         attr(&x, "type", v, sizeof v);
         for (int i = 0; i < 8; i++) if (!strcmp(v, ty[i])) dv.v.type = (uint8_t)i;
@@ -10318,10 +10238,7 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
         free(a);
         free(z);
       }
-      for (int i = 0; i < 2; i++) free(dv.f[i]);
-      for (int i = 0; i < 4; i++) free(dv.t[i]);
-      free(dv.sq);
-      memset(&dv, 0, sizeof dv);
+      DV_FREE();
     } else if (tag_is(&x, "f") || tag_is(&x, "v") || tag_is(&x, "t")) txt = 0;
     else if (tag_is(&x, "formula") && kon) {
       txt = 0;
@@ -10425,6 +10342,8 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
     free(fin_[i].keep);
   }
   for (int i = 0; i < nsh; i++) free(sh[i].f);
+  DV_FREE();
+#undef DV_FREE
   free(fin_);
   free(sh);
   free(arr);
@@ -10438,6 +10357,7 @@ Book *xlsx_read(const void *data, size_t n, char *err, size_t errcap) {
   Rd R;
   char v[512], id[64], path[256] = "xl/workbook.xml";
   memset(&R, 0, sizeof R);
+  R.digit = 7;
   if (n > 8 && !memcmp(data, "\xD0\xCF\x11\xE0", 4)) {
     snprintf(err, errcap, "Old .xls files and password-protected workbooks are not supported.");
     return NULL;
@@ -10876,6 +10796,13 @@ static void num_out(Buf *o, double d) {
     buf_int(o, (unsigned)fabs(d));
     return;
   }
+  if (fabs(d) >= 1e-3) {                                     /* few decimals: k / 10^n is rounded right, so its digits are the shortest when it gives d again */
+    double p = 10;
+    for (int n = 1; n <= 6; n++, p *= 10) if (rint(d * p) / p == d) {
+        if (buf_fixed(o, d, n)) return;
+        break;
+      }
+  }
   snprintf(t, sizeof t, "%.15g", d);
   if (strtod(t, NULL) != d) {
     snprintf(q, sizeof q, "%.17g", d);
@@ -11073,7 +11000,7 @@ static void sheet_write(ZOut *z, const Sheet *s, int idx, Wr *w) {
     range_attr(t, sizeof t, mk_range(s->cur_r, s->cur_c, s->cur_r, s->cur_c));
     buf_fmt(&o, "<selection activeCell=\"%s\" sqref=\"%s\"/>", t, t);
   }
-  buf_fmt(&o, "</sheetView></sheetViews><sheetFormatPr defaultColWidth=\"%.7g\" defaultRowHeight=\"%g\"/>", DEF_COLW / 7.0, DEF_ROWH * 0.75);
+  buf_fmt(&o, "</sheetView></sheetViews><sheetFormatPr defaultColWidth=\"%.7g\" defaultRowHeight=\"%g\"/>", def_width(s) / 7.0, DEF_ROWH * 0.75);
   int any = 0;
   for (int i = 0; i < s->ncols;) {
     ColInfo q = s->cols[i];
@@ -11081,7 +11008,7 @@ static void sheet_write(ZOut *z, const Sheet *s, int idx, Wr *w) {
     while (j < s->ncols && s->cols[j].w == q.w && s->cols[j].st == q.st && s->cols[j].hidden == q.hidden) j++;
     if (q.w || q.st || q.hidden) {
       if (!any++) buf_str(&o, "<cols>");
-      buf_fmt(&o, "<col min=\"%d\" max=\"%d\" width=\"%.7g\"%s%s", i + 1, j, (q.w ? q.w : DEF_COLW) / 7.0, q.w ? " customWidth=\"1\"" : "", q.hidden ? " hidden=\"1\"" : "");
+      buf_fmt(&o, "<col min=\"%d\" max=\"%d\" width=\"%.7g\"%s%s", i + 1, j, (q.w ? q.w : def_width(s)) / 7.0, q.w ? " customWidth=\"1\"" : "", q.hidden ? " hidden=\"1\"" : "");
       if (q.st) buf_fmt(&o, " style=\"%d\"", q.st);
       buf_str(&o, "/>");
     }

@@ -1,68 +1,72 @@
 # bWord
 
-C と [luna-ui](../luna-ui) で書いたワープロです。macOS・Windows・Linux・iOS・Android・Web (WASM) を 1 つのソースから作ります。
+[日本語](README.ja.md)
 
-| ファイル | 内容 |
+A word processor in C on [luna-ui](../luna-ui). macOS, Windows, Linux, iOS, Android and the web (WASM) are built from one source.
+
+| File | Contents |
 |---|---|
-| `word.h`, `word.c` | エンジン。文書モデルと編集、レイアウト (禁則・両端揃え・ページ割り)、DOCX / RTF / HTML / Markdown / TXT の読み書き、Pages の読み込み、PDF 書き出し |
-| `main.c` | 画面、自動保存と復元。紙面は OpenGL、リボン・メニュー・ダイアログは luna-ui の HTML/CSS |
-| `test.c` | エンジンのテスト (`make test`、ASan / UBSan つき) |
+| `word.h`, `word.c` | The engine: document model and editing, layout (Japanese line-breaking rules, justification, pagination), reading and writing DOCX / RTF / HTML / Markdown / TXT, Pages import, PDF export |
+| `main.c` | Interface, autosave and recovery. The page is drawn with OpenGL; the ribbon, menus and dialogs are luna-ui HTML/CSS |
+| `test.c` | Engine tests (`make test`, with ASan / UBSan) |
 
-`../luna-ui` は bSuite 共通のライブラリです。別の場所を使う場合は `make UI=PATH` でビルドします。
+`../luna-ui` is the library shared by all of bSuite. Use `make UI=PATH` to build with a copy from elsewhere.
 
-## ビルド
+## Build
 
-    make            # このコンピューター用 (macOS の .app、Linux は GLFW 3 が必要、または Windows)
-    make run        # macOS: ビルドして開く
-    make windows    # MinGW-w64、または WINDOWS_CC="zig cc -target x86_64-windows-gnu"
-    make web        # Emscripten。make web-run で http://localhost:8000/ に公開
-    make ios-sim    # Xcode。実機は make ios IOS_SIGN_IDENTITY=...
+    make            # for this computer (a macOS .app, Linux with GLFW 3, or Windows)
+    make run        # macOS: build and open
+    make windows    # MinGW-w64, or WINDOWS_CC="zig cc -target x86_64-windows-gnu"
+    make web        # Emscripten; make web-run serves it at http://localhost:8000/
+    make ios-sim    # Xcode; for a device: make ios IOS_SIGN_IDENTITY=...
     make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
     make test
 
-| | 確認したこと |
+| | Tested |
 |---|---|
-| macOS | 起動、編集、保存、画面の確認 |
-| Web | Chrome で日本語入力、貼り付け、ファイルを開く・保存、スマホ幅のタッチ操作 |
-| Windows | コンパイルとリンクまで (起動は未確認) |
-| iOS | シミュレーター用のビルドまで (起動は未確認) |
-| Linux | コンパイルまで (リンクと起動は未確認) |
-| Android | 未ビルド (NDK がないため) |
+| macOS | Startup, editing, saving, checking the display |
+| Web | In Chrome: Japanese input, pasting, opening and saving files, touch at phone width |
+| Windows | Compiled and linked only (startup untested) |
+| iOS | Built for the simulator only (startup untested) |
+| Linux | Compiled only (linking and startup untested) |
+| Android | Not built (no NDK available) |
 
-Web 版は `build/web` の静的ファイルだけで動きます (約 13 MB)。ブラウザーのフォントは使えないため、BIZ UDPゴシックと
-BIZ UDP明朝 (SIL Open Font License) をビルド時に取得して同梱します。ほかのアプリからの貼り付けは Ctrl/Cmd+V で行います
-(ページはボタンからクリップボードを読めません)。保存はダウンロードになります。
+The web version runs from the static files in `build/web` alone (about 13 MB). Browsers do not give access to their fonts, so the build
+downloads and bundles BIZ UDPGothic and BIZ UDPMincho (SIL Open Font License). Paste from other apps with Ctrl/Cmd+V
+(a page may not read the clipboard from a button). Files are saved as downloads.
 
-## 機能
+## Features
 
-- 文字: フォント、サイズ、太字、斜体、下線、取り消し線、上付き・下付き、色、蛍光ペン
-- 段落: 配置、行間、間隔、インデント (ルーラーで調整)、箇条書き、段落番号、改ページ
-- スタイル: 表題・見出しなど。選択に合わせて更新
-- 表: 行と列の追加・削除、結合・解除、塗りつぶし、罫線、見出し行の繰り返し
-- 画像、リンク、脚注、目次、記号、日付、ヘッダーとフッター (ページ番号)
-- 段組み (文書全体、段の間の線)、コメント (挿入・編集・削除・次へ。DOCX に保存され、PDF には出ません)
-- 変更履歴 (Ctrl/Cmd+Shift+E で記録、承諾・元に戻す、前へ・次へ)。文字と段落の挿入・削除が対象で、書式と表の構造の変更は記録しません。
-  他の人が挿入した文字を削除すると、両方の印が残ります。「元に戻す」で挿入の状態に、「すべて元に戻す」で挿入前に戻ります。
-  DOCX と PDF には印つきで、RTF / HTML / Markdown / TXT には承諾後の形で保存します
-- Markdown (.md): 見出し、強調、打ち消し、コード、リンク、画像、表、チェックリスト、番号と箇条書き、引用、脚注。
-  HTML タグ、フロントマター、コードの言語名、読み込めない画像は、元の記述のまま残ります。改行位置などの書き方は整え直します。
-  新しく入れた画像はファイルの中に埋め込みます (data URI)
-- Apple Pages (.pages、2013 年以降の形式) の読み込み: 本文、スタイル、箇条書き、表、画像、リンク、脚注、ヘッダー、用紙設定。
-  保存は Word 形式になります (Pages で開けます)。テキストボックスと自由に置いた図は、本文の後にまとめて並べます。
-  公開されていない形式のため、読み取れない要素が残ることがあります。`.pages` のファイル自体は書き換えません
-- 入力中の自動書式: 行頭の `# ` `## ` `### ` `> ` `- ` `1. `、`**太字**`、`` `コード` ``。Ctrl/Cmd+Z で入力した文字に戻ります
-- 作成者名 (「校閲」タブ)。これから付けるコメントと変更履歴の名前で、付け済みのものは変わりません。
-  保存先: macOS / iOS `~/Library/Application Support/bWord/`、Windows `%APPDATA%\bWord\`、Linux `~/.config/bword/`、Web `localStorage`
-- 自動保存と復元: 保存していない変更を 10 秒ごとと、ほかのアプリやタブに移ったときに控えておき、異常終了のあと次の起動で復元できます。
-  元のファイルは書き換えません。控えは作成者名と同じ場所の `recovery` フォルダー (Web はブラウザーの IndexedDB) に置き、保存するか
-  「保存しない」を選ぶと消えます。共用のパソコンの Web 版では、閉じたタブの内容がブラウザーに残る点に注意してください
-- 用紙サイズ、向き、余白、検索と置換、文字カウント、ズーム、タッチ操作、日本語入力
+The interface is in Japanese; the labels you need are given in parentheses.
 
-ないもの: 差し込み印刷、数式、フィールド、索引、セクションごとの段組み。開いたファイルに保存できない要素が
-あるときは、上書きする前に知らせます。
+- Text: font, size, bold, italic, underline, strikethrough, superscript and subscript, color, highlighter
+- Paragraphs: alignment, line spacing, spacing, indents (adjusted on the ruler), bullets, numbering, page breaks
+- Styles: title, headings and more; update a style to match the selection
+- Tables: add and delete rows and columns, merge and split, shading, borders, repeated header rows
+- Images, links, footnotes, table of contents, symbols, dates, headers and footers (page numbers)
+- Columns (for the whole document, with a line between them), comments (insert, edit, delete, next; saved in DOCX, left out of PDF)
+- Tracked changes (Ctrl/Cmd+Shift+E to record; accept, reject, previous, next). Insertion and deletion of text and paragraphs are tracked; changes to formatting and table structure are not.
+  Deleting text that someone else inserted keeps both marks. Reject (元に戻す) then returns it to the inserted state, and Reject All (すべて元に戻す) to the state before the insertion.
+  DOCX and PDF are saved with the marks, RTF / HTML / Markdown / TXT as if the changes were accepted
+- Markdown (.md): headings, emphasis, strikethrough, code, links, images, tables, checklists, numbered and bulleted lists, quotes, footnotes.
+  HTML tags, front matter, code language names and images that cannot be loaded stay as written. Line breaks and similar source formatting are normalized.
+  Newly added images are embedded in the file (data URI)
+- Apple Pages import (.pages, the format used since 2013): body text, styles, lists, tables, images, links, footnotes, headers, page setup.
+  Files are saved in Word format (which Pages can open). Text boxes and freely placed graphics are collected after the body text.
+  The format is not public, so some elements may not be read. The `.pages` file itself is never changed
+- Automatic formatting while typing: `# ` `## ` `### ` `> ` `- ` `1. ` at the start of a line, `**bold**` and `` `code` ``. Ctrl/Cmd+Z returns to the text as typed
+- Author name (on the Review tab, 校閲). It is used for new comments and tracked changes; existing ones keep their names.
+  Stored in: macOS / iOS `~/Library/Application Support/bWord/`, Windows `%APPDATA%\bWord\`, Linux `~/.config/bword/`, web `localStorage`
+- Autosave and recovery: unsaved changes are backed up every 10 seconds and when you switch to another app or tab, and can be recovered at the next start after a crash.
+  The original file is not changed. Backups go to the `recovery` folder next to the author name (IndexedDB of the browser on the web) and are deleted when you save or
+  choose Don't Save (保存しない). On a shared computer, note that the web version leaves the contents of closed tabs in the browser
+- Paper size, orientation, margins, find and replace, word count, zoom, touch, Japanese input
 
-## コマンドライン
+Not there: mail merge, equations, fields, indexes, columns per section. When an opened file contains elements that cannot be saved,
+the app tells you before overwriting it.
+
+## Command line
 
     bWord [FILE]
-    bWord --convert IN OUT        # docx, rtf, html, md, txt。入力は pages、出力は pdf も可
-    bWord --shot OUT.png [FILE]   # 画面を保存して終了
+    bWord --convert IN OUT        # docx, rtf, html, md, txt; also pages as input and pdf as output
+    bWord --shot OUT.png [FILE]   # save a picture of the window and quit

@@ -6781,7 +6781,13 @@ static void ui_frame(double dt, void *u) {
   if (U.cw < 2 || U.ch < 2) return;
   static double fz, fx, fy;                                           /* the view as last fitted: follow the window until it is moved */
   int nw = (int)(U.cw / U.s), nh = (int)(U.ch / U.s), refit = !fz || ((nw != ed->vw || nh != ed->vh) && ed->zoom == fz && ed->panx == fx && ed->pany == fy);
-  bd_ed_resize(ed, nw, nh, U.dpr * U.s);
+  /* Bound the editor's raster buffers on small high-density screens.
+     Keep logical coordinates, UI text and export resolution unchanged. */
+  double preview_scale = U.dpr * U.s;
+#ifdef __EMSCRIPTEN__
+  if (BD_MIN(U.W, U.H) < 600) preview_scale = BD_MIN(preview_scale, 1.5);
+#endif
+  bd_ed_resize(ed, nw, nh, preview_scale);
   if (refit) {
     bd_ed_fit(ed, ed->doc->facing && !U.narrow);
     fz = ed->zoom;

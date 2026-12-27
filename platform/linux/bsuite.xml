@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bsuite-b3d">
+    <comment>b3D scene</comment>
+    <comment xml:lang="ja">b3D シーン</comment>
+    <generic-icon name="x-office-drawing"/>
+    <glob pattern="*.b3d"/>
+  </mime-type>
+  <mime-type type="application/x-bsuite-bcad">
+    <comment>bCad parametric model</comment>
+    <comment xml:lang="ja">bCad 3D モデル</comment>
+    <generic-icon name="x-office-drawing"/>
+    <glob pattern="*.bcad"/>
+  </mime-type>
   <mime-type type="application/x-bsuite-bdesign">
     <comment>bDesign page layout</comment>
     <comment xml:lang="ja">bDesign ページレイアウト</comment>

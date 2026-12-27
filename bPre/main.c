@@ -82,9 +82,8 @@ enum { E_APP, E_VIEW, E_THUMBS, E_NOTES, E_SIDE, E_RIBBON, E_TITLE, E_STAT, E_ZO
 static const char *const el_id[E_COUNT] = { "app", "view", "thumbs", "notes", "side", "ribbon", "title", "stat", "zoomv", "menu", "back", "dlg", "find", "toast", "sbar", "send", "pres" };
 static int g_el[E_COUNT];
 
-static void redraw(void) {
-  luna_platform_request_redraw();
-}
+#define Box Rect
+#include "../common/app.h"
 static void touch(void) {
   g_ui = 1;  /* deck, selection or caret changed */
   g_blink = g_now;
@@ -95,46 +94,9 @@ static void changed(void) {
   g_goal = -1;
   touch();
 }
-static int inside(Rect b, double x, double y) {
-  return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
-}
-static Rect el_box(int i) {
-  Rect b = { 0, 0, 0, 0 };
-  if (i >= 0) luna_element_bounds(i, &b.x, &b.y, &b.w, &b.h);
-  return b;
-}
-static void show(int e, int on) {
-  if (on) luna_remove_class(g_el[e], "off");
-  else luna_add_class(g_el[e], "off");
-}
-static int by_id(const char *id) {
-  return luna_get_element_by_id(id);
-}
 static void html(int e, const char *h) {
   luna_dom_set_inner_html(g_el[e], h);
   luna_wire_onclick_handlers();
-}
-static void hesc(Buf *o, const char *s) {
-  buf_esc(o, s);
-}
-static const char *ic(int cp) {
-  static char t[4][8];
-  static int k;
-  char *p = t[k = (k + 1) & 3];
-  p[u8_put(p, (uint32_t)cp)] = 0;
-  return p;
-}
-static const char *base_name(const char *p) {
-  const char *b = p;
-  for (; *p; p++) if (*p == '/' || *p == '\\') b = p + 1;
-  return b;
-}
-static void set_cls(const char *id, int on) {
-  int e = by_id(id);
-  if (e >= 0) {
-    if (on) luna_add_class(e, "on");
-    else luna_remove_class(e, "on");
-  }
 }
 static void set_txt(const char *id, const char *s) {
   int e = by_id(id);
@@ -1695,11 +1657,6 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   luna_focus_element(focus ? by_id(focus) : -1);
   redraw();
 }
-static const char *val(const char *id) {
-  int i = by_id(id);
-  const char *v = i >= 0 ? luna_get_value(i) : "";
-  return v ? v : "";
-}
 static double num(const char *id, double lo, double hi, double def) {
   char *e;
   const char *s = val(id);
@@ -2106,11 +2063,6 @@ static int save_to(const char *path) {
 #ifndef _WIN32
 static char g_files[500][256];
 static int g_nfiles;
-static int file_cmp(const void *a, const void *b) {
-  const char *x = a, *y = b;
-  int d = (y[strlen(y) - 1] == '/') - (x[strlen(x) - 1] == '/');
-  return d ? d : strcmp(x, y);
-}
 static void files_dialog(const char *name) {                                    /* our own file browser, where the system has none for us */
   Buf o = {0};
   struct stat st;
@@ -3244,14 +3196,6 @@ static void copy(void) {
     g_clip_text = t.p;
   }
   if (g_clip_text) luna_clipboard_set(g_clip_text);
-}
-static int same_text(const char *a, const char *b) {
-  for (;; a++, b++) {
-    while (*a == '\r') a++;
-    while (*b == '\r') b++;
-    if (*a != *b) return 0;
-    if (!*a) return 1;
-  }
 }
 static void text_box(const char *s, float x, float y, float w) {
   Shape a = shape_make(K_SHAPE, G_RECT, x, y, w, 40);
@@ -6178,36 +6122,6 @@ LunaAppConfig luna_app_config(void) {
   return c;
 }
 #ifndef __ANDROID__
-static void full_path(const char *p, char *o, size_t cap) {
-#ifdef _WIN32
-  wchar_t w[1024], f[1024];
-  MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024);
-  if (!GetFullPathNameW(w, 1024, f, NULL) || !WideCharToMultiByte(CP_UTF8, 0, f, -1, o, (int)cap, NULL, NULL)) snprintf(o, cap, "%s", p);
-#else
-  char d[1024];
-  if (*p == '/' || !getcwd(d, sizeof d)) snprintf(o, cap, "%s", p);
-  else snprintf(o, cap, "%s/%s", d, p);
-#endif
-}
-static void to_exe_dir(void) {                                                  /* the icon font lies beside the program */
-#ifdef _WIN32
-  wchar_t w[1024], *q;
-  if (GetModuleFileNameW(NULL, w, 1024) && (q = wcsrchr(w, L'\\'))) {
-    *q = 0;
-    SetCurrentDirectoryW(w);
-  }
-#elif defined(__linux__)
-  char p[1100], *s;
-  ssize_t n = readlink("/proc/self/exe", p, sizeof p - 1);
-  if (n > 0) {
-    p[n] = 0;
-    if ((s = strrchr(p, '/'))) {
-      *s = 0;
-      if (chdir(p)) return;
-    }
-  }
-#endif
-}
 static int app_main(int argc, char **argv) {
   char err[300];
   int i;
@@ -6255,25 +6169,4 @@ static int app_main(int argc, char **argv) {
   LunaAppConfig c = luna_app_config();
   return luna_app_run(&c);
 }
-#ifdef _WIN32
-int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) {
-  int n, i;
-  wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &n);
-  char **v = xalloc(sizeof *v * (size_t)(n + 1));
-  (void)a;
-  (void)b;
-  (void)c;
-  (void)d;
-  for (i = 0; i < n; i++) {
-    int k = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, NULL, 0, NULL, NULL);
-    v[i] = xalloc((size_t)k + 1);
-    WideCharToMultiByte(CP_UTF8, 0, w[i], -1, v[i], k, NULL, NULL);
-  }
-  return app_main(n, v);
-}
-#else
-int main(int argc, char **argv) {
-  return app_main(argc, argv);
-}
-#endif
 #endif

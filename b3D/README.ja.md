@@ -1,0 +1,120 @@
+# b3D
+
+[English](README.md)
+
+[luna-ui](../luna-ui) を使った C 言語の 3D 制作アプリです。形を作り、動かし、レンダリングするまでを Blender に近い操作で行えます。Blender の Python (`bpy`) の書き方で書いた台本が動き、Blender 用の MCP サーバーもそのままつながります。
+Linux、Windows、macOS、iOS、Android、Web (WASM) を同じソースから作れます。Blender のプログラムは含まず、必要ともしません。
+
+Copyright (c) 2026 Yuichiro Nakada / MPL-2.0
+
+![カメラから見た画面](../shots/b3D.png)
+![同じ場面のレンダリング](../shots/b3D-render.png)
+
+## 使い方
+
+1. 追加 → 人間 で髪型、服、ポーズ、表情、動き、色、身長を選ぶと、小さな人が立ちます。スペースキーで動きます。
+2. `Tab` で編集モードに入り、`1` `2` `3` で頂点、辺、面を選び分けます。`E` で押し出し、`I` で差し込み、`Ctrl+B` でベベル、`Ctrl+R` でループカットです。
+3. 操作の途中で数字を打つと、その値になります。`X` `Y` `Z` で軸を決め、`F9` で最後の操作の値を変えられます。
+4. `F12` でレンダリングします。
+
+上の場面は [samples/friends.py](../samples/friends.py) で作りました。
+
+| 操作 | |
+|---|---|
+| 中ドラッグ / Shift+中ドラッグ / ホイール | 回す / ずらす / 拡大縮小 (指 1 本で回し、2 本でずらす・拡大) |
+| `G` `R` `S` | 移動、回転、拡大縮小 |
+| `1` `3` `7` `0` (テンキー) | 前、右、上、カメラから見る |
+| `Shift+D` / `X` / `A` | 複製 / 削除 / すべて選択 |
+| `I` / スペース | キーフレーム / 再生 |
+
+## 機能
+
+- 形: 立方体、球、円柱、円錐、トーラス、モンキーなど、ベジェと NURBS のカーブ、文字、かわいい人間
+- 編集: 押し出し、差し込み、ベベル、ループカット、ブリッジ、マージ、スピン、対称化、凸包、UV 展開、プロポーショナル編集、スカルプト
+- モディファイアー 21 種: サブディビジョン、ミラー、配列、ベベル、厚み付け、ブーリアン、ポリゴン数削減、三角面化、スムーズ、ディスプレイス、シンプル変形、スクリュー、溶接、リメッシュ、ワイヤーフレーム、キャスト、波、辺分離、カーブ変形、シュリンクラップ、布と髪の揺れ
+- マテリアル: Principled BSDF を含むシェーダーノード。値は一覧で編集し、ノードのつなぎ替えは Python で行います
+- アニメーション: キーフレーム、親子、コンストレイント (トラック、位置・回転・拡縮コピー、パスに追従)
+- レンダリング: CPU のパストレーサー。ポイント、サン、スポット、エリアの各ライト、空、環境画像、被写界深度、連番 PNG
+- 読み込み: glTF / GLB、OBJ、STL、PLY、STEP、FreeCAD (FCStd)、bCad
+- 書き出し: GLB、OBJ、STL、PLY、PNG
+
+保存形式 `.b3d` は JSON です。
+
+## AI から使う (MCP)
+
+Blender 用の [blender-mcp](https://github.com/ahujasid/blender-mcp) が手を加えずにつながります。
+
+1. b3D の 編集 → MCP サーバー で、サーバーを始めます。
+2. `claude mcp add blender -- uvx blender-mcp`
+
+画面を開かずに使うときは、b3D 自身が MCP サーバーになります。
+
+    claude mcp add b3d -- b3d --mcp 作品.b3d
+
+使える道具は `execute_blender_code` `get_scene_info` `get_object_info` `get_viewport_screenshot` `render_image` `bpy_api_lookup` `describe_node_type` です。
+
+サーバーは始めるまで動かず、このコンピューターの中 (127.0.0.1:9876) だけで待ちます。ただし、つながった相手は Python を実行でき、あなたと同じ権限でファイルを読み書きできます。使わないときは止めてください。
+
+[bSuite の MCP サーバー](../README.ja.md#mcp)の `preview` と `convert` も b3D に対応しています。こちらは台本を実行しません。
+
+## Python
+
+編集 → Python スクリプト か、コマンドラインで動かします。Python 3 が必要です (場所は `B3D_PYTHON` で指定できます)。Web、iOS、Android では使えません。
+
+    import bpy
+    bpy.ops.object.human_add(hair="twin", outfit="dress", pose="wave", face="smile", motion="wave", height=1.6)
+
+`human_add` は b3D だけの命令です。hair は `short bob long twin pony`、outfit は `tee dress hoodie`、pose は `stand wave banzai walk sit`、face は `smile open wink calm`、motion は `none walk wave bounce` です。
+
+`character="mai"` で舞雪 (まい) になります。輪郭線と髪の艶も付きます。pose は `chest stand hands wave banzai walk sit`、face は `open happy shy surprise puru smile wink calm`、motion は `none walk wave bounce puru` です。`hand_r` と `hand_l` で手の形を選べます: `relaxed fist hold flat open` (力を抜く・にぎる・つまむ・そろえる・ひらく)。outfit は `casual` (私服) と `sailor` (セーラー服) です。
+
+    bpy.ops.object.human_add(character="mai", pose="chest", face="happy")
+
+髪・スカート・カーディガン・袖には `CLOTH` モディファイアー(布と髪の揺れ)が付いています。重力で垂れ、動くと遅れて付いてきて揺れ戻り、体には食い込みません。どのメッシュにも使えます。作った形が、静かに垂れているときの形です。`pin_top` と `pin_bottom` (高さの 0〜1) で、固定する所と自由に動く所を決めます。
+
+    m = o.modifiers.new("Cloth", "CLOTH")
+    m.stiffness, m.damping, m.wind = 8, .4, (.5, 0, 0)
+
+`frame_start` から順に一度だけ計算して保存するので、どのコマを単独で描いても同じ結果です。Blender の布とは違い、頂点グループと自分自身との衝突はなく、当たるのは同じ人物 (同じ親) の部品だけです。
+    bpy.context.scene.view_settings.view_transform = "Standard"    # 絵の色に近くなります
+
+`bpy.data`、`bpy.context`、`bpy.ops`、`bmesh`、`mathutils` のうち、上の機能にあたる部分が動きます。Blender の台本がすべて動くわけではありません。
+
+## コマンドライン
+
+    b3d --convert 作品.b3d 作品.glb 作品.png --size 1280x720 --samples 128
+    b3d --convert 部品.FCStd 部品.glb         # ライトのないファイルは、画像にするときだけ照明を足す
+    b3d --convert 作品.b3d cut_####.png --frames 1-96      # 連番。前のコマの光を使い回すので、1 枚ずつ描くよりずっと速い (--alone で使い回さない)
+    b3d --convert 作品.b3d 作品.png --device cpu           # GPU を使わない
+
+OpenGL 4.3 が使える Linux と Windows では、光線が何に当たるかを GPU (複数あれば全部) が調べ、その間に CPU が質感を計算します。絵は同じです。macOS・スマートフォン・Web では CPU だけで描きます。スクリプトでは `scene.cycles.device = 'CPU'` か `'GPU'` (最初はこちら) で選べます。
+    b3d --info 作品.b3d                       # 中身を JSON で
+    b3d --python 台本.py --save 作品.b3d
+    b3d --mcp [作品.b3d]                      # 標準入出力の MCP サーバー
+    b3d --serve [ポート] [作品.b3d]           # blender-mcp がつながるサーバー、画面なし
+
+## できないこと
+
+- `.blend` ファイルの読み書き
+- アーマチュアとスキニング、シェイプキー、剛体、流体、ほかの物に掛かる布、パーティクル、ジオメトリノード、グリースペンシル、コンポジター、ドライバー、頂点グループ
+- ノードを線でつなぐ画面、動画ファイルの書き出し、テクスチャのベイク
+- 2 つ以上の UV と頂点カラー、カスタム法線、ボリューム、異方性。ディスプレイスメントノードと RGB カーブは効果がなく、SSS は拡散反射で近似します
+- glTF の書き出しは `.glb` だけです
+
+## ビルド
+
+    make            # このコンピューター用 (Linux は GLFW 3 が必要)
+    make windows    # MinGW-w64
+    make web        # Emscripten。build/web/b3D.html の 1 ファイル
+    make ios-sim    # Xcode。実機は make ios IOS_SIGN_IDENTITY=...
+    make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
+    make test       # 形、モディファイアー、ファイル、人間、光の検査 (ASan / UBSan)
+
+| | 確認したこと |
+|---|---|
+| Linux | 編集、スカルプト、再生、レンダリング、保存と読み込み、Python、コマンドライン。blender-mcp 2.7.0 の接続 |
+| Web | Chrome で起動、表示、人間の追加、レンダリング |
+| Windows | Wine で起動、表示、人間の追加、Python の実行 (実機は未確認) |
+| macOS / iOS / Android | 未ビルド (Xcode と NDK がないため) |
+
+ソースは `scene.h` と `scene.c` (形、ファイル、レンダラー)、`b3d.c` (画面、コマンドライン)、`bpy.py` (Python と MCP)、`test.c` です。STEP、FreeCAD、ブーリアンには [bCad](../bCad) の `cad.c` を使います。
