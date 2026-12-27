@@ -196,7 +196,7 @@ Open `bWord/build/web/bWord.html` directly in a modern browser, or copy just tha
 
 ## Windows and macOS packages
 
-`./_make-release.sh` builds every package on Linux and puts them in `dist/`. Pass `--windows`, `--macos`, `--linux` or `--html` to choose.
+`make dist` builds every package on Linux and puts them in `dist/`; `make dist-windows`, `dist-macos`, `dist-linux` or `dist-html` builds one of them. It runs `./_make-release.sh`, which also takes several, as in `--windows --macos`.
 
 - **Windows** needs `mingw64-gcc` (`gcc-mingw-w64-x86-64` on Ubuntu) and `zip`. The archive holds nine programs that share the `fonts` and `data` folders next to them.
 - **macOS** needs clang, lld, llvm and curl. The first run downloads the macOS SDK and `rcodesign` to `~/.cache/bsuite/macos`; set `SDKROOT` to use your own SDK. The nine apps run on Apple Silicon and Intel with macOS 11 or later. They are not notarized: after downloading them, run `xattr -dr com.apple.quarantine *.app` in the extracted folder before opening them.

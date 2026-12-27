@@ -46,7 +46,7 @@ typedef struct {
 typedef struct {
   double x0, y0, x1, y1;
 } Rc;           /* empty while x1 < x0 */
-#define RC_NONE ((Rc){ 1e30, 1e30, -1e30, -1e30 })
+#define RC_EMPTY ((Rc){ 1e30, 1e30, -1e30, -1e30 })
 #define MAT_ID ((Mat){ 1, 0, 0, 1, 0, 0 })
 static inline Pt  pt(double x, double y) {
   return (Pt) {

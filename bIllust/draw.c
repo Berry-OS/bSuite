@@ -399,7 +399,7 @@ static void fill_rows(const Poly *f, int eo, int X, int Y, int W, int H, RowFn r
   if (W <= 0 || H <= 0 || !f->n) return;
   e = xalloc(sizeof(Edge) * (size_t)f->n);
   for (i = 0; i < f->ns; a = f->end[i++]) {
-    Rc in = RC_NONE;
+    Rc in = RC_EMPTY;
     for (k = a; k < f->end[i]; k++) rc_pt(&in, f->p[k]);
     if (in.x1 < X || in.x0 > X + W || in.y1 < Y || in.y0 > Y + H) continue;     /* closed and beside the view: winds round nothing in it */
     for (k = a; k < f->end[i]; k++) {
@@ -551,7 +551,7 @@ static void shade_row(void *ud, int y, int x0, int x1, const float *cov) {
 static void fill_poly(Surf *s, const Poly *f, int eo, const Paint *p, Mat view, double a, const uint8_t *mask) {
   Shade h;
   int i, k, x0, y0, x1, y1;
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   if (p->kind == PT_NONE || a <= 0) return;
   memset(&h, 0, sizeof h);
   h.s = s;

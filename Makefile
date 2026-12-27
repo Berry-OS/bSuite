@@ -20,6 +20,11 @@ build/web/bSuite.html: web pack_suite.py platform/web/launcher.html platform/FON
 web-server: web pack_suite.py platform/web/launcher.html
 	python3 pack_suite.py --server build/server/bSuite.html $(APPS)
 
+# Release packages in dist/: all of them, or one kind. The script runs make itself, with JOBS jobs.
+.PHONY: dist dist-linux dist-windows dist-macos dist-html
+dist dist-linux dist-windows dist-macos dist-html:
+	env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL ./_make-release.sh $(patsubst dist-%,--%,$(filter-out dist,$@))
+
 $(APPS):
 	$(MAKE) -C $@ native
 

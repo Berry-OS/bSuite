@@ -36,8 +36,10 @@ make check-bsuite
 Linux 上で全部まとめて作れます。成果物は `dist/` に置きます。
 
 ```sh
-./_make-release.sh                     # Linux + Windows + macOS + HTML
-./_make-release.sh --windows --macos   # 必要なものだけ
+make dist                              # Linux + Windows + macOS + HTML
+make dist-windows                      # 1種類だけ（dist-linux、dist-macos、dist-html も同様）
+make dist JOBS=4                       # 並列数を抑える
+./_make-release.sh --windows --macos   # 組み合わせて指定
 ```
 
 | 成果物 | 内容 | Linux で必要なもの |

@@ -83,7 +83,7 @@ Rc rc_grow(Rc r, double d) {
   r;
 }
 Rc rc_xform(Mat m, Rc r) {
-  Rc o = RC_NONE;
+  Rc o = RC_EMPTY;
   if (!rc_ok(r)) return o;
   rc_pt(&o, mat_pt(m, pt(r.x0, r.y0)));
   rc_pt(&o, mat_pt(m, pt(r.x1, r.y0)));
@@ -254,7 +254,7 @@ static int extrema(const Pt q[4], double *t) {             /* parameters inside 
   return m;
 }
 Rc path_bounds(const Path *p) {
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   int i, k, j, n;
   Pt q[4];
   double t[4];
@@ -957,7 +957,7 @@ static void sub_curve(const Pt q[4], double a, double b, Pt o[4]) {
   bez_split(x, a / b, z, o);
 }
 static Rc hull(const Pt q[4]) {
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   int i;
   for (i = 0; i < 4; i++) rc_pt(&r, q[i]);
   return r;
@@ -1631,7 +1631,7 @@ const Path *obj_outline(Obj *o) {
   return &o->out;
 }
 static Rc text_box(const Text *t, const Path *on) {          /* the area lines take up, also when it is empty */
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   TLay l;
   int i;
   if (t->mode == TX_AREA) return rc_xform(t->m, (Rc) {
@@ -1659,7 +1659,7 @@ static void obj_box(Obj *o) {
   if (o->has_bb) return;
   if (o->kind == O_IMAGE) o->bb = o->im ? rc_xform(o->m, (Rc) {
     0, 0, o->im->w, o->im->h
-  }) : RC_NONE;
+  }) : RC_EMPTY;
   else if (o->kind == O_TEXT) o->bb = text_box(&o->t, &o->path);
   else o->bb = path_bounds(&o->path);
   o->vb = o->bb;
@@ -1729,7 +1729,7 @@ int node_clip(const Doc *d, int i) {
 }
 Rc node_bounds(Doc *d, int i, int visual) {
   Obj *o = d->s.v[i].o;
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   int j, e, c;
   if (o->kind > O_GROUP) {
     obj_box(o);
@@ -1998,7 +1998,7 @@ int sel_count(const Doc *d) {
   return n;
 }
 Rc sel_bounds(Doc *d, int visual) {
-  Rc r = RC_NONE;
+  Rc r = RC_EMPTY;
   int i;
   for (i = sel_first(d); i >= 0; i = sel_next(d, i)) rc_add(&r, node_bounds(d, i, visual));
   return r;

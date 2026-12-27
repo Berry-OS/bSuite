@@ -100,15 +100,6 @@ void buf_esc(Buf *b, const char *s) {
     else if (*s == '"') buf_str(b, "&quot;");
     else if ((unsigned char)*s >= 32 || *s == '\t' || *s == '\n') buf_add(b, s, 1);
 }
-#ifdef _WIN32
-static FILE *open_u8(const char *path, const wchar_t *mode) {
-  wchar_t w[1200];
-  return MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 1200) ? _wfopen(w, mode) : NULL;
-}
-#define OPEN(p, m) open_u8(p, L##m)
-#else
-#define OPEN(p, m) fopen(p, m)
-#endif
 
 #define FCHUNK 1024
 static Fmt **g_fmt;

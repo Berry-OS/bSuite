@@ -38,7 +38,7 @@ Copyright (c) 2026 Yuichiro Nakada / MPL-2.0
 - 読み込み: glTF / GLB、OBJ、STL、PLY、STEP、FreeCAD (FCStd)、bCad
 - 書き出し: GLB、OBJ、STL、PLY、PNG
 
-保存形式 `.b3d` は JSON です。
+保存形式 `.b3d` は gzip で圧縮した JSON です (`zcat 作品.b3d` で読めます)。形状の数値は小さくまとめて入れます。4096 頂点以上の形状の座標は Blender と同じくらいの細かさ (24 ビット) に丸め、ほかは一切変えません。圧縮していない以前の `.b3d` も開けますが、新しい `.b3d` は以前の b3D では開けません。
 
 ## AI から使う (MCP)
 
@@ -75,7 +75,8 @@ Blender 用の [blender-mcp](https://github.com/ahujasid/blender-mcp) が手を�
     m = o.modifiers.new("Cloth", "CLOTH")
     m.stiffness, m.damping, m.wind = 8, .4, (.5, 0, 0)
 
-`frame_start` から順に一度だけ計算して保存するので、どのコマを単独で描いても同じ結果です。Blender の布とは違い、頂点グループと自分自身との衝突はなく、当たるのは同じ人物 (同じ親) の部品だけです。
+歩く脚のまわりのスカートには `use_fit` を付けます。どの点も `frame_start` のときにいた側(脚やカバンの外側)に留まるので、本編の数コマ前から、まっすぐ立った姿で始めてください。`frame_start` から順に一度だけ計算して保存するので、どのコマを単独で描いても同じ結果です。Blender の布とは違い、頂点グループと自分自身との衝突はなく、当たるのは同じ人物 (同じ親) の部品だけです。
+
     bpy.context.scene.view_settings.view_transform = "Standard"    # 絵の色に近くなります
 
 `bpy.data`、`bpy.context`、`bpy.ops`、`bmesh`、`mathutils` のうち、上の機能にあたる部分が動きます。Blender の台本がすべて動くわけではありません。

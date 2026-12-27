@@ -28,6 +28,7 @@ void  j_write(Buf *o, const J *j);
 void  j_text(Buf *o, const char *s);        /* with its quotes */
 
 /* ── polygon meshes ────────────────────────────────────────────────── */
+#define SEL B3D_SEL                         /* Objective-C has a type of this name */
 enum { SEL = 1, SMOOTH = 2, HIDE = 4, SHARP = 2, SEAM = 8, LOOSE = 16 };
 typedef struct { int a, b; unsigned char f; float crease; } Ed;
 typedef struct PMesh {
@@ -229,7 +230,7 @@ int    mesh_op(PMesh *m, const char *op, const J *arg, char *err, size_t cap);
 int    scene_ray(Scene *s, V3 o, V3 d, double far_, int only, double *t, V3 *n, int *face);      /* the object that is hit, or 0; only: just this one */
 int    scene_op(Scene *s, const char *op, const J *arg, Buf *out, char *err, size_t cap);
 /* files */
-void   scene_text(Buf *o, const Scene *s, int whole);           /* whole: pictures are packed */
+void   scene_text(Buf *o, const Scene *s, int whole);           /* whole: with the pictures; 2: meshes made small, as in a file */
 int    scene_apply(Scene *s, const J *j, char *err, size_t cap);
 Scene *scene_open(const char *path, char *err, size_t cap);
 int    scene_save(Scene *s, const char *path, char *err, size_t cap);

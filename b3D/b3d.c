@@ -835,7 +835,7 @@ static void card_sweep(void) {
       g_gm[i--] = g_gm[--g_ngm];
     }
 }
-static void outline(const Gm *g, const Obj *o, uint32_t c) {      /* the edges between what looks here and what looks away */
+static void draw_outline(const Gm *g, const Obj *o, uint32_t c) {      /* the edges between what looks here and what looks away */
   const PMesh *m = g->m;
   Mat inv;
   V3 e, z;
@@ -1016,7 +1016,7 @@ static void scene(void) {
     else if (g_shade == ST_WIRE || o->display == 1) FOR(k, o->ev->ne) seg3(mat_pt(&o->world, o->ev->v[o->ev->e[k].a]), mat_pt(&o->world, o->ev->v[o->ev->e[k].b]), 1.1, c, 1);
     else {
       if (o->ev->nf < o->ev->ne) FOR(k, o->ev->ne) if (o->ev->e[k].f & LOOSE) seg3(mat_pt(&o->world, o->ev->v[o->ev->e[k].a]), mat_pt(&o->world, o->ev->v[o->ev->e[k].b]), 1.6, c, 1);
-      if (o->sel && g_overlay && o->ev->nf) outline(on_card(o->ev, d, o, look), o, c);
+      if (o->sel && g_overlay && o->ev->nf) draw_outline(on_card(o->ev, d, o, look), o, c);
     }
     if (o->sel && g_overlay) dot3(col3(&o->world, 3), 2.6, c);
   }

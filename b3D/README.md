@@ -40,7 +40,7 @@ The scene above comes from [samples/friends.py](../samples/friends.py).
 - Import: glTF / GLB, OBJ, STL, PLY, STEP, FreeCAD (FCStd), bCad
 - Export: GLB, OBJ, STL, PLY, PNG
 
-The `.b3d` format is JSON.
+The `.b3d` format is JSON compressed with gzip (`zcat scene.b3d` shows it), with the numbers of meshes packed. Coordinates of meshes with 4096 vertices or more are rounded to 24 bits, about as fine as in Blender; nothing else is changed. Older, uncompressed `.b3d` files still open, but older versions of b3D cannot open the new ones.
 
 ## Using it from an AI (MCP)
 
@@ -77,7 +77,8 @@ Her hair, skirt, cardigan and sleeves carry a `CLOTH` modifier: they hang, lag b
     m = o.modifiers.new("Cloth", "CLOTH")
     m.stiffness, m.damping, m.wind = 8, .4, (.5, 0, 0)
 
-Every frame from `frame_start` on is computed once and kept, so a single frame always looks the same. It differs from Blender's cloth: there are no vertex groups, no folding onto itself, and only parts of the same figure (same root object) are obstacles.
+For a skirt around walking legs set `use_fit`: every point stays on the side of the legs (or of a bag) where it was at `frame_start`, so start with her standing straight, a few frames before the film. Every frame from `frame_start` on is computed once and kept, so a single frame always looks the same. It differs from Blender's cloth: there are no vertex groups, no folding onto itself, and only parts of the same figure (same root object) are obstacles.
+
     bpy.context.scene.view_settings.view_transform = "Standard"    # closer to the colors of a drawing
 
 `bpy.data`, `bpy.context`, `bpy.ops`, `bmesh` and `mathutils` cover the features above. Not every Blender script will run.

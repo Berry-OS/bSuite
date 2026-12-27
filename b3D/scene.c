@@ -263,14 +263,136 @@ static unsigned char *b64_get(const char *s, size_t *n) {
   *n = k;
   return o;
 }
-/* an array of numbers in a member: base64 of the raw type, or a plain JSON array; every element is counted before use */
+/* ── small files ───────────────────────────────────────────────────── */
+/* Numbers of a mesh are close to the ones a few rows before.  "#" + base64 of: bytes per number, numbers per row, rows
+   back, how often the difference is taken, exponent of the grid (127: none), count (4 bytes), deflate of the
+   differences, first all lowest bytes, then the next ones.  On a grid, doubles become whole numbers of 24 bits and
+   a sign, as fine as the floats other programs keep; only big meshes are put on one, all else stays exact. */
+enum { PACK_HEAD = 9, PACK_GRID = 4096, PACK_NONE = 127 };
+static uint64_t pack_load(const unsigned char *p, int size) {
+  uint64_t v = 0;
+  FOR(b, size) v |= (uint64_t)p[b] << 8 * b;
+  return v;
+}
+static uint64_t pack_wide(uint64_t v, int size) { return size == 8 || !(v >> (8 * size - 1) & 1) ? v : v | ~(uint64_t)0 << 8 * size; }
+static uint64_t pack_mask(int size) { return size == 8 ? ~(uint64_t)0 : ((uint64_t)1 << 8 * size) - 1; }
+static uint64_t pack_diff(const uint64_t *u, size_t i, size_t back, int times) {
+  uint64_t d = u[i];
+  if (times && i >= back) {
+    d -= u[i - back];
+    if (times > 1) d -= u[i - back] - (i >= 2 * back ? u[i - 2 * back] : 0);
+  }
+  return d;
+}
+static void pack_put(Buf *o, const char *key, const void *p, size_t bytes, int size, int row, int grid) {
+  size_t n = bytes / (size_t)size, rows = n / (size_t)row, k = PACK_HEAD, step;
+  uint64_t *u = xalloc(8 * (n + 1));
+  unsigned char *raw, *z;
+  double most = 0, best = 1e300;
+  int e = PACK_NONE, back = 1, times = 0;
+  buf_fmt(o, ",\"%s\":\"#", key);
+  if (grid && size == 8 && rows >= PACK_GRID) {
+    FOR(i, (int)n) most = isfinite(((const double *)p)[i]) ? fmax(most, fabs(((const double *)p)[i])) : INFINITY;
+    if (most > 1e-20 && most < 1e20) {
+      if (frexp(most, &e) == .5) e--;
+      FOR(i, (int)n) u[i] = (uint64_t)(int64_t)llrint(ldexp(((const double *)p)[i], 24 - e));
+      size = 4;
+    }
+  }
+  if (e == PACK_NONE) FOR(i, (int)n) u[i] = pack_wide(pack_load((const unsigned char *)p + (size_t)i * (size_t)size, size), size);
+  step = MAX(1, rows / 20000) * (size_t)row;
+  for (int t = 0; t < 3; t++) for (int b = 1; b <= (t ? 16 : 1); b++) {      /* what leaves the fewest bits */
+    double c = 0;
+    for (size_t i = 0; i < n; i += step) FOR(q, row) if (i + (size_t)q < n) {
+      uint64_t d = pack_wide(pack_diff(u, i + (size_t)q, (size_t)(b * row), t) & pack_mask(size), size);
+      d = d << 1 ^ (0 - (d >> 63));
+      c += d ? 64 - __builtin_clzll(d) : 0;
+    }
+    if (c < best) best = c, back = b, times = t;
+  }
+  raw = xalloc(n * (size_t)size + 1);
+  FOR(i, (int)n) {
+    uint64_t d = pack_wide(pack_diff(u, (size_t)i, (size_t)(back * row), times) & pack_mask(size), size);
+    size_t at = (size_t)(i % row) * rows + (size_t)(i / row);
+    d = d << 1 ^ (0 - (d >> 63));
+    FOR(b, size) raw[(size_t)b * n + at] = (unsigned char)(d >> 8 * b);
+  }
+  z = xalloc(PACK_HEAD + DF_BOUND(n * (size_t)size));
+  z[0] = (unsigned char)size, z[1] = (unsigned char)row, z[2] = (unsigned char)back, z[3] = (unsigned char)times, z[4] = (unsigned char)(signed char)e;
+  FOR(b, 4) z[5 + b] = (unsigned char)(n >> 8 * b);
+  k += df_raw(z + k, raw, n * (size_t)size, 1);
+  b64_put(o, z, k);
+  buf_str(o, "\"");
+  free(u), free(raw), free(z);
+}
+static void *pack_get(const char *s, int want, int *count) {
+  size_t l, n, rows;
+  unsigned char *z = b64_get(s, &l), *out = NULL;
+  Buf raw = {0};
+  int size, row, back, times, e;
+  *count = 0;
+  if (l > PACK_HEAD) {
+    size = z[0], row = z[1], back = z[2], times = z[3], e = (signed char)z[4], n = pack_load(z + 5, 4);
+    if ((size == 1 || size == 2 || size == 4 || size == 8) && (e == PACK_NONE ? size == want : size == 4 && want == 8) && row && back && times < 3 && n < 1u << 28 && n % (size_t)row == 0 &&
+        inflate_(z + PACK_HEAD, l - PACK_HEAD, n * (size_t)size, &raw) && raw.n == n * (size_t)size) {
+      uint64_t *u = xalloc(8 * (n + 1));
+      out = xalloc(n * (size_t)want + 8);
+      rows = n / (size_t)row, back *= row;
+      for (size_t i = 0; i < n; i++) {
+        uint64_t d = 0;
+        size_t at = i % (size_t)row * rows + i / (size_t)row;
+        FOR(b, size) d |= (uint64_t)(unsigned char)raw.p[(size_t)b * n + at] << 8 * b;
+        d = d >> 1 ^ (0 - (d & 1));
+        if (times && i >= (size_t)back) d += u[i - (size_t)back] + (times > 1 ? u[i - (size_t)back] - (i >= 2 * (size_t)back ? u[i - 2 * (size_t)back] : 0) : 0);
+        u[i] = d = pack_wide(d & pack_mask(size), size);
+        if (e != PACK_NONE) ((double *)(void *)out)[i] = ldexp((double)(int64_t)d, e - 24);
+        else FOR(b, size) out[i * (size_t)size + (size_t)b] = (unsigned char)(d >> 8 * b);
+      }
+      *count = (int)n;
+      free(u);
+    }
+  }
+  free(raw.p), free(z);
+  return out;
+}
+/* The whole text as a .gz file, and back; anything else stays as it is.  0: damaged. */
+static void gz_put(Buf *o, const char *s, size_t n) {
+  static const unsigned char head[10] = { 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 };
+  uint32_t t[2] = { df_crc32(0, s, n), (uint32_t)n };
+  unsigned char *z = xalloc(DF_BOUND(n) + 8);
+  size_t k = df_raw(z, (const uint8_t *)s, n, 1);
+  FOR(i, 8) z[k++] = (unsigned char)(t[i / 4] >> 8 * (i % 4));
+  buf_add(o, head, sizeof head), buf_add(o, z, k);
+  free(z);
+}
+static int gz_open(unsigned char **f, size_t *n) {
+  const unsigned char *p = *f;
+  Buf o = {0};
+  size_t at = 10;
+  if (*n < 18 || p[0] != 31 || p[1] != 139) return 1;
+  if (p[2] != 8 || p[3] & 0xE6) return 0;
+  for (int k = 3; k < 5; k++) if (p[3] & 1 << k) {           /* a name or a remark: "gzip" writes one */
+    while (at < *n && p[at]) at++;
+    at++;
+  }
+  if (at + 8 > *n) return 0;
+  buf_add(&o, "", 0);
+  if (!inflate_(p + at, *n - 8 - at, 1u << 30, &o) || pack_load(p + *n - 8, 4) != df_crc32(0, o.p, o.n) || pack_load(p + *n - 4, 4) != (uint32_t)o.n) return free(o.p), 0;
+  buf_add(&o, "", 1), o.n--;
+  free(*f);
+  *f = (unsigned char *)o.p, *n = o.n;
+  return 1;
+}
+/* an array of numbers in a member: base64 of the raw type, packed, or a plain JSON array; every element is counted before use */
 static void *j_raw(const J *j, const char *key, int size, int *n) {
   const J *k = j_get(j, key);
   *n = 0;
   if (!k) return NULL;
   if (k->t == J_STR) {
     size_t l;
-    unsigned char *p = b64_get(k->s, &l);
+    unsigned char *p;
+    if (*k->s == '#') return pack_get(k->s + 1, size, n);
+    p = b64_get(k->s, &l);
     *n = (int)(l / (size_t)size);
     return p;
   }
@@ -3529,7 +3651,7 @@ const TypeD mod_def[] = {
   { "EDGE_SPLIT", "辺分離", { { "split_angle", "角度", P_ANGLE, .523599, 0 }, { "use_edge_angle", "角度で", P_BOOL, 1, 0 }, { "use_edge_sharp", "シャープで", P_BOOL, 1, 0 } } },
   { "CURVE", "カーブ変形", { { "object", "カーブ", P_OBJ, 0, 0 }, { "deform_axis", "軸", P_ENUM, 0, "POS_X|POS_Y|POS_Z|NEG_X|NEG_Y|NEG_Z" } } },
   { "SHRINKWRAP", "シュリンクラップ", { { "target", "対象", P_OBJ, 0, 0 }, { "offset", "すき間", P_FLOAT, 0, 0 } } },
-  { "CLOTH", "布と髪の揺れ", { { "stiffness", "形を保つ力", P_FLOAT, 9, 0 }, { "damping", "減衰", P_FLOAT, .3, 0 }, { "gravity", "重力", P_FLOAT, 1, 0 }, { "air_damping", "空気", P_FLOAT, .6, 0 }, { "wind[0]", "風 X", P_FLOAT, 0, 0 }, { "wind[1]", "風 Y", P_FLOAT, 0, 0 }, { "wind[2]", "風 Z", P_FLOAT, 0, 0 }, { "turbulence", "風のむら", P_FLOAT, .6, 0 }, { "pin_top", "固定する高さ", P_FLOAT, 1, 0 }, { "pin_bottom", "自由になる高さ", P_FLOAT, 0, 0 }, { "pin_both", "下も固定", P_BOOL, 0, 0 }, { "use_collision", "体に当てる", P_BOOL, 1, 0 }, { "resolution", "細かさ", P_INT, 14, 0 } } }
+  { "CLOTH", "布と髪の揺れ", { { "stiffness", "形を保つ力", P_FLOAT, 9, 0 }, { "damping", "減衰", P_FLOAT, .3, 0 }, { "gravity", "重力", P_FLOAT, 1, 0 }, { "air_damping", "空気", P_FLOAT, .6, 0 }, { "wind[0]", "風 X", P_FLOAT, 0, 0 }, { "wind[1]", "風 Y", P_FLOAT, 0, 0 }, { "wind[2]", "風 Z", P_FLOAT, 0, 0 }, { "turbulence", "風のむら", P_FLOAT, .6, 0 }, { "pin_top", "固定する高さ", P_FLOAT, 1, 0 }, { "pin_bottom", "自由になる高さ", P_FLOAT, 0, 0 }, { "pin_both", "下も固定", P_BOOL, 0, 0 }, { "use_collision", "体に当てる", P_BOOL, 1, 0 }, { "resolution", "細かさ", P_INT, 14, 0 }, { "use_fit", "体にぴったり当てる", P_BOOL, 0, 0 } } }
 };
 const int n_mod_def = COUNT(mod_def);
 #define TRACK "TRACK_X|TRACK_Y|TRACK_Z|TRACK_NEGATIVE_X|TRACK_NEGATIVE_Y|TRACK_NEGATIVE_Z"
@@ -4620,12 +4742,20 @@ static double hull_at(const Hull *h, V3 p, V3 *c, double r[2]) {      /* 1 on th
   x = (p.x - c->x) / r[0], y = (p.y - c->y) / r[1];
   return sqrt(x * x + y * y);
 }
+static V3 hull_out(V3 p, V3 mid, const double r[2], const float d[2], double al, double part) {      /* p moved towards the side d until it is at al */
+  double x = (p.x - mid.x) / r[0], y = (p.y - mid.y) / r[1], b = x * d[0] + y * d[1], t = (sqrt(fmax(b * b + al * al - x * x - y * y, 0)) - b) * part;
+  return v3(p.x + t * d[0] * r[0], p.y + t * d[1] * r[1], p.z);
+}
+static void hull_side(V3 p, V3 mid, const double r[2], double e, float d[2]) {
+  d[0] = (float)((p.x - mid.x) / r[0] / fmax(e, 1e-9)), d[1] = (float)((p.y - mid.y) / r[1] / fmax(e, 1e-9));
+}
 static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
   V3 lo, hi, *rest;
   double cell, start = s->set.start, dt;
   int g[3], *grid, n = 0, *cnt, (*lk)[2] = NULL, nl = 0, nh = 0, frame = MAX(s->set.frame - s->set.start, 0), sub = 4;
   double *fr, *ln = NULL;
-  float *allow = NULL;
+  float *allow = NULL, *push = NULL, (*side)[2] = NULL;
+  V3 *bind = NULL;
   Hull *h = NULL;
   uint64_t key;
   Cloth *c = NULL;
@@ -4681,10 +4811,14 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
           y[0] = fmin(y[0], p.x), y[1] = fmax(y[1], p.x), y[2] = fmin(y[2], p.y), y[3] = fmax(y[3], p.y);
         }
         FOR(z, CL_SL) {
-          int y = z;
+          int y = z, u = z;                                  /* long faces leave slices without a point: those between their neighbours */
+          double g[4];
           while (y > 0 && x[y][0] > x[y][1]) y--;
-          while (y < CL_SL - 1 && x[y][0] > x[y][1]) y++;
-          e.c[z][0] = (x[y][0] + x[y][1]) / 2, e.c[z][1] = (x[y][2] + x[y][3]) / 2, e.c[z][2] = (x[y][1] - x[y][0]) / 2, e.c[z][3] = (x[y][3] - x[y][2]) / 2;
+          while (u < CL_SL - 1 && x[u][0] > x[u][1]) u++;
+          if (x[y][0] > x[y][1]) y = u;
+          if (x[u][0] > x[u][1]) u = y;
+          FOR(k, 4) g[k] = u > y ? x[y][k] + (x[u][k] - x[y][k]) * (z - y) / (u - y) : x[y][k];
+          e.c[z][0] = (g[0] + g[1]) / 2, e.c[z][1] = (g[2] + g[3]) / 2, e.c[z][2] = (g[1] - g[0]) / 2, e.c[z][3] = (g[3] - g[2]) / 2;
         }
         PUSH(h, nh, e);
       }
@@ -4723,7 +4857,7 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
               }
             }
         }
-    allow = xalloc(sizeof(float) * (size_t)(n * nh + 1));
+    allow = xalloc(sizeof(float) * (size_t)(n * nh + 1)), side = xalloc(sizeof *side * (size_t)(n * nh + 1));
     FOR(k, nh) {                                             /* what lies inside something from the start is left alone there */
       Mat q;
       hull_when(s, &h[k], start);
@@ -4731,7 +4865,9 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
       FOR(i, n) {
         V3 a;
         double r[2], e = h[k].off ? 0 : hull_at(&h[k], mat_pt(&q, rest[i]), &a, r);
-        allow[k * n + i] = (float)(e < .75 ? 0 : fmin(e, 1.03));
+        if (v[13] && e >= .75 && e < 1e8) hull_side(mat_pt(&q, rest[i]), a, r, e, side[k * n + i]);
+        else side[k * n + i][0] = side[k * n + i][1] = 0;
+        allow[k * n + i] = (float)(e < .75 ? 0 : fmin(e, v[13] ? 1.15 : 1.03));
       }
     }
     FOR(i, n) x[i] = to0[i] = mat_pt(&w0, rest[i]), vel[i] = v3(0, 0, 0);
@@ -4768,7 +4904,7 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
             V3 e = vmul(vsub(x[b], x[a]), .55 * (l - ln[k]) / fmax(l, 1e-12) / (fa + fb));
             x[a] = vmad(x[a], e, fa), x[b] = vmad(x[b], e, -fb);
           }
-          if (z == 1) FOR(k, nh) if (!h[k].off) FOR(i, n) {
+          if (z == 1 || (z == 2 && v[13])) FOR(k, nh) if (!h[k].off) FOR(i, n) {
               float al = allow[k * n + i];
               V3 p, mid;
               double r[2], e, hz;
@@ -4777,8 +4913,10 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
               hz = q[0] * x[i].x + q[1] * x[i].y + q[2] * x[i].z + q[3];
               if (hz < h[k].z0 || hz > h[k].z1) continue;
               p = mat_pt(&h[k].inv, x[i]), e = hull_at(&h[k], p, &mid, r);
-              if (e >= al || e < .3) continue;
-              p.x = mid.x + (p.x - mid.x) * al / e, p.y = mid.y + (p.y - mid.y) * al / e;
+              if (e >= al) continue;
+              if (side[k * n + i][0] || side[k * n + i][1]) p = hull_out(p, mid, r, side[k * n + i], al, 1);
+              else if (e < .3) continue;
+              else p.x = mid.x + (p.x - mid.x) * al / e, p.y = mid.y + (p.y - mid.y) * al / e;
               x[i] = mat_pt(&h[k].w, p);
             }
         }
@@ -4804,9 +4942,10 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
       }
     }
     memcpy(c->st, x, sizeof(V3) * (size_t)n), memcpy(c->st + n, vel, sizeof(V3) * (size_t)n), memcpy(c->st + 2 * n, to0, sizeof(V3) * (size_t)n);
-    free(x), free(vel), free(was), free(to), free(to0), free(lk), free(ln), free(allow);
+    free(x), free(vel), free(was), free(to), free(to0), free(lk), free(ln), free(allow), free(side);
   }
   c->used = ++g_clused;
+  if (v[13]) push = xalloc(sizeof(float) * (size_t)m->nv), bind = xdup(m->v, sizeof(V3) * (size_t)m->nv);
   {
     const float *x = c->x + (size_t)frame * (size_t)n * 3;
     FOR(i, m->nv) {
@@ -4821,7 +4960,36 @@ static void cloth_run(Scene *s, Obj *o, PMesh *m, const double *v) {
         e = vmad(e, v3(x[b * 3], x[b * 3 + 1], x[b * 3 + 2]), a), sum += a;
       }
       m->v[i] = vmad(p, e, 1 / sum);
+      if (v[13]) p.x = (v[8] - (p.z - lo.z) / fmax(hi.z - lo.z, 1e-9)) * 8, push[i] = (float)CLAMP(p.x, 0, 1);
     }
+  }
+  if (v[13]) {                                               /* every point stays outside of what it was outside of, such as a skirt around the thighs; what lies over another layer stays over it */
+    Mat w, a, b;
+    float *e0 = xalloc(sizeof(float) * (size_t)m->nv), (*sd)[2] = xalloc(sizeof *sd * (size_t)m->nv);
+    obj_when(s, o, start + frame, &w);
+    for (int k = nh - 1; k >= 0; k--) {                      /* the body, which comes first, has the last word over what it carries */
+      V3 mid;
+      double q[2];
+      hull_when(s, &h[k], start);
+      if (h[k].off) continue;
+      a = mat_mul(&h[k].inv, &w0);
+      FOR(i, m->nv) {
+        V3 p = mat_pt(&a, bind[i]);
+        double e = hull_at(&h[k], p, &mid, q);
+        e0[i] = e < 1e8 ? (float)fmin(e, 4) : 0;
+        if (e0[i] > 0) hull_side(p, mid, q, e, sd[i]);
+      }
+      hull_when(s, &h[k], start + frame);
+      if (h[k].off) continue;
+      a = mat_mul(&h[k].inv, &w), mat_inv(&a, &b);
+      FOR(i, m->nv) {
+        V3 p = mat_pt(&a, m->v[i]);
+        double e = hull_at(&h[k], p, &mid, q), al = 1.1 + .12 * (e0[i] - 1);      /* layers keep a distance, or a ray slips through both */
+        if (e0[i] < 1 || e >= al || push[i] <= 0) continue;
+        m->v[i] = mat_pt(&b, hull_out(p, mid, q, sd[i], al, push[i] * CLAMP((h[k].z1 - p.z) / (h[k].z1 - h[k].z0) * 24, 0, 1)));
+      }
+    }
+    free(e0), free(sd), free(push), free(bind);
   }
 #undef CL_CELL
   free(grid), free(rest), free(cnt), free(fr), free(h);
@@ -5385,17 +5553,19 @@ static void put_raw(Buf *o, const char *key, const void *p, size_t n) {
   b64_put(o, p, n);
   buf_str(o, "\"");
 }
-static void mesh_text(Buf *o, const PMesh *m) {
+static void mesh_text(Buf *o, const PMesh *m, int small) {
   int *e = xalloc(8 * (size_t)(m->ne + 1));
   unsigned char *ef = xalloc((size_t)m->ne + 1);
   float *cr = xalloc(4 * (size_t)(m->ne + 1));
   FOR(i, m->ne) e[i * 2] = m->e[i].a, e[i * 2 + 1] = m->e[i].b, ef[i] = m->e[i].f, cr[i] = m->e[i].crease;
   buf_fmt(o, "{\"gen\":%u", m->gen);
-  put_raw(o, "v", m->v, sizeof(V3) * (size_t)m->nv), put_raw(o, "vf", m->vf, (size_t)m->nv);
-  put_raw(o, "fo", m->fo, 4 * (size_t)(m->nf + 1)), put_raw(o, "c", m->c, 4 * (size_t)m->nc), put_raw(o, "fm", m->fm, 2 * (size_t)m->nf), put_raw(o, "ff", m->ff, (size_t)m->nf);
-  if (m->uv) put_raw(o, "uv", m->uv, sizeof(V2) * (size_t)m->nc);
-  if (m->col) put_raw(o, "col", m->col, 16 * (size_t)m->nc);
-  put_raw(o, "e", e, 8 * (size_t)m->ne), put_raw(o, "ef", ef, (size_t)m->ne), put_raw(o, "ec", cr, 4 * (size_t)m->ne);
+#define NUMS(key, p, count, size, row, grid) do { if (small) pack_put(o, key, p, (size_t)(size) * (size_t)(count), size, row, grid); else put_raw(o, key, p, (size_t)(size) * (size_t)(count)); } while (0)
+  NUMS("v", m->v, m->nv * 3, 8, 3, 1); NUMS("vf", m->vf, m->nv, 1, 1, 0);
+  NUMS("fo", m->fo, m->nf + 1, 4, 1, 0); NUMS("c", m->c, m->nc, 4, 1, 0); NUMS("fm", m->fm, m->nf, 2, 1, 0); NUMS("ff", m->ff, m->nf, 1, 1, 0);
+  if (m->uv) NUMS("uv", m->uv, m->nc * 2, 8, 2, 0);
+  if (m->col) NUMS("col", m->col, m->nc * 4, 4, 4, 0);
+  NUMS("e", e, m->ne * 2, 4, 2, 0); NUMS("ef", ef, m->ne, 1, 1, 0); NUMS("ec", cr, m->ne, 4, 1, 0);
+#undef NUMS
   buf_str(o, "}");
   free(e), free(ef), free(cr);
 }
@@ -5526,7 +5696,7 @@ void scene_text(Buf *o, const Scene *s, int whole) {
     if (d->kind == D_MESH) {
       if (whole) {
         buf_str(o, ",\"mesh\":");
-        mesh_text(o, d->m);
+        mesh_text(o, d->m, whole > 1);
       }
       else buf_fmt(o, ",\"mesh_gen\":%u,\"counts\":[%d,%d,%d]", d->m->gen, d->m->nv, d->m->ne, d->m->nf);
     }
@@ -6608,7 +6778,7 @@ int scene_import(Scene *s, const char *path, char *err, size_t cap) {
   else if (!strcmp(e, "obj")) ok = obj_import(s, path, (char *)f, 1, err, cap);
   else if (!strcmp(e, "glb") || !strcmp(e, "gltf")) ok = gltf_import(s, path, f, n, err, cap);
   else if (!strcmp(e, "b3d")) {                              /* the objects of another scene, with new numbers */
-    J *j = j_parse((char *)f, n, err, cap);
+    J *j = gz_open(&f, &n) ? j_parse((char *)f, n, err, cap) : (snprintf(err, cap, "ファイルが壊れています: %s", path), NULL);
     Scene *t = scene_new(0);
     int base;
     ok = j && scene_apply(t, j, err, cap);
@@ -6690,6 +6860,11 @@ Scene *scene_open(const char *path, char *err, size_t cap) {
     snprintf(err, cap, "ファイルを開けません: %s", path);
     return NULL;
   }
+  if (!gz_open(&f, &n)) {
+    free(f);
+    snprintf(err, cap, "ファイルが壊れています: %s", path);
+    return NULL;
+  }
   j = j_parse((char *)f, n, err, cap);
   free(f);
   if (!j) return NULL;
@@ -6710,11 +6885,12 @@ Scene *scene_open(const char *path, char *err, size_t cap) {
   return s;
 }
 int scene_save(Scene *s, const char *path, char *err, size_t cap) {
-  Buf o = {0};
+  Buf t = {0}, o = {0};
   int ok;
-  scene_text(&o, s, 1);
+  scene_text(&t, s, 2);
+  gz_put(&o, t.p, t.n);
   ok = file_write(path, o.p, o.n);
-  free(o.p);
+  free(t.p), free(o.p);
   if (!ok) NO("書き込めません: %s", path);
   snprintf(s->path, sizeof s->path, "%s", path);
   return 1;
@@ -8561,19 +8737,25 @@ static void hit_cx(Th *h, int ti, double u, double v, V3 o, V3 d, double t, int 
   }
   c->isl = x->isl;
 }
-#define EPS_(p) (fmax(fabs((p).x), fmax(fabs((p).y), fabs((p).z))) * 1e-6 + 2e-7 * r->diag + 1e-9)
+static double eps_at(const Render *r, V3 p, int i) {         /* how exactly a point on triangle i is known. Not by the size of the scene: with hills outside of the window a ray would step over what lies a millimetre behind */
+  const RT *q = &r->b.t[i];
+  double e = fmax(fabs(p.x), fmax(fabs(p.y), fabs(p.z)));
+  FOR(k, 3) e = fmax(e, fmax(fabs(q->a[k]), fabs(q->b[k])));
+  return e * 1e-6 + 1e-9;
+}
 typedef struct { float t, u, v; int i; } Hit;
 static int seen_through(Th *h, V3 o, V3 d, double t, double k[3], const Hit *known) {      /* what arrives of light on its way; 0: nothing; known: what is hit first */
   const Render *r = h->r;
   double at = 0;
+  int i = -1;
   FOR(n, 64) {
     double q = t - at, u, v;
-    int i, m;
+    int m;
     Cx c;
     Bsdf b;
     double a[3] = {0};
     if (known && !n) i = known->i, q = known->t, u = known->u, v = known->v;
-    else i = bv_hit(&r->b, vmad(o, d, at), d, n ? EPS_(o) : 0, &q, &u, &v, 1);
+    else i = bv_hit(&r->b, vmad(o, d, at), d, n ? eps_at(r, o, i) + at * 2e-7 : 0, &q, &u, &v, 1);
     if (i < 0) return 1;
     if (r->b.op[i]) return 0;
     m = r->x[r->b.t[i].id].m;
@@ -8603,7 +8785,7 @@ static void path_light(Path *P, const double tr[3]) {
 static int path_step(Th *h, Path *P, int i, double t, double u, double v) {      /* what happens where it arrived; 0: it ends */
   const Render *r = h->r;
   if (P->b >= r->s->set.bounces + 1 + 32) return 0;
-  double f[3], e[3], all, lt, best = 1e30, ua, ub;
+  double f[3], e[3], all, lt, best = 1e30, ua, ub, off;
   int hl = -1;
   Cx c;
   Bsdf q;
@@ -8641,6 +8823,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
     return 0;
   }
   hit_cx(h, i, u, v, P->o, P->d, t, P->ray, &c);
+  off = eps_at(r, c.P, i) * 4;
   bsdf_of(&c, &q);
   h->next = c.next;
   if (P->id < 0) P->id = r->x[r->b.t[i].id].o;
@@ -8721,7 +8904,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
       if (lt != 0) {
         pb = bsdf_at(&q, c.I, w, c.Ng, f);
         if (f[0] + f[1] + f[2] > 0) {
-          V3 s = vmad(c.P, c.Ng, vdot(w, c.Ng) > 0 ? EPS_(c.P) * 4 : -EPS_(c.P) * 4);
+          V3 s = vmad(c.P, c.Ng, vdot(w, c.Ng) > 0 ? off : -off);
           mis = lt < 0 ? 1 / all : (lt *= all, lt / (lt * lt + pb * pb));
           P->so = s, P->sd = w, P->st = t, P->sh = 1, P->sfirst = P->first;      /* to be asked later whether it gets here */
           FOR(z, 3) P->sk[z] = P->T[z] * f[z] * e[z] * mis;
@@ -8739,7 +8922,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
       FOR(y, 3) s[y] += q.l[z].c[y];
     }
     FOR(y, 3) P->T[y] *= s[y] / k;
-    P->o = vmad(c.P, c.Ng, -EPS_(c.P) * 4);
+    P->o = vmad(c.P, c.Ng, -off);
     if (++P->clear > 32) return 0;
   }
   else {
@@ -8750,7 +8933,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
     P->from = c.P;
     P->ray = i == LB_DIFF || i == LB_BACK || i == LB_SHEEN ? 2 : 3;
     if (P->first == 1) P->first = 0;
-    P->o = vmad(c.P, c.Ng, vdot(w, c.Ng) > 0 ? EPS_(c.P) * 4 : -EPS_(c.P) * 4);
+    P->o = vmad(c.P, c.Ng, vdot(w, c.Ng) > 0 ? off : -off);
   }
   P->d = w;
   P->tmin = 0;
@@ -8830,12 +9013,12 @@ void mat_preview(Scene *s, const Mtl *m, V3 p, V3 n, V2 uv, float col[4], float 
 static void plain(Th *h, V3 o, V3 d, double px, double out[4], int *id) {
   const Render *r = h->r;
   double t = 1e30, u, v, bg[3], at = r->v.near_, cov = 0, line[3] = {0};
-  int i, wire = r->style == ST_WIRE;
+  int i = -1, wire = r->style == ST_WIRE;
   Cx c;
   FOR(k, 3) bg[k] = .045;
   FOR(n, wire ? 48 : 1) {
     t = 1e30;
-    i = bv_hit(&r->b, o, d, n ? at + EPS_(o) : at, &t, &u, &v, 0);
+    i = bv_hit(&r->b, o, d, n ? at + eps_at(r, o, i) + at * 2e-7 : at, &t, &u, &v, 0);
     if (i < 0) break;
     {
       const RT *q = &r->b.t[i];
@@ -9592,15 +9775,20 @@ static void past_row(const Dn *d, int y) {
       }
     k = fminf(k / w, mine * 7);
     {                                                        /* a shadow that moves: around here it is not as bright as it was, and what was found then is of no use */
-      float now = 0, was = 0, mn = 0, mw = 0;
+      float now = 0, was = 0, mn = 0, sn = 0, dn = 0, l0 = 0, l1 = 0, l, m0, noise;
+      int last;
       int X = (int)floor(fx + x0 + .5), Y = (int)floor(fy + y0 + .5);
-      for (int j = -2; j <= 2; j++) for (int e = -2; e <= 2; e++) {
+      for (int j = -3; j <= 3; j++) for (int e = (last = -9, -3); e <= 3; e++) {
           int a0 = x + e, b0 = y + j, a1 = X + e, b1 = Y + j;
           if (a0 < 0 || b0 < 0 || a0 >= r->w || b0 >= r->h || a1 < 0 || b1 < 0 || a1 >= p->w || b1 >= p->h || r->gi[b0 * r->w + a0] != g || p->gi[b1 * p->w + a1] != g) continue;
-          now += LU(d->a + (b0 * r->w + a0) * 3), mn++;
-          was += LU(p->a + (b1 * p->w + a1) * 3), mw++;
+          l = LU(d->a + (b0 * r->w + a0) * 3), m0 = LU(p->a + (b1 * p->w + a1) * 3), now += l, was += m0, mn++;
+          if (last == e - 1) sn += (l - l0) * (l - l0) + (m0 - l1) * (m0 - l1), dn++;      /* noise is what differs from one point to the next; the edge of a shadow is not */
+          l0 = l, l1 = m0, last = e;
         }
-      if (mn > 0) now /= mn, was /= mw, k *= CLAMP(1.5f - fabsf(now - was) / (fmaxf(now, was) + 1e-4f) * 10, 0, 1);
+      if (mn > 0) {                                          /* a difference that noise alone may make says nothing */
+        now /= mn, was /= mn, noise = sqrtf(sn / (2 * fmaxf(dn, 1) * mn));
+        k *= CLAMP(1.5f - fmaxf(fabsf(now - was) - 2 * noise, 0) / (fmaxf(now, was) + 1e-4f) * 20, 0, 1);
+      }
     }
     FOR(z, 3) {                                              /* light that changes: what is remembered stays near to what is seen now */
       float av = s[z] / m, sd = sqrtf(fmaxf(q[z] / m - av * av, 0)) * (1 / sqrtf(m) * 3 + .5f) + .01f * av, v = CLAMP(h[z] / w, av - sd, av + sd);
@@ -9924,7 +10112,7 @@ static PMesh *prim_of(const J *g, const char **nm) {         /* a basic shape by
 /* ── a little person ───────────────────────────────────────────────── */
 /* Drawn for a height of 1, feet at z = 0, looking along -Y.  Every limb is an object of its own whose origin is
    its joint, so that turning the objects is all it takes to pose or animate it. */
-enum { HM_SKIN, HM_HAIR, HM_WHITE, HM_IRIS, HM_IRIS2, HM_DARK, HM_GLINT, HM_BLUSH, HM_MOUTH, HM_TOP, HM_BOTTOM, HM_SHOE, HM_SOLE, HM_SOCK, HM_ACCENT, HM_N0, HM_KNIT = HM_N0, HM_BUTTON, HM_LINE, HM_SHINE, HM_TONGUE, HM_BELT, HM_CHAIN, HM_OUTLINE, HM_IRIS3, HM_INNER, HM_SHADE, HM_DIM, HM_CREASE, HM_N };
+enum { HM_SKIN, HM_HAIR, HM_WHITE, HM_IRIS, HM_IRIS2, HM_DARK, HM_GLINT, HM_BLUSH, HM_MOUTH, HM_TOP, HM_BOTTOM, HM_SHOE, HM_SOLE, HM_SOCK, HM_ACCENT, HM_N0, HM_KNIT = HM_N0, HM_BUTTON, HM_LINE, HM_SHINE, HM_TONGUE, HM_BELT, HM_CHAIN, HM_OUTLINE, HM_IRIS3, HM_INNER, HM_SHADE, HM_DIM, HM_CREASE, HM_PLEAT, HM_FOLD, HM_KNOT, HM_N };
 typedef struct {
   Scene *s;
   PMesh *m;
@@ -10184,7 +10372,7 @@ static void mai_bow(Hum *h, V3 c, double w, double tail, int mat) {      /* at t
   }
   mai_ball(h, vadd(c, v3(0, -w * .08, 0)), v3(w * .19, w * .16, w * .2), mat);
 }
-static int mai_flat(int m) { return m == HM_LINE || m == HM_CHAIN || m == HM_SHINE || m == HM_BUTTON || m == HM_CREASE; }      /* drawn on something: no line of its own */
+static int mai_flat(int m) { return m == HM_LINE || m == HM_CHAIN || m == HM_SHINE || m == HM_BUTTON || m == HM_CREASE || m >= HM_PLEAT; }      /* drawn on something: no line of its own */
 static void mai_outline(Hum *h, double w, int fine) {      /* a drawn line around what was built: a slightly larger skin of which only the far side is seen */
   PMesh *m = h->m;
   int nv = m->nv, nf = m->nf;
@@ -10396,7 +10584,7 @@ static double mai_knit(double s, double z) {
   }
   return best * .0026 - .0006 * (fabs(fabs(d) - .0088) < .0011);
 }
-static const double mai_card[][4] = { { .458, .101, .088, 0 }, { .484, .103, .09, 0 }, { .5, .109, .095, 0 }, { .56, .102, .086, 0 }, { .63, .091, .071, 0 }, { .7, .088, .062, 0 }, { .737, .08, .053, .002 }, { .749, .0715, .0475, .0035 }, { .757, .0608, .0425, .0055 }, { .7638, .0485, .0362, .008 }, { .770, .0385, .030, .0098 } };
+static const double mai_card[][4] = { { .458, .101, .088, 0 }, { .484, .103, .09, 0 }, { .5, .109, .095, 0 }, { .56, .102, .086, 0 }, { .63, .091, .071, 0 }, { .7, .088, .062, 0 }, { .737, .0785, .053, .002 }, { .749, .068, .0475, .0035 }, { .757, .0572, .0425, .0055 }, { .7638, .0485, .0362, .008 }, { .770, .0385, .030, .0098 } };
 static double mai_gap(double z) { return z > .62 ? .034 + .0075 * pow((z - .62) / .15, 1.3) : .034 + (.62 - z) * .13; }
 static double mai_cz(double v) { return .458 + .3066 * v; }
 static double mai_u0(double z) {                             /* where the front edge is, as an angle */
@@ -10503,9 +10691,9 @@ static V3 mai_chin(double u, double v, void *x) {            /* the shadow of th
   return vadd(p, vmul(vnorm(v3(p.x, p.y - .01, 0)), .0005));
 }
 static V3 mai_skirt(double u, double v, void *x) {
-  static const double t[][4] = { { .262, .148, .122, 0 }, { .33, .131, .107, 0 }, { .4, .111, .089, 0 }, { .47, .09, .07, 0 }, { .53, .078, .06, 0 }, { .58, .061, .046, 0 }, { .612, .051, .0385, 0 } };
+  static const double t[][4] = { { .262, .139, .116, 0 }, { .33, .126, .104, 0 }, { .4, .111, .089, 0 }, { .47, .09, .07, 0 }, { .53, .078, .06, 0 }, { .58, .061, .046, 0 }, { .612, .051, .0385, 0 } };
   const MaiX *q = x;
-  double z = .262 + .35 * v, y = .298 + .314 * v, a = u * 2 * M_PI, g = pow(1 - v, 1.05), w = cos(a * 9 + .5 * sin(a * 2)), f = 1 + g * .105 * ((w > 0 ? w : -pow(-w, 1.6)) + .35 * cos(a * 5 + 1));
+  double z = .262 + .35 * v, y = .298 + .314 * v, a = u * 2 * M_PI, g = pow(1 - v, 1.05), w = cos(a * 9 + .5 * sin(a * 2)), f = 1 + g * .135 * ((w > 0 ? w : -pow(-w, 1.6)) + .35 * cos(a * 5 + 1));
   f *= 1 - .06 * (1 - v);
   if (q->sailor) {                                           /* knife pleats */
     double k = u * 26, r = k - floor(k);
@@ -10519,14 +10707,51 @@ static V3 mai_skirt(double u, double v, void *x) {
   }
   return p;
 }
+static const double mai_arm[2][9][4] = {                     /* half widths of the sleeve: slim, round at the elbow, a little loose above the cuff */
+  { { -.1500, .001, 0, 0 }, { -.1465, .0125, 0, 0 }, { -.1375, .0212, 0, 0 }, { -.125, .0246, 0, 0 }, { -.085, .0262, 0, 0 }, { -.035, .0284, 0, 0 }, { -.010, .0284, 0, 0 }, { .008, .0222, 0, 0 }, { .0205, .001, 0, 0 } },
+  { { -.1130, .0166, 0, 0 }, { -.1105, .0190, 0, 0 }, { -.1045, .0238, 0, 0 }, { -.0930, .0268, 0, 0 }, { -.0650, .0262, 0, 0 }, { -.0300, .0248, 0, 0 }, { 0, .0244, 0, 0 }, { .0150, .0190, 0, 0 }, { .0246, .001, 0, 0 } } };
+static V3 mai_hem(double u, double v, void *x) {             /* a white line above the hem */
+  V3 p = mai_skirt(u, .045 + .02 * v, x);
+  return vadd(p, vmul(vnorm(v3(p.x, p.y, 0)), .0013));
+}
+static void mai_folds(Hum *h, MaiX *x) {                     /* drawn along the skirt: the edge of every pleat, or the shade in the valleys */
+  int n = x->sailor ? 26 : 9;
+  FOR(i, n) {
+    V3 p[16];
+    double u = (i + .86) / 26, top = x->sailor ? .93 : .62 + .25 * fmod(i * .618 + .2, 1.);
+    if (!x->sailor) {
+      double a = (2 * i + 1) * M_PI / 9;
+      FOR(k, 12) a = ((2 * i + 1) * M_PI - .5 * sin(a * 2)) / 9;
+      u = a / (2 * M_PI);
+    }
+    FOR(j, 16) p[j] = mai_skirt(u, .004 + (top - .004) * j / 15., x), p[j] = vadd(p[j], vmul(vnorm(v3(p[j].x, p[j].y, 0)), .0008));
+    hum_lock(h, p, 16, v3(0, 0, 2), x->sailor ? .0011 : .0033, .0006, x->sailor ? .5 : -.05, x->sailor ? HM_PLEAT : HM_FOLD);
+  }
+}
+static void mai_cables(Hum *h, int k) {                      /* the twists of the knitting, drawn; k: 0 cardigan, 1 upper sleeve, 2 lower sleeve */
+  for (int c = k ? 0 : -8; c <= (k ? 0 : 8); c += 2) FOR(t, 2) {
+    enum { N = 110 };
+    V3 p[N];
+    double z0 = k == 1 ? -.118 : k ? -.09 : .494, z1 = k == 1 ? -.012 : k ? .002 : .728;
+    int n = 0;
+    FOR(i, N) {
+      double z = z0 + (z1 - z0) * i / (N - 1), s = c * .0215 + (t ? 1 : -1) * .0058 * sin(2 * M_PI / .03 * z), a, r;
+      if (!k) {
+        double a0 = mai_u0(z);
+        a = M_PI + s / .088;
+        if (fmin(a - a0, 2 * M_PI - a0 - a) * .095 < .017) break;
+        p[n++] = mai_card_at(a, z, .0031);
+      }
+      else a = M_PI / 2 + s / .029, r = mai_tab(mai_arm[k - 1], 9, z, 1) * (k > 1 ? .92 : .93) + .0029, p[n++] = v3(sin(a) * r, -cos(a) * r, z);
+    }
+    if (n > 20) hum_lock(h, p, n, v3(0, 0, 2), .0006, .0004, .97, HM_KNOT);
+  }
+}
 static V3 mai_belt(double u, double v, void *x) {
   double a = u * 2 * M_PI, o = .0018 * sqrt(fmax(1 - pow(fabs(2 * v - 1), 6), 0));
   (void)x;
   return v3(sin(a) * (.0525 + o), -cos(a) * (.0395 + o), .604 + .026 * v);
 }
-static const double mai_arm[2][9][4] = {                     /* half widths of the sleeve: slim, round at the elbow, a little loose above the cuff */
-  { { -.1500, .001, 0, 0 }, { -.1465, .0125, 0, 0 }, { -.1375, .0212, 0, 0 }, { -.125, .0246, 0, 0 }, { -.085, .0262, 0, 0 }, { -.035, .0284, 0, 0 }, { -.006, .0288, 0, 0 }, { .013, .0232, 0, 0 }, { .0255, .001, 0, 0 } },
-  { { -.1130, .0166, 0, 0 }, { -.1105, .0190, 0, 0 }, { -.1045, .0238, 0, 0 }, { -.0930, .0268, 0, 0 }, { -.0650, .0262, 0, 0 }, { -.0300, .0248, 0, 0 }, { 0, .0244, 0, 0 }, { .0150, .0190, 0, 0 }, { .0246, .001, 0, 0 } } };
 static V3 mai_sleeve(double u, double v, void *x) {          /* x: 0 upper, 1 lower; from the joint */
   int k = *(int *)x & 1, line = *(int *)x & 2, plain = *(int *)x & 4;
   const double (*q)[4] = mai_arm[k];
@@ -10553,7 +10778,7 @@ static V3 mai_cuff(double u, double v, void *x) {
 static V3 mai_frill(double u, double v, void *x) {           /* at the top of the socks */
   double a = u * 2 * M_PI, w = .5 + .5 * cos(a * 11);
   (void)x;
-  return v3(sin(a) * (.0178 + .0045 * v * (.6 + .4 * w)), .003 - cos(a) * (.0178 + .0045 * v * (.6 + .4 * w)), .0865 - .001 * v + v * .0065 * (.5 + .5 * w));
+  return v3(sin(a) * (.0184 + .0045 * v * (.6 + .4 * w)), .0037 - cos(a) * (.0194 + .0045 * v * (.6 + .4 * w)), .1285 - .001 * v + v * .0065 * (.5 + .5 * w));
 }
 static double mai_shoe(V3 p) {
   double d = ell_(p, v3(0, -.058, .012), v3(.0225, .038, .0195)), top = .0295 + fmax(p.y + .046, 0) * .3;
@@ -10772,7 +10997,7 @@ static void mai_eyes(Hum *h, const char *face) {
 static void mai_sway(Scene *s, int id, double stiff, double damp, double top, double bottom, int both, int res) {      /* it follows with its weight */
   int t = type_find(mod_def, n_mod_def, "CLOTH");
   Mod *m = mod_add(obj_get(s, id), t, 0);
-  m->v[0] = stiff, m->v[1] = damp, m->v[8] = top, m->v[9] = bottom, m->v[10] = both, m->v[12] = res;
+  m->v[0] = stiff, m->v[1] = damp, m->v[8] = top, m->v[9] = bottom, m->v[10] = both, m->v[12] = res, m->v[13] = !both && top > .8;
 }
 static void mai_build(Hum *h, const char *pose, const char *face, const char *const hand[2], int id[12]) {      /* body, head, eyes, hair, upper and lower arms, thighs, shins as in op_human */
   static const char *const nm[2][4] = { { "Arm.R", "Forearm.R", "Leg.R", "Shin.R" }, { "Arm.L", "Forearm.L", "Leg.L", "Shin.L" } };
@@ -10818,13 +11043,24 @@ static void mai_build(Hum *h, const char *pose, const char *face, const char *co
   if (x.sailor) {
     V3 k = mai_uni_at(0, .7135, .0075);
     mai_stripes(h);
-    mai_bow(h, k, .0265, .056, HM_BELT);
+    mai_bow(h, k, .0325, .066, HM_BELT);
+    {                                                        /* a snow crystal sewn on, and folds where the cloth gives */
+      static const double cr[][5] = { { .95, .640, .55, .618, .003 }, { -.95, .640, -.55, .618, .003 }, { .75, .604, .25, .592, .002 }, { -.75, .604, -.25, .592, .002 }, { 1.35, .700, .95, .682, .003 }, { -1.35, .700, -.95, .682, .003 }, { 2.4, .625, 2.9, .604, .003 }, { -2.4, .625, -2.9, .604, .003 } };
+      V3 e = mai_uni_at(.62, .6905, .0016), p[9];
+      mai_flake(h, e, v3(e.x, e.y * 1.6, 0), .0078, HM_KNIT);
+      FOR(i, COUNT(cr)) {
+        FOR(j, 9) p[j] = mai_uni_at(cr[i][0] + (cr[i][2] - cr[i][0]) * j / 8., cr[i][1] + (cr[i][3] - cr[i][1]) * j / 8. - cr[i][4] * sin(M_PI * j / 8.), .0014);
+        hum_lock(h, p, 9, v3(0, 0, 2), .0009, .0004, .3, HM_CREASE);
+      }
+    }
   }
   id[0] = body = hum_part(h, "Body", h->root, v3(0, 0, .5));
   obj_get(h->s, body)->loc[2] += MAI_LEG * h->k;
   mai_surf(h, x.sailor ? 364 : 144, 40, 1, mai_skirt, &x, HM_BOTTOM);
-  if (!x.sailor) mai_surf(h, 64, 8, 1, mai_belt, NULL, HM_BELT), mai_bow(h, v3(0, -.044, .618), .031, .066, HM_BELT);
+  if (!x.sailor) mai_surf(h, 64, 8, 1, mai_belt, NULL, HM_BELT), mai_bow(h, v3(0, -.045, .616), .040, .066, HM_BELT);
   mai_outline(h, .0010, 0);
+  mai_folds(h, &x);
+  if (x.sailor) mai_surf(h, 364, 3, 1, mai_hem, &x, HM_SOCK);
   if (!x.sailor) FOR(i, 14) {                                /* folds from the belt */
     V3 p[12];
     double u = (i + .35 + .3 * fmod(i * .618, 1.)) / 14, l = .3 + .4 * fmod(i * 2.7, 1.);
@@ -10842,7 +11078,7 @@ static void mai_build(Hum *h, const char *pose, const char *face, const char *co
       mai_rod(h, vadd(q, v3(0, 0, -.0045)), vadd(q, v3(0, 0, .0045)), .0008, HM_BUTTON);
     }
     mai_outline(h, .0011, 0);
-    mai_surf(h, 230, 120, 0, mai_cardigan, NULL, HM_KNIT), mai_surf(h, 115, 60, 0, mai_cardigan, &one, HM_OUTLINE);
+    mai_surf(h, 230, 120, 0, mai_cardigan, NULL, HM_KNIT), mai_surf(h, 115, 60, 0, mai_cardigan, &one, HM_OUTLINE), mai_cables(h, 0);
     mai_sway(h->s, hum_part(h, "Cardigan", body, v3(0, 0, .5)), 14, .35, .62, 0, 0, 14);
   }
   hum_star(h, v3(0, -.006, .888), mai_head, 128, 96, .2, HM_SKIN);
@@ -10878,6 +11114,7 @@ static void mai_build(Hum *h, const char *pose, const char *face, const char *co
     V3 a = v3(q * .071, .003, .734), e = v3(a.x, a.y, a.z - .125), l = v3(q * .038, 0, .5), n = v3(q * .038, 0, .31);
     int v0 = h->m->nv;
     mai_surf(h, 72, 80, 1, mai_sleeve, &sl[0], cloth), mai_surf(h, 36, 40, 1, mai_sleeve, &sl[2], HM_OUTLINE);
+    if (!x.sailor) mai_cables(h, 1);
     mai_crease(h, 0, -.9, -.118, .5, -.104, .002), mai_crease(h, 0, .2, -.1, 1.3, -.088, .002), mai_crease(h, 0, -1.2, -.02, -.3, -.038, .002);
     for (int i = v0; i < h->m->nv; i++) h->m->v[i].x *= q, h->m->v[i].y *= q, h->m->v[i] = vadd(h->m->v[i], a);      /* half a turn */
     id[4 + k] = hum_part(h, nm[k][0], body, a);
@@ -10893,15 +11130,16 @@ static void mai_build(Hum *h, const char *pose, const char *face, const char *co
     mai_outline(h, .0009, 0);
     v0 = h->m->nv;
     mai_surf(h, 72, 80, 1, mai_sleeve, &sl[1], cloth), mai_surf(h, 36, 40, 1, mai_sleeve, &sl[3], HM_OUTLINE);
+    if (!x.sailor) mai_cables(h, 2);
     mai_crease(h, 1, -.7, -.022, .7, -.03, .002), mai_crease(h, 1, -.2, -.088, .3, -.103, 0), mai_crease(h, 1, .9, -.09, 1.2, -.104, 0), mai_crease(h, 1, -1.4, -.086, -1.1, -.102, 0);
     for (int i = v0; i < h->m->nv; i++) h->m->v[i].x *= q, h->m->v[i].y *= q, h->m->v[i] = vadd(h->m->v[i], e);
     id[6 + k] = hum_part(h, nm[k][1], id[4 + k], e);
     mai_sway(h->s, id[6 + k], 24, .35, .93, .42, 1, 12);
     obj_get(h->s, id[6 + k])->rotmode = 5;
     {
-      static const Ring r[] = { { -.3074, 0, 0, HM_SKIN, 0 }, { -.3016, .013, .013, HM_SKIN, 0 }, { -.2842, .0235, .0235, HM_SKIN, 0 }, { -.2436, .0268, .0275, HM_SKIN, 0 }, { -.1740, .033, .034, HM_SKIN, 0 }, { -.0928, .038, .04, HM_SKIN, 0 }, { 0, .036, .042, HM_SKIN, 0 }, { .02, .025, .03, HM_SKIN, 0 }, { .03, 0, 0, HM_SKIN, 0 } };
-      static const Ring s[] = { { -.2261, 0, 0, HM_SKIN, .003 }, { -.2248, .0168, .0168, HM_SKIN, .003 }, { -.2032, .0172, .0175, HM_SKIN, .003 }, { -.1651, .0205, .0215, HM_SKIN, .004 }, { -.1207, .0248, .0262, HM_SKIN, .005 }, { -.0825, .0262, .0275, HM_SKIN, .0045 }, { -.0381, .0248, .0258, HM_SKIN, .002 }, { 0, .0243, .025, HM_SKIN, 0 }, { .014, .018, .018, HM_SKIN, 0 }, { .021, 0, 0, HM_SKIN, 0 } };
-      static const Ring w[] = { { .02, 0, 0, HM_SOCK, 0 }, { .022, .014, .016, HM_SOCK, 0 }, { .036, .0172, .0185, HM_SOCK, .002 }, { .052, .0168, .0178, HM_SOCK, .003 }, { .07, .0172, .0176, HM_SOCK, .003 }, { .088, .0182, .0184, HM_SOCK, .003 }, { .0895, .0165, .0168, HM_SOCK, .003 } };
+      static const Ring r[] = { { -.3074, 0, 0, HM_SKIN, 0 }, { -.3016, .013, .013, HM_SKIN, 0 }, { -.2842, .0225, .0225, HM_SKIN, 0 }, { -.2436, .0252, .026, HM_SKIN, 0 }, { -.1740, .0312, .0325, HM_SKIN, 0 }, { -.0928, .037, .0392, HM_SKIN, 0 }, { 0, .036, .042, HM_SKIN, 0 }, { .02, .025, .03, HM_SKIN, 0 }, { .03, 0, 0, HM_SKIN, 0 } };
+      static const Ring s[] = { { -.2261, 0, 0, HM_SKIN, .003 }, { -.2248, .0145, .0145, HM_SKIN, .003 }, { -.2032, .0148, .0152, HM_SKIN, .003 }, { -.1651, .0176, .0190, HM_SKIN, .004 }, { -.1207, .0221, .0240, HM_SKIN, .005 }, { -.0825, .0238, .0256, HM_SKIN, .0045 }, { -.0381, .0231, .0243, HM_SKIN, .002 }, { 0, .0232, .024, HM_SKIN, 0 }, { .014, .018, .018, HM_SKIN, 0 }, { .021, 0, 0, HM_SKIN, 0 } };
+      static const Ring w[] = { { .02, 0, 0, HM_SOCK, 0 }, { .022, .014, .016, HM_SOCK, 0 }, { .036, .0166, .018, HM_SOCK, .002 }, { .056, .0158, .0168, HM_SOCK, .003 }, { .085, .0160, .0166, HM_SOCK, .003 }, { .107, .0167, .0172, HM_SOCK, .003 }, { .130, .0189, .0199, HM_SOCK, .0037 }, { .1315, .0170, .0182, HM_SOCK, .0037 } };
       hum_lathe(h, r, COUNT(r), 32, l, 0, 0);
     mai_outline(h, .0010, 0);
       id[8 + k] = hum_part(h, nm[k][2], body, l);
@@ -10946,7 +11184,7 @@ static int op_human(Scene *s, const J *g, char *err, size_t cap) {
   static const struct { const char *n; double c[3], rough; } mm[HM_N] = {
     { "Skin", { 1, .83, .72 }, .7 }, { "Hair", { .024, .0185, .0195 }, .75 }, { "Eye White", { .95, .94, .94 }, .4 }, { "Iris", { .06, .027, .019 }, .25 }, { "Iris Light", { .36, .18, .112 }, .3 }, { "Lash", { .02, .011, .01 }, .6 }, { "Glint", { 1, 1, 1 }, .2 },
     { "Blush", { .97, .33, .26 }, .7 }, { "Mouth", { .56, .15, .125 }, .5 }, { "Blouse", { .45, .58, .82 }, .8 }, { "Skirt", { .84, .55, .53 }, .85 }, { "Pumps", { .4, .255, .195 }, .35 }, { "Sole", { .19, .105, .07 }, .6 }, { "Socks", { .93, .9, .87 }, .85 }, { "Snow", { .7, .83, .97 }, .25 },
-    { "Knit", { .93, .865, .76 }, .9 }, { "Button", { .16, .075, .045 }, .35 }, { "Line", { .55, .18, .13 }, .7 }, { "Hair Shine", { .11, .08, .072 }, .8 }, { "Tongue", { .95, .43, .36 }, .5 }, { "Belt", { .74, .41, .4 }, .8 }, { "Chain", { .5, .38, .33 }, .3 }, { "Outline", { .055, .028, .022 }, 1 }, { "Iris Middle", { .2, .092, .056 }, .3 }, { "Hair Inside", { .021, .023, .034 }, .8 }, { "Skin Shade", { .93, .6, .5 }, .8 }, { "Eye Shade", { .62, .6, .7 }, .6 }, { "Crease", { .52, .36, .25 }, .9 } }, md[HM_N0] = {
+    { "Knit", { .93, .865, .76 }, .9 }, { "Button", { .16, .075, .045 }, .35 }, { "Line", { .55, .18, .13 }, .7 }, { "Hair Shine", { .11, .08, .072 }, .8 }, { "Tongue", { .95, .43, .36 }, .5 }, { "Belt", { .74, .41, .4 }, .8 }, { "Chain", { .5, .38, .33 }, .3 }, { "Outline", { .055, .028, .022 }, 1 }, { "Iris Middle", { .2, .092, .056 }, .3 }, { "Hair Inside", { .021, .023, .034 }, .8 }, { "Skin Shade", { .93, .6, .5 }, .8 }, { "Eye Shade", { .62, .6, .7 }, .6 }, { "Crease", { .52, .36, .25 }, .9 }, { "Pleat Line", { .022, .03, .075 }, .9 }, { "Fold", { .66, .395, .40 }, .9 }, { "Cable", { .60, .455, .32 }, .9 } }, md[HM_N0] = {
     { "Skin", { .93, .62, .47 }, .55 }, { "Hair", { .16, .065, .03 }, .38 }, { "Eye White", { .92, .92, .94 }, .3 }, { "Iris", { .03, .09, .2 }, .2 }, { "Iris Light", { .16, .45, .75 }, .2 }, { "Lash", { .025, .012, .01 }, .5 }, { "Glint", { 1, 1, 1 }, .2 },
     { "Blush", { .95, .36, .3 }, .6 }, { "Mouth", { .42, .045, .05 }, .45 }, { "Top", { .95, .42, .2 }, .8 }, { "Bottom", { .07, .15, .36 }, .85 }, { "Shoes", { .82, .1, .1 }, .5 }, { "Sole", { .9, .9, .88 }, .6 }, { "Socks", { .88, .88, .9 }, .85 }, { "Accent", { 1, .8, .16 }, .5 } };
   static const struct { const char *key; int mat; } ck[] = { { "skin_color", HM_SKIN }, { "hair_color", HM_HAIR }, { "eye_color", HM_IRIS2 }, { "top_color", HM_TOP }, { "bottom_color", HM_BOTTOM }, { "shoe_color", HM_SHOE }, { "accent_color", HM_ACCENT } };
@@ -11554,7 +11792,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
           pm_free(m);
           return 0;
         }
-    mesh_text(out, m);
+    mesh_text(out, m, 0);
     pm_free(m);
     return 1;
   }
@@ -11575,11 +11813,11 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     if (o) {
       scene_update(s);
       if (!o->ev) NO("形のないオブジェクトです");
-      mesh_text(out, o->ev);
+      mesh_text(out, o->ev, 0);
       return 1;
     }
     if (!d || d->kind != D_MESH) NO("メッシュがありません");
-    mesh_text(out, d->m);
+    mesh_text(out, d->m, 0);
     return 1;
   }
   if (IS("image_get")) {

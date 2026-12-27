@@ -481,7 +481,7 @@ static void set_default(const Set *s) {
     break;
   }
   case S_COLOR:
-    set_color(g_act ? &k->p : &g_fill, (uint32_t)s->v, RC_NONE);
+    set_color(g_act ? &k->p : &g_fill, (uint32_t)s->v, RC_EMPTY);
     break;
   case S_STOPA: {
     Paint *p = g_act ? &k->p : &g_fill;
@@ -4036,7 +4036,7 @@ static void run(const char *c0) {
     }
     else if (k == DL_LOST) save_to(D->path);
     else if (k == DL_SETUP) {
-      Rc r = RC_NONE;
+      Rc r = RC_EMPTY;
       for (i = 1; i < D->s.n; i++) if (D->s.v[i].d == 1 && node_shown(D, i)) rc_add(&r, node_bounds(D, i, 1));
       if (rc_ok(r)) {
         D->s.b[MIN(g_board, D->s.nb - 1)].r = r;
@@ -4435,7 +4435,7 @@ static void run(const char *c0) {
   else if (IS("c-fit")) fit_rc(D->s.b[MIN(g_board, D->s.nb - 1)].r, 36);
   else if (IS("c-fitsel")) fit_rc(sel_bounds(D, 1), 80);
   else if (IS("c-fitall")) {
-    Rc r = RC_NONE;
+    Rc r = RC_EMPTY;
     for (i = 0; i < D->s.nb; i++) rc_add(&r, D->s.b[i].r);
     for (i = 1; i < D->s.n; i++) if (D->s.v[i].d == 1 && node_shown(D, i)) rc_add(&r, node_bounds(D, i, 1));
     fit_rc(r, 36);
@@ -4477,7 +4477,7 @@ static void run(const char *c0) {
     fit_rc(D->s.b[g_board].r, 36);
   }
   else if (IS("c-boardadd")) {
-    Rc r = D->s.b[g_board].r, a = RC_NONE;
+    Rc r = D->s.b[g_board].r, a = RC_EMPTY;
     for (i = 0; i < D->s.nb; i++) rc_add(&a, D->s.b[i].r);
     n = D->s.nb;
     D->s.b = xrealloc(D->s.b, sizeof(Board) * (size_t)(n + 1));
@@ -4590,7 +4590,7 @@ static void draw_node(int i) {                               /* the outline of w
       Pt q[4];
       if (o->t.mode == TX_POINT) {
         TLay l = text_layout(&o->t, NULL);
-        Rc r = RC_NONE;
+        Rc r = RC_EMPTY;
         for (k = 0; k < l.n; k++) {
           const TGlyph *g = &l.g[k];
           if (o->t.vert) {

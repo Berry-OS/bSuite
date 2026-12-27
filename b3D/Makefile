@@ -109,7 +109,7 @@ android: $(DEP)
 
 # ASan and UBSan are on; the groups run side by side
 TEST_CC ?= $(CC)
-TESTS := mesh mods files broken.1 broken.2 $(addprefix human.,1 2 3 4 5 6 7 8) light gpu film
+TESTS := mesh mods files small broken.1 broken.2 $(addprefix human.,1 2 3 4 5 6 7 8) light gpu film
 test: $(B)/unit $(B)/linux/b3d
 	@mkdir -p $(B)/test
 	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%) run-py

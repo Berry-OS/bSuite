@@ -207,9 +207,56 @@ static void t_files(void) {
   scene_free(s);
 }
 
+/* small files: nothing is lost but digits below 24 bits of big meshes; files of older versions still open */
+static void t_small(void) {
+  char p[600], err[300] = "";
+  Scene *s = scene_new(0), *q[3];
+  Buf old = {0};
+  size_t n = 0;
+  unsigned char *f;
+  int big, small;
+  big = add_mesh_obj(s, "big", prim_sphere(96, 64, 1.7))->data, small = add_mesh_obj(s, "small", prim_grid(5, 7, 1, 1))->data;
+  FOR(k, 2) {
+    PMesh *m = data_get(s, k ? small : big)->m;
+    pm_link(m, NULL, NULL), pm_uv_on(m), pm_col_on(m);
+    FOR(i, m->nv) m->v[i].x += sin(i * 12.9) * .01, m->vf[i] = (unsigned char)(i % 3 == 0);
+    FOR(i, m->nc) m->uv[i] = v2(sin(i), 1. / (i + 1));
+    FOR(i, m->nc * 4) m->col[i] = (float)fabs(sin(i));
+    FOR(i, m->ne) m->e[i].crease = i % 5 ? 0 : .3f;
+  }
+  scene_text(&old, s, 1);
+  snprintf(p, sizeof p, "%s/old.b3d", g_dir);
+  OK(file_write(p, old.p, old.n), "%s", p);
+  q[0] = scene_open(p, err, sizeof err);
+  FOR(k, 2) {                                                /* saved, and saved once more */
+    snprintf(p, sizeof p, "%s/small%d.b3d", g_dir, k);
+    OK(scene_save(k ? q[1] : s, p, err, sizeof err), "%s", err);
+    q[1 + k] = scene_open(p, err, sizeof err);
+    OK(q[1 + k] != NULL, "%s", err);
+    if (!q[1 + k]) return;
+  }
+  f = file_read(p, &n);
+  OK(f && n && n * 2 < old.n, "%zu bytes of %zu", n, old.n);
+  FOR(k, 3) FOR(w, 2) {
+    const PMesh *a = data_get(k == 2 ? q[1] : s, w ? small : big)->m, *b = data_get(q[k], w ? small : big)->m;
+    double d = 0;
+    OK(a->nv == b->nv && a->nf == b->nf && a->nc == b->nc && a->ne == b->ne && b->uv && b->col, "file %d, mesh %d: other counts: %d %d %d %d, %d %d %d %d, %d %d", k, w, a->nv, a->nf, a->nc, a->ne, b->nv, b->nf, b->nc, b->ne, b->uv != NULL, b->col != NULL);
+    if (a->nv != b->nv || a->nc != b->nc || a->ne != b->ne || a->nf != b->nf || !b->uv || !b->col) continue;
+    FOR(i, a->nv) d = fmax(d, fabs(a->v[i].x - b->v[i].x) + fabs(a->v[i].y - b->v[i].y) + fabs(a->v[i].z - b->v[i].z));
+    OK(k == 1 && !w ? d > 0 && d < 3e-7 : d == 0, "file %d, mesh %d: points are off by %g", k, w, d);
+    OK(!memcmp(a->uv, b->uv, sizeof(V2) * (size_t)a->nc) && !memcmp(a->col, b->col, 16 * (size_t)a->nc) && !memcmp(a->c, b->c, 4 * (size_t)a->nc) && !memcmp(a->fo, b->fo, 4 * (size_t)a->nf + 4) && !memcmp(a->vf, b->vf, (size_t)a->nv) &&
+       !memcmp(a->fm, b->fm, 2 * (size_t)a->nf) && !memcmp(a->ff, b->ff, (size_t)a->nf), "file %d, mesh %d: other numbers", k, w);
+    n = 0;
+    FOR(i, a->ne) n += a->e[i].a != b->e[i].a || a->e[i].b != b->e[i].b || a->e[i].f != b->e[i].f || a->e[i].crease != b->e[i].crease;
+    OK(!n, "file %d, mesh %d: %zu other edges", k, w, n);
+  }
+  free(f), free(old.p), scene_free(s);
+  FOR(k, 3) scene_free(q[k]);
+}
+
 /* damaged files: anything but a crash */
 static void t_broken(unsigned seed) {
-  static const char *const ext[] = { "b3d", "glb", "obj", "stl", "ply", "png", "hdr" };
+  static const char *const ext[] = { "b3d", "glb", "obj", "stl", "ply", "png", "hdr", "b3d" };     /* the last one: not compressed, so that damage gets past the checksum */
   char p[600], err[300];
   Scene *s = scene_new(1), *q;
   uint32_t r = seed * 2654435761u + 1;
@@ -220,6 +267,11 @@ static void t_broken(unsigned seed) {
     char *f;
     snprintf(p, sizeof p, "%s/b%u.%s", g_dir, seed, ext[i]);
     if (i < 5) OK(scene_export(s, p, 0, err, sizeof err), "%s: %s", ext[i], err);
+    else if (i == 7) {
+      Buf t = {0};
+      scene_text(&t, s, 2);
+      file_write(p, t.p, t.n), free(t.p);
+    }
     else if (i == 5) {
       unsigned char px[16 * 16 * 4];
       FOR(k, (int)sizeof px) px[k] = (unsigned char)RND;
@@ -238,7 +290,7 @@ static void t_broken(unsigned seed) {
       FOR(z, 1 + (int)(RND % 6)) g[RND % n] = (char)RND;
       if (k % 3 == 0) m = RND % n;
       file_write(p, g, m), free(g);
-      if (i < 5) {
+      if (i < 5 || i == 7) {
         if ((q = scene_open(p, err, sizeof err))) scene_update(q), scene_free(q);
       }
       else {
@@ -521,6 +573,7 @@ int main(int argc, char **argv) {
   if (!strcmp(g, "mesh")) t_mesh();
   else if (!strcmp(g, "mods")) t_mods(), t_cloth();
   else if (!strcmp(g, "files")) t_files();
+  else if (!strcmp(g, "small")) t_small();
   else if (!strcmp(g, "broken")) t_broken(argc > 3 ? (unsigned)atoi(argv[3]) : 1);
   else if (!strcmp(g, "human")) t_human(argc > 3 ? atoi(argv[3]) : 0);
   else if (!strcmp(g, "light")) t_light();

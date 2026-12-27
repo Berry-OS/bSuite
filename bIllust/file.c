@@ -589,7 +589,7 @@ static char *w_doc(Doc *d, int plain, int board, int sel, size_t *n) {
   memset(&w, 0, sizeof w);
   w.d = d;
   w.plain = plain;
-  w.clip = RC_NONE;
+  w.clip = RC_EMPTY;
   w.own = MAT_ID;
   if (sel) v = sel_bounds(d, 1);
   else if (plain && board >= 0) w.clip = v;
@@ -1336,7 +1336,7 @@ static void text_runs(R *r, El *e, St s, Mat ctm, int dep, Pt *at, int keep, El 
       o->t.align = s.anchor;
       o->t.track = s.size > 0 ? s.track * 1000 / s.size : 0;
       o->t.m = mat_mul(ctm, mat_move(at->x, at->y));
-      dress(r, o, &s, ctm, RC_NONE, k->up);
+      dress(r, o, &s, ctm, RC_EMPTY, k->up);
       put_node(r, dep, o);
       w = text_run(&o->t, b.p);
       if (s.vert) at->y += w;
@@ -1390,7 +1390,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
     Path g = {0};
     const char *u;
     int grp = !strcmp(t, "g"), at;
-    Rc bb = RC_NONE;
+    Rc bb = RC_EMPTY;
     if (c) {
       o = obj_new(d, O_GROUP);
       o->clip = 1;
@@ -1505,7 +1505,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
         path_parse(&o->path, q);
         path_xform(&o->path, ctm);
       }
-      dress(r, o, &s, ctm, RC_NONE, e);
+      dress(r, o, &s, ctm, RC_EMPTY, e);
       i = put_node(r, dep, o);
       effects(r, e, o, i);
     } else {
