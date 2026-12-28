@@ -9,4 +9,4 @@ Exec=bword %f
 Icon=x-office-document
 Terminal=false
 Categories=Office;WordProcessor;
-MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.docx;application/rtf;application/vnd.apple.pages;text/plain;text/markdown;text/html;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/wps-office.docx;application/msword;application/msword-template;application/wps-office.doc;application/rtf;application/vnd.apple.pages;text/plain;text/markdown;text/html;

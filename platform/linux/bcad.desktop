@@ -9,4 +9,4 @@ Exec=bcad %f
 Icon=applications-engineering
 Terminal=false
 Categories=Graphics;3DGraphics;Engineering;
-MimeType=application/x-bsuite-bcad;model/step;application/x-extension-fcstd;model/stl;model/obj;image/vnd.dxf;
+MimeType=application/x-bsuite-bcad;model/step;application/x-extension-fcstd;model/stl;model/obj;model/3mf;image/vnd.dxf;model/x-brep;

@@ -35,6 +35,18 @@
 #pragma GCC diagnostic pop
 #endif
 
+/* the 3D formats of other programs; each header stands on its own */
+#include "../common/cats_stl.h"
+#include "../common/cats_obj.h"
+#include "../common/cats_ply.h"
+#include "../common/cats_off.h"
+#include "../common/cats_3mf.h"
+#include "../common/cats_gltf.h"
+#include "../common/cats_fbx.h"
+#include "../common/cats_dae.h"
+#include "../common/cats_3ds.h"
+#include "../common/cats_blend.h"
+
 /* ── basics ────────────────────────────────────────────────────────── */
 #include "../common/buf.h"
 #include "../common/text.h"
@@ -53,6 +65,68 @@ static int ext_is(const char *p, const char *x) {
   const char *e = path_ext(p);
   for (; *e && *x; e++, x++) if (tolower((unsigned char)*e) != *x) return 0;
   return !*e && !*x;
+}
+/* Meshes of other programs, by the end of the file name.  b3D reads and writes them with this as well. */
+static const struct {
+  const char *ext;
+  int (*read)(const uint8_t *, size_t, const cats_scene_io *, cats_scene *), (*write)(const cats_scene *, const cats_scene_io *, uint8_t **, size_t *);
+} mesh_fmt[] = {
+  { "stl", cats_stl_decode, cats_stl_encode }, { "obj", cats_obj_decode, cats_obj_encode }, { "ply", cats_ply_decode, cats_ply_encode }, { "off", cats_off_decode, cats_off_encode }, { "3mf", cats_3mf_decode, cats_3mf_encode },
+  { "glb", cats_gltf_decode, cats_glb_encode }, { "gltf", cats_gltf_decode, cats_gltf_encode }, { "fbx", cats_fbx_decode, cats_fbx_encode }, { "dae", cats_dae_decode, cats_dae_encode }, { "3ds", cats_3ds_decode, NULL }, { "blend", cats_blend_decode, cats_blend_encode }
+};
+static int mesh_format(const char *path, int write) {        /* its place in the list, or -1 */
+  int i;
+  for (i = 0; i < COUNT(mesh_fmt); i++) if (ext_is(path, mesh_fmt[i].ext) && (!write || mesh_fmt[i].write)) return i;
+  return -1;
+}
+static char *mesh_beside(const char *model, const char *name) {          /* the path of a file that a model names */
+  const char *a = strrchr(model, '/'), *b = strrchr(model, '\\');
+  size_t n = (a = MAX(a, b)) ? (size_t)(a - model) + 1 : 0;
+  char *o;
+  if (*name == '/' || (*name && name[1] == ':')) n = 0;
+  o = xalloc(n + strlen(name) + 1);
+  memcpy(o, model, n), strcpy(o + n, name);
+  return o;
+}
+static uint8_t *mesh_io_read(void *u, const char *name, size_t *n) {
+  char *p = mesh_beside(u, name);
+  uint8_t *b = file_read(p, n);
+  free(p);
+  return b;
+}
+static int mesh_io_write(void *u, const char *name, const void *b, size_t n) {
+  char *p = mesh_beside(u, name);
+  int ok = file_write(p, b, n);
+  free(p);
+  return ok;
+}
+static cats_scene_io mesh_io(const char *path, char stem[256]) {
+  const char *a = strrchr(path, '/'), *b = strrchr(path, '\\'), *e;
+  cats_scene_io io = { (void *)path, stem, mesh_io_read, mesh_io_write };
+  a = (a = MAX(a, b)) ? a + 1 : path, e = strrchr(a, '.');
+  cats__name(stem, 256, a, e && e > a ? (size_t)(e - a) : strlen(a));
+  return io;
+}
+static int mesh_load(const char *path, const unsigned char *b, size_t n, cats_scene *s, char *err, size_t cap_) {
+  char stem[256];
+  cats_scene_io io = mesh_io(path, stem);
+  int k = mesh_format(path, 0), rc = k < 0 ? CATS_ERR_ARG : mesh_fmt[k].read(b, n, &io, s);
+  if (rc) snprintf(err, cap_, rc == CATS_ERR_NOMEM ? "メモリーが足りません" : rc == CATS_ERR_FORMAT ? "%s 形式のファイルではないようです" : rc == CATS_ERR_UNSUPPORTED ? "この %s ファイルが使っている圧縮や機能には対応していません" : "%s ファイルが壊れているようです", k < 0 ? "" : mesh_fmt[k].ext);
+  return !rc;
+}
+static int mesh_save(const char *path, const cats_scene *s, char *err, size_t cap_) {
+  char stem[256];
+  cats_scene_io io = mesh_io(path, stem);
+  int k = mesh_format(path, 1), ok;
+  uint8_t *o = NULL;
+  size_t n = 0;
+  if (k < 0 || mesh_fmt[k].write(s, &io, &o, &n)) {
+    snprintf(err, cap_, "書き出せませんでした");
+    return 0;
+  }
+  if (!(ok = file_write(path, o, n))) snprintf(err, cap_, "%s に書き込めません", path);
+  free(o);
+  return ok;
 }
 
 Frame frame_of(V3 o, V3 n) {
@@ -6359,37 +6433,6 @@ static int wanted(const Doc *d, const Body *b, uint32_t body) {
   for (i = 0; i < d->nlook; i++) if (d->look[i].body == b->id) return !d->look[i].hide;
   return 1;
 }
-static void le32(Buf *o, uint32_t v) {
-  unsigned char b[4];
-  b[0] = v & 255, b[1] = v >> 8 & 255, b[2] = v >> 16 & 255, b[3] = v >> 24;
-  buf_add(o, b, 4);
-}
-static void le16(Buf *o, unsigned v) {
-  unsigned char b[2];
-  b[0] = v & 255, b[1] = v >> 8 & 255;
-  buf_add(o, b, 2);
-}
-static void lef(Buf *o, double v) {
-  union { float f; uint32_t u; } x;
-  x.f = (float)v;
-  le32(o, x.u);
-}
-static void zip_add(Buf *z, Buf *dir, int *n, const char *name, const char *s, size_t len) {
-  uint32_t at = (uint32_t)z->n, crc = df_crc32(0, s, len);
-  int k;
-  for (k = 0; k < 2; k++) {
-    Buf *o = k ? dir : z;
-    le32(o, k ? 0x02014b50 : 0x04034b50);
-    if (k) le16(o, 20);
-    le16(o, 20), le16(o, 0x800), le16(o, 0), le16(o, 0), le16(o, 0x21);
-    le32(o, crc), le32(o, (uint32_t)len), le32(o, (uint32_t)len);
-    le16(o, (unsigned)strlen(name)), le16(o, 0);
-    if (k) le16(o, 0), le16(o, 0), le16(o, 0), le32(o, 0), le32(o, at);
-    buf_str(o, name);
-  }
-  buf_add(z, s, len);
-  ++*n;
-}
 static void xml_esc(Buf *o, const char *s) {
   for (; *s; s++) if (*s == '<') buf_str(o, "&lt;");
     else if (*s == '&') buf_str(o, "&amp;");
@@ -6399,110 +6442,33 @@ static void xml_esc(Buf *o, const char *s) {
 static const char *look_name(Doc *d, uint32_t id) {
   return doc_look(d, id)->name;
 }
-static void out_stl(Doc *d, uint32_t body, Buf *o) {
+static void doc_scene(Doc *d, uint32_t body, cats_scene *o) {              /* what is shown, as triangles: a mesh and a material for each body */
   const State *s = doc_state(d);
   int i, j, k;
-  uint32_t n = 0;
-  char h[80] = "bCad binary STL, millimetres";
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) n += (uint32_t)s->b[i].m->nt;
-  buf_add(o, h, 80);
-  le32(o, n);
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) for (j = 0; j < s->b[i].m->nt; j++) {
-        const Mesh *m = s->b[i].m;
-        V3 q = vnorm(tri_cross(m, j));
-        lef(o, q.x), lef(o, q.y), lef(o, q.z);
-        for (k = 0; k < 3; k++) q = m->v[m->t[j].v[k]], lef(o, q.x), lef(o, q.y), lef(o, q.z);
-        le16(o, 0);
-      }
-}
-static void out_obj(Doc *d, uint32_t body, Buf *o) {
-  const State *s = doc_state(d);
-  int i, j, base = 1;
-  buf_str(o, "# bCad, millimetres, Z up\n");
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) {
-      const Mesh *m = s->b[i].m;
-      buf_str(o, "o ");
-      buf_str(o, look_name(d, s->b[i].id));
-      buf_str(o, "\n");
-      for (j = 0; j < m->nv; j++) buf_fmt(o, "v %.9g %.9g %.9g\n", m->v[j].x, m->v[j].y, m->v[j].z);
-      for (j = 0; j < m->nt; j++) buf_fmt(o, "f %d %d %d\n", m->t[j].v[0] + base, m->t[j].v[1] + base, m->t[j].v[2] + base);
-      base += m->nv;
-    }
-}
-static void out_3mf(Doc *d, uint32_t body, Buf *z) {
-  const State *s = doc_state(d);
-  Buf o = {0}, dir = {0};
-  int i, j, n = 0, k = 0;
-  static const char ct[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>";
-  static const char rel[] = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>";
-  buf_str(&o, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"ja\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n<metadata name=\"Application\">bCad</metadata>\n<resources>\n<basematerials id=\"1\">");
-  for (i = 0; i < s->n; i++) {
-    buf_str(&o, "<base name=\"");
-    xml_esc(&o, look_name(d, s->b[i].id));
-    buf_fmt(&o, "\" displaycolor=\"#%06XFF\"/>", doc_look(d, s->b[i].id)->color & 0xFFFFFF);
-  }
-  buf_str(&o, "</basematerials>\n");
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) {
-      const Mesh *m = s->b[i].m;
-      buf_fmt(&o, "<object id=\"%d\" type=\"model\" pid=\"1\" pindex=\"%d\" name=\"", i + 2, i);
-      xml_esc(&o, look_name(d, s->b[i].id));
-      buf_str(&o, "\"><mesh><vertices>\n");
-      for (j = 0; j < m->nv; j++) buf_fmt(&o, "<vertex x=\"%.8g\" y=\"%.8g\" z=\"%.8g\"/>\n", m->v[j].x, m->v[j].y, m->v[j].z);
-      buf_str(&o, "</vertices><triangles>\n");
-      for (j = 0; j < m->nt; j++) buf_fmt(&o, "<triangle v1=\"%d\" v2=\"%d\" v3=\"%d\"/>\n", m->t[j].v[0], m->t[j].v[1], m->t[j].v[2]);
-      buf_str(&o, "</triangles></mesh></object>\n");
-    }
-  buf_str(&o, "</resources>\n<build>");
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) buf_fmt(&o, "<item objectid=\"%d\"/>", i + 2);
-  buf_str(&o, "</build>\n</model>\n");
-  zip_add(z, &dir, &n, "[Content_Types].xml", ct, sizeof ct - 1);
-  zip_add(z, &dir, &n, "_rels/.rels", rel, sizeof rel - 1);
-  zip_add(z, &dir, &n, "3D/3dmodel.model", o.p, o.n);
-  k = (int)z->n;
-  buf_add(z, dir.p, dir.n);
-  le32(z, 0x06054b50), le32(z, 0), le16(z, (unsigned)n), le16(z, (unsigned)n), le32(z, (uint32_t)dir.n), le32(z, (uint32_t)k), le16(z, 0);
-  free(o.p);
-  free(dir.p);
-}
-static void out_glb(Doc *d, uint32_t body, Buf *o) {
-  const State *s = doc_state(d);
-  Buf b = {0}, a = {0}, v = {0}, m = {0}, t = {0}, nd = {0}, j = {0};
-  int i, k, q, n = 0;
-  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) {
-      Mesh *e = s->b[i].m;
+  cats_scene_init(o);
+  o->up = CATS_UP_Z, o->unit = .001;
+  for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body) && s->b[i].m->nt) {
+      Mesh *m = s->b[i].m;
+      const char *name = look_name(d, s->b[i].id);
       uint32_t c = doc_look(d, s->b[i].id)->color;
-      const char *sep = n ? "," : "";
-      if (!e->nt) continue;
-      mesh_topo(e);
-      buf_fmt(&v, "%s{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%d,\"target\":34962}", sep, b.n, e->nt * 36);
-      for (k = 0; k < e->nt; k++) for (q = 0; q < 3; q++) lef(&b, e->v[e->t[k].v[q]].x), lef(&b, e->v[e->t[k].v[q]].y), lef(&b, e->v[e->t[k].v[q]].z);
-      buf_fmt(&v, ",{\"buffer\":0,\"byteOffset\":%zu,\"byteLength\":%d,\"target\":34962}", b.n, e->nt * 36);
-      for (k = 0; k < e->nt * 9; k++) lef(&b, e->topo->nrm[k]);
-      buf_fmt(&a, "%s{\"bufferView\":%d,\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\",\"min\":[%.9g,%.9g,%.9g],\"max\":[%.9g,%.9g,%.9g]},{\"bufferView\":%d,\"componentType\":5126,\"count\":%d,\"type\":\"VEC3\"}", sep, n * 2, e->nt * 3, (float)e->lo.x, (float)e->lo.y, (float)e->lo.z, (float)e->hi.x, (float)e->hi.y, (float)e->hi.z, n * 2 + 1, e->nt * 3);
-#define LIN(x) pow(((x) & 255) / 255., 2.2)
-      buf_fmt(&t, "%s{\"pbrMetallicRoughness\":{\"baseColorFactor\":[%.4f,%.4f,%.4f,1],\"metallicFactor\":0.1,\"roughnessFactor\":0.6}}", sep, LIN(c >> 16), LIN(c >> 8), LIN(c));
-      buf_fmt(&m, "%s{\"name\":\"", sep);
-      {
-        const char *z = look_name(d, s->b[i].id);
-        for (; *z; z++) if (*z != '"' && *z != '\\' && (unsigned char)*z >= 32) buf_add(&m, z, 1);
+      int32_t q = cats_scene_mesh(o, name), t = cats_scene_material(o, name);
+      if (q < 0 || t < 0) return;
+      mesh_topo(m);
+      for (k = 0; k < 3; k++) o->material[t].color[k] = cats_to_linear((c >> (16 - 8 * k) & 255) / 255.f);
+      o->material[t].metallic = .1f, o->material[t].roughness = .6f;
+      cats_scene_node(o, name, -1, q);
+      for (j = 0; j < m->nv; j++) cats_mesh_vertex(o, q, m->v[j].x, m->v[j].y, m->v[j].z);
+      cats_mesh_attr(o, q, CATS_NORMAL);
+      for (j = 0; j < m->nt; j++) {
+        uint32_t v[3] = { (uint32_t)m->t[j].v[0], (uint32_t)m->t[j].v[1], (uint32_t)m->t[j].v[2] };
+        const float *n = m->topo->nrm + j * 9;
+        V3 z = vnorm(tri_cross(m, j));
+        int round = 0;
+        int64_t at;
+        for (k = 0; k < 3; k++) round |= z.x * n[k * 3] + z.y * n[k * 3 + 1] + z.z * n[k * 3 + 2] < .99999;
+        if ((at = cats_mesh_face(o, q, 3, v, t, round)) >= 0) memcpy(o->mesh[q].normal + at * 3, n, 9 * sizeof *n);
       }
-      buf_fmt(&m, "\",\"primitives\":[{\"attributes\":{\"POSITION\":%d,\"NORMAL\":%d},\"material\":%d}]}", n * 2, n * 2 + 1, n);
-      buf_fmt(&nd, ",{\"mesh\":%d}", n);
-      n++;
     }
-  buf_str(&j, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"bCad\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"rotation\":[-0.70710678,0,0,0.70710678],\"scale\":[0.001,0.001,0.001]");
-  for (i = 0; i < n; i++) buf_fmt(&j, "%s%d", i ? "," : ",\"children\":[", i + 1);
-  buf_fmt(&j, "%s}%s]", n ? "]" : "", nd.p ? nd.p : "");
-  if (n) {
-    buf_fmt(&j, ",\"buffers\":[{\"byteLength\":%zu}],\"bufferViews\":[", b.n);
-    buf_str(&j, v.p), buf_str(&j, "],\"accessors\":["), buf_str(&j, a.p), buf_str(&j, "],\"materials\":["), buf_str(&j, t.p), buf_str(&j, "],\"meshes\":["), buf_str(&j, m.p), buf_str(&j, "]");
-  }
-  buf_str(&j, "}");
-  while (j.n % 4) buf_str(&j, " ");
-  le32(o, 0x46546C67), le32(o, 2), le32(o, (uint32_t)(12 + 8 + j.n + (n ? 8 + b.n : 0)));
-  le32(o, (uint32_t)j.n), le32(o, 0x4E4F534A), buf_add(o, j.p, j.n);
-  if (n) le32(o, (uint32_t)b.n), le32(o, 0x004E4942), buf_add(o, b.p, b.n);
-  free(b.p), free(a.p), free(v.p), free(m.p), free(t.p), free(nd.p), free(j.p);
 }
 
 /* STEP: true surfaces wherever a face and all its edges allow it, flat facets for the rest */
@@ -6688,6 +6654,24 @@ static const char *st_num(double v) {                        /* a real number al
   else sprintf(o, "%.*s.%s", k, t, t + k);
   return o;
 }
+static const char *st_dec(double v, int d) {                 /* the same with so many places at most, and no zeros at the end */
+  static char ring[8][48];
+  static int at;
+  char *o = ring[at = (at + 1) % 8];
+  int l;
+  if (d > 12 || !(fabs(v) < 1e9)) return st_num(v);
+  l = snprintf(o, sizeof ring[0], "%.*f", MAX(d, 1), v);
+  while (o[l - 1] == '0') o[--l] = 0;
+  return strcmp(o, "-0.") ? o : "0.";
+}
+static int st_places(double size, double part) {             /* how many places keep errors below that part of the size */
+  return size > 0 ? CLAMP((int)ceil(-log10(size * part)), 1, 13) : 13;
+}
+static int st_dir(Buf *o, int *n, V3 p, double len) {        /* a direction that is good for so long a way: 1e-8 mm off at its end */
+  int d = MAX(st_places(1 / fmax(len, 1e-9), 1e-8), 6);
+  buf_fmt(o, "#%d=DIRECTION('',(%s,%s,%s));\n", ++*n, st_dec(p.x, d), st_dec(p.y, d), st_dec(p.z, d));
+  return *n;
+}
 static int st_pt(Buf *o, int *n, const char *w, V3 p) {
   buf_fmt(o, "#%d=%s('',(%s,%s,%s));\n", ++*n, w, st_num(p.x), st_num(p.y), st_num(p.z));
   return *n;
@@ -6713,15 +6697,42 @@ static void st_str(Buf *o, const char *s) {                  /* letters beyond A
   }
   if (in) buf_str(o, "\\X0\\");
 }
-static void out_step(Doc *d, uint32_t body, Buf *o) {
+int step_fine = 50000;                                       /* a mesh of more flat pieces than this goes into STEP as triangles, not as faces with edges */
+static int step_facets(const Mesh *m) {                      /* the pieces of a mesh, if that is all it is: round faces are worth keeping */
+  int i, n = 0;
+  for (i = 0; i < m->nt; i++) {
+    int k = m->s[m->t[i].s].kind;
+    if (k != SF_PLANE && k != SF_FREE) return 0;
+    n = MAX(n, m->t[i].g + 1);
+  }
+  return n;
+}
+static int step_tris(const Mesh *m, Buf *o, int *n) {        /* AP242: a table of points and the numbers of the corners */
+  V3 e = vsub(m->hi, m->lo);
+  int i, k, d = st_places(fmax(e.x, fmax(e.y, e.z)), 1e-7);
+  buf_fmt(o, "#%d=COORDINATES_LIST('',%d,(", ++*n, m->nv);
+  for (i = 0; i < m->nv; i++) buf_fmt(o, "%s(%s,%s,%s)", !i ? "" : i % 8 ? "," : ",\n", st_dec(m->v[i].x, d), st_dec(m->v[i].y, d), st_dec(m->v[i].z, d));
+  buf_fmt(o, "));\n#%d=TRIANGULATED_FACE('',#%d,%d,(),$,(),(", *n + 1, *n, m->nv);
+  ++*n;
+  for (i = 0; i < m->nt; i++) {
+    buf_str(o, !i ? "(" : i % 8 ? ",(" : ",\n(");
+    for (k = 0; k < 3; k++) buf_fmt(o, k ? ",%d" : "%d", m->t[i].v[k] + 1);
+    buf_str(o, ")");
+  }
+  buf_str(o, "));\n");
+  return *n;
+}
+static int out_step(Doc *d, uint32_t body, Buf *o) {         /* how many bodies went as triangles */
   const State *s = doc_state(d);
-  int n = 20, i, j, k, *solids = NULL, ns = 0, *sty = NULL, nst = 0;
+  int n = 20, i, j, k, *solids = NULL, ns = 0, *sty = NULL, nst = 0, *tess = NULL, nt = 0, fine = 0;
   double tol = 1e-5;
   char date[32];
   time_t now = time(NULL);
   strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", gmtime(&now));
-  buf_fmt(o, "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('bCad model'),'2;1');\nFILE_NAME('model.step','%s',(''),(''),'bCad','bCad','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n", date);
-  buf_str(o, "#1=APPLICATION_CONTEXT('automotive design');\n#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n#3=PRODUCT_CONTEXT('',#1,'mechanical');\n#4=PRODUCT('part','part','',(#3));\n#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n#7=PRODUCT_DEFINITION('design','',#5,#6);\n#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n#9=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#4));\n"
+  for (i = 0; i < s->n; i++) fine |= wanted(d, &s->b[i], body) && step_facets(s->b[i].m) > step_fine;
+  buf_fmt(o, "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('bCad model'),'2;1');\nFILE_NAME('model.step','%s',(''),(''),'bCad','bCad','');\nFILE_SCHEMA(('%s'));\nENDSEC;\nDATA;\n", date, fine ? "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }" : "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }");
+  buf_str(o, fine ? "#1=APPLICATION_CONTEXT('managed model based 3d engineering');\n#2=APPLICATION_PROTOCOL_DEFINITION('international standard','ap242_managed_model_based_3d_engineering',2014,#1);\n" : "#1=APPLICATION_CONTEXT('automotive design');\n#2=APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1);\n");
+  buf_str(o, "#3=PRODUCT_CONTEXT('',#1,'mechanical');\n#4=PRODUCT('part','part','',(#3));\n#5=PRODUCT_DEFINITION_FORMATION('','',#4);\n#6=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n#7=PRODUCT_DEFINITION('design','',#5,#6);\n#8=PRODUCT_DEFINITION_SHAPE('','',#7);\n#9=PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#4));\n"
           "#10=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n#11=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n#12=(NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT());\n#14=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13)) GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12)) REPRESENTATION_CONTEXT('',''));\n");
   k = st_axis(o, &n, v3(0, 0, 0), v3(0, 0, 1), v3(1, 0, 0));
   PUSH(solids, ns, k);
@@ -6729,7 +6740,17 @@ static void out_step(Doc *d, uint32_t body, Buf *o) {
       Mesh *m = s->b[i].m;
       SEdge *E = NULL;
       SFace *F = NULL;
-      int ne = 0, nf = 0, *vp = xalloc(sizeof(int) * (size_t)(m->nv + 1)), *ep, *fp;
+      int ne = 0, nf = 0, *vp, *ep, *fp;
+      double size = vlen(vsub(m->hi, m->lo));
+      if (step_facets(m) > step_fine) {
+        k = step_tris(m, o, &n);
+        buf_fmt(o, "#%d=%s('", ++n, m->open ? "TESSELLATED_SHELL" : "TESSELLATED_SOLID");
+        st_str(o, doc_look(d, s->b[i].id)->name);
+        buf_fmt(o, "',(#%d),$);\n", k);
+        PUSH(tess, nt, n);
+        goto style;
+      }
+      vp = xalloc(sizeof(int) * (size_t)(m->nv + 1));
       step_faces(m, &E, &ne, &F, &nf, &tol);
       ep = xalloc(sizeof(int) * (size_t)(ne + 1));
       fp = xalloc(sizeof(int) * (size_t)(nf + 1));
@@ -6764,7 +6785,7 @@ static void out_step(Doc *d, uint32_t body, Buf *o) {
         }
         else {
           V3 e = vsub(m->v[v[1]], m->v[v[0]]);
-          int a = st_pt(o, &n, "CARTESIAN_POINT", m->v[v[0]]), b = st_pt(o, &n, "DIRECTION", vnorm(e));
+          int a = vp[v[0]] - 1, b = st_dir(o, &n, vnorm(e), vlen(e));
           buf_fmt(o, "#%d=VECTOR('',#%d,1.);\n", ++n, b);
           buf_fmt(o, "#%d=LINE('',#%d,#%d);\n", n + 1, a, n);
           n++;
@@ -6816,7 +6837,13 @@ static void out_step(Doc *d, uint32_t body, Buf *o) {
         }
         {
           Frame fr = frame_of(f->o, f->ax);
-          int a = st_axis(o, &n, fr.o, fr.z, fr.x);
+          int a, at = !f->n ? -1 : f->e[0] > 0 ? E[f->e[0] - 1].a : E[-f->e[0] - 1].b;
+          if (f->kind == SF_PLANE && at >= 0 && fabs(vdot(fr.z, vsub(m->v[at], fr.o))) < 1e-9 * size) {      /* a corner is place enough */
+            int z = st_dir(o, &n, fr.z, size);
+            buf_fmt(o, "#%d=AXIS2_PLACEMENT_3D('',#%d,#%d,$);\n", ++n, vp[at] - 1, z);
+            a = n;
+          }
+          else a = st_axis(o, &n, fr.o, fr.z, fr.x);
           if (f->kind == SF_CYL) buf_fmt(o, "#%d=CYLINDRICAL_SURFACE('',#%d,%s);\n", ++n, a, st_num(f->r));
           else if (f->kind == SF_CONE) buf_fmt(o, "#%d=CONICAL_SURFACE('',#%d,%s,%s);\n", ++n, a, st_num(f->r), st_num(f->r2));
           else if (f->kind == SF_SPHERE) buf_fmt(o, "#%d=SPHERICAL_SURFACE('',#%d,%s);\n", ++n, a, st_num(f->r));
@@ -6842,6 +6869,8 @@ static void out_step(Doc *d, uint32_t body, Buf *o) {
       }
       ++n;
       PUSH(solids, ns, n);
+      free(vp), free(ep), free(fp);
+style:
       {
         uint32_t c = doc_look(d, s->b[i].id)->color;
         buf_fmt(o, "#%d=COLOUR_RGB('',%s,%s,%s);\n", n + 1, st_num((c >> 16 & 255) / 255.), st_num((c >> 8 & 255) / 255.), st_num((c & 255) / 255.));
@@ -6851,19 +6880,19 @@ static void out_step(Doc *d, uint32_t body, Buf *o) {
       }
       free(E);
       free(F);
-      free(vp);
-      free(ep);
-      free(fp);
     }
   buf_fmt(o, "#13=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(%s),#10,'distance_accuracy_value','');\n", st_num(tol * 1.05));
-  buf_fmt(o, "#%d=ADVANCED_BREP_SHAPE_REPRESENTATION('',(", ++n);
-  for (i = 0; i < ns; i++) buf_fmt(o, "%s#%d", i ? "," : "", solids[i]);
-  buf_fmt(o, "),#14);\n#%d=SHAPE_DEFINITION_REPRESENTATION(#8,#%d);\n", n + 1, n);
-  buf_fmt(o, "#%d=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(", n + 2);
+  for (k = 0; k < 2; k++) if (k ? nt : ns > 1 || !nt) {
+      buf_fmt(o, "#%d=%s('',(", ++n, k ? "TESSELLATED_SHAPE_REPRESENTATION" : "ADVANCED_BREP_SHAPE_REPRESENTATION");
+      for (i = 0; i < (k ? nt : ns); i++) buf_fmt(o, "%s#%d", i ? "," : "", k ? tess[i] : solids[i]);
+      buf_fmt(o, "),#14);\n#%d=SHAPE_DEFINITION_REPRESENTATION(#8,#%d);\n", n + 1, n);
+      n++;
+    }
+  buf_fmt(o, "#%d=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(", n + 1);
   for (i = 0; i < nst; i++) buf_fmt(o, "%s#%d", i ? "," : "", sty[i]);
   buf_str(o, "),#14);\nENDSEC;\nEND-ISO-10303-21;\n");
-  free(solids);
-  free(sty);
+  free(solids), free(sty), free(tess);
+  return nt;
 }
 
 static int out_dxf(Doc *d, uint32_t id, Buf *o) {            /* the curves of a sketch */
@@ -8082,7 +8111,7 @@ unsigned char *doc_picture(Doc *d, int w, int h, V3 from, uint32_t body) {
 int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) {
   Buf o = {0};
   const State *s = doc_state(d);
-  int i, any = 0, ok = 1;
+  int i, any = 0, ok = 1, fine = 0;
   *err = 0;
   for (i = 0; i < s->n; i++) any |= wanted(d, &s->b[i], body) && s->b[i].m->nt;
   if (ext_is(path, "bcad")) return doc_save(d, path, err, cap_);
@@ -8090,11 +8119,15 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
     if (!out_dxf(d, body, &o)) snprintf(err, cap_, "書き出すスケッチがありません");
   }
   else if (!any) snprintf(err, cap_, "書き出すボディがありません");
-  else if (ext_is(path, "stl")) out_stl(d, body, &o);
-  else if (ext_is(path, "obj")) out_obj(d, body, &o);
-  else if (ext_is(path, "3mf")) out_3mf(d, body, &o);
-  else if (ext_is(path, "glb")) out_glb(d, body, &o);
-  else if (ext_is(path, "step") || ext_is(path, "stp")) out_step(d, body, &o);
+  else if (mesh_format(path, 1) >= 0) {
+    cats_scene q;
+    doc_scene(d, body, &q);
+    if (q.err) snprintf(err, cap_, "メモリーが足りません");
+    else mesh_save(path, &q, err, cap_);
+    cats_scene_free(&q);
+    return !*err;
+  }
+  else if (ext_is(path, "step") || ext_is(path, "stp")) fine = out_step(d, body, &o);
   else if (ext_is(path, "png") && !export_drawing) {
     unsigned char *p = doc_picture(d, 1000, 750, picture_from, body);
     stbi_write_png_to_func(png_put, &o, 1000, 750, 3, p, 3000);
@@ -8114,9 +8147,10 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
     }
     sheet_free(&h);
   }
-  else snprintf(err, cap_, "書き出せるのは step stl 3mf obj glb svg pdf png dxf bcad です");
+  else snprintf(err, cap_, "書き出せるのは step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad です");
   if (!*err && !(ok = file_write(path, o.p, o.n))) snprintf(err, cap_, "%s に書き込めません", path);
   free(o.p);
+  if (!*err && fine) return snprintf(err, cap_, "細かい %d 個は、面ではなく三角形の集まり (STEP AP242) で書き出しました", fine), 1;
   return !*err;
 }
 
@@ -8174,11 +8208,6 @@ static Mesh *mesh_faces(TB *b) {                             /* find the faces: 
   mesh_close(m);
   mesh_groups(m);
   return m;
-}
-static float rdf(const unsigned char *p) {
-  union { float f; uint32_t u; } x;
-  x.u = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-  return x.f;
 }
 static void dxf_seg(Sketch *s, const int *q, double bulge) {
   V2 a = spt(s, q[0]), b = spt(s, q[1]), c;
@@ -9478,9 +9507,38 @@ static int st_colour(const Step *S, int id, int deep) {      /* the first colour
   }
   return -1;
 }
+static Mesh *st_tess(const Step *S, int l) {                  /* the faces of AP242 that are only triangles */
+  TB b = {0};
+  for (; l >= 0; l = S->n[l].next) {
+    int id = sn_id(S, l), k = sn_rec(S, id, "TRIANGULATED_FACE"), many = 0, set = 0, cl, p, q, t, at = b.nv, nv, np = 0, *pn = NULL, way;
+    if (k < 0) k = sn_rec(S, id, "TRIANGULATED_SURFACE_SET"), set = k >= 0;
+    if (k < 0) k = sn_rec(S, id, "COMPLEX_TRIANGULATED_FACE"), many = k >= 0;
+    if (k < 0) k = sn_rec(S, id, "COMPLEX_TRIANGULATED_SURFACE_SET"), many = set = k >= 0;
+    cl = sn_rec(S, sn_ref(S, k, 1), "COORDINATES_LIST");
+    if (k < 0 || cl < 0 || (p = sn_arg(S, cl, 2)) < 0) continue;
+    for (p = S->n[p].kid; p >= 0; p = S->n[p].next) tb_v(&b, vmul(v3(sn_num(S, sn_arg(S, p, 0)), sn_num(S, sn_arg(S, p, 1)), sn_num(S, sn_arg(S, p, 2))), S->unit));
+    nv = b.nv - at;
+    if ((p = sn_arg(S, k, set ? 4 : 5)) >= 0) for (p = S->n[p].kid; p >= 0; p = S->n[p].next) PUSH(pn, np, (int)CLAMP(sn_num(S, p), 0, 2e9));
+    for (way = 0; way <= many; way++) if ((t = sn_arg(S, k, (set ? 5 : 6) + way)) >= 0) for (t = S->n[t].kid; t >= 0; t = S->n[t].next) {      /* triangles; or strips, then fans */
+        int v[3] = {0}, i = 0;
+        for (q = S->n[t].kid; q >= 0; q = S->n[q].next, i++) {
+          int w = (int)CLAMP(sn_num(S, q), 0, 2e9) - 1;
+          w = np ? w >= 0 && w < np ? pn[w] - 1 : -1 : w;
+          if (w < 0 || w >= nv) break;
+          if (i > 2) v[way || !(i & 1) ? 1 : 0] = v[2];     /* every other one of a strip is turned */
+          v[MIN(i, 2)] = w;
+          if (i >= 2) tb_t(&b, at + v[0], at + v[1], at + v[2], 0);
+        }
+      }
+    free(pn);
+  }
+  if (b.nt) return mesh_faces(&b);
+  free(b.v), free(b.t);
+  return NULL;
+}
 static void st_item(SRead *R, int id, const Mat *x, int name) {
   Step *S = R->S;
-  static const char *const solid[] = { "MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "SHELL_BASED_SURFACE_MODEL", "FACE_BASED_SURFACE_MODEL" };
+  static const char *const solid[] = { "MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "FACETED_BREP", "SHELL_BASED_SURFACE_MODEL", "FACE_BASED_SURFACE_MODEL", "TESSELLATED_SOLID", "TESSELLATED_SHELL" };
   int k = -1, i, *sh = NULL, n = 0;
   Mesh *m;
   Feat *f;
@@ -9491,8 +9549,8 @@ static void st_item(SRead *R, int id, const Mat *x, int name) {
     int l = sn_arg(S, k, 1), bad = 0;
     if (sn_id(S, l)) PUSH(sh, n, sn_id(S, l));
     if (i == 2 && sn_arg(S, k, 2) >= 0) for (l = S->n[sn_arg(S, k, 2)].kid; l >= 0; l = S->n[l].next) PUSH(sh, n, sn_id(S, l));
-    if (i >= 4 && l >= 0) for (l = S->n[l].kid; l >= 0; l = S->n[l].next) PUSH(sh, n, sn_id(S, l));
-    m = st_solid(S, sh, n, &bad);
+    if ((i == 4 || i == 5) && l >= 0) for (l = S->n[l].kid; l >= 0; l = S->n[l].next) PUSH(sh, n, sn_id(S, l));
+    m = i > 5 ? st_tess(S, l >= 0 ? S->n[l].kid : -1) : st_solid(S, sh, n, &bad);
     free(sh);
     R->bad += bad;
     PUSH(R->ms, R->nms, m);
@@ -10623,12 +10681,78 @@ static int import_freecad(Doc *doc, const unsigned char *z, size_t zn, char *err
   free(d.f), free(d.o.p), free(s), free(g);
   return ok;
 }
+static int import_mesh(Doc *d, const char *path, const unsigned char *b, size_t n, char *err, size_t cap_) {      /* one step for each object that has a shape */
+  cats_scene s;
+  uint32_t i, j, k, hidden = 0, smooth = 0, *t, *use, shown = 0;
+  int made = 0, more = 0;
+  size_t l;
+  if (!mesh_load(path, b, n, &s, err, cap_)) return 0;
+  for (i = 0; i < s.nnode; i++) shown += cats__shown(&s, i);
+  for (i = 0; i < s.nnode; i++) if (s.node[i].mirror && (cats__shown(&s, i) || !shown)) cats_scene_mirror(&s, i);
+  cats_scene_convert(&s, CATS_UP_Z, .001);                   /* what has no unit is taken as millimetres */
+  use = xalloc(sizeof *use * ((size_t)s.nmaterial + 1));
+  for (i = 0; i < s.nnode && !s.err; i++) {
+    const cats_node *q = &s.node[i];
+    const cats_mesh *m = q->mesh < 0 ? NULL : &s.mesh[q->mesh];
+    double w[12], p[3];
+    TB o = {0};
+    Feat *f;
+    if (!m || !m->nf) continue;
+    if (shown && !cats__shown(&s, i)) {
+      hidden++;
+      continue;
+    }
+    if (made >= 2000) {
+      more++;
+      continue;
+    }
+    smooth += q->subdiv > 0;
+    cats_scene_world(&s, i, w);
+    memset(use, 0, sizeof *use * ((size_t)s.nmaterial + 1));
+    for (j = 0; j < m->nv; j++) {
+      cats_mat_pt(w, m->pos + (size_t)j * 3, p);
+      tb_v(&o, isfinite(p[0]) && isfinite(p[1]) && isfinite(p[2]) ? v3(p[0], p[1], p[2]) : v3(0, 0, 0));
+    }
+    t = xalloc(sizeof *t * 3 * cats_mesh_most(m));
+    for (j = 0; j < m->nf; j++) {
+      uint32_t c = cats_mesh_tris(m, j, t);
+      int turn = cats_mat_det(w) < 0;
+      for (k = 0; k < c; k++) tb_t(&o, (int)m->corner[t[k * 3]], (int)m->corner[t[k * 3 + (turn ? 2 : 1)]], (int)m->corner[t[k * 3 + (turn ? 1 : 2)]], 0);
+      if (m->mat[j] >= 0) use[m->mat[j]] += c;
+    }
+    free(t);
+    if (!o.nt) {
+      free(o.v), free(o.t);
+      continue;
+    }
+    f = doc_add(d, F_MESH);
+    f->mesh = mesh_faces(&o);
+    if (f->mesh->nt) made++;
+    if (!ext_is(path, "stl") && !ext_is(path, "ply") && !ext_is(path, "off")) {         /* these have no names */
+      Look *k_ = doc_look(d, f->id);
+      const char *name = *q->name ? q->name : m->name;
+      if (*name) cats__name(f->name, sizeof f->name, name, strlen(name)), cats__name(k_->name, sizeof k_->name, name, strlen(name));
+      for (j = k = 0; j < s.nmaterial; j++) if (use[j] > use[k]) k = j;
+      if (s.nmaterial && use[k] && s.material[k].picture < 0) k_->color = cats__byte(cats_to_srgb(s.material[k].color[0])) << 16 | cats__byte(cats_to_srgb(s.material[k].color[1])) << 8 | cats__byte(cats_to_srgb(s.material[k].color[2]));
+    }
+  }
+#define NOTE(...) l = strlen(err), snprintf(err + l, cap_ - l, "%s", l ? "。" : ""), l = strlen(err), snprintf(err + l, cap_ - l, __VA_ARGS__)
+  if (s.err) snprintf(err, cap_, "メモリーが足りません");
+  else if (made) {
+    if (hidden) { NOTE("隠してある %u 個は読み込んでいません", (unsigned)hidden); }
+    if (s.skipped) { NOTE("曲線や文字など、面でない %u 個は読み込んでいません", (unsigned)s.skipped); }
+    if (smooth) { NOTE("%u 個の細分割は適用していません", (unsigned)smooth); }
+    if (more) { NOTE("多すぎるため %d 個を省きました", more); }
+  }
+#undef NOTE
+  free(use), cats_scene_free(&s);
+  return made > 0;
+}
 int doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap_) {
-  size_t n = 0, i;
+  size_t n = 0;
   unsigned char *b = file_read(path, &n);
-  char *s = (char *)b, *q;
-  TB t = {0};
-  int k, ok = 0, k0 = 0;
+  char *s = (char *)b;
+  int ok = 0, k0 = 0;
   if (cap_) *err = 0;
   if (!b) {
     snprintf(err, cap_, "%s を開けません", path);
@@ -10671,57 +10795,9 @@ int doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap_) {
     free(b);
     return ok;
   }
-  if (ext_is(path, "stl") && n >= 84 && n >= 84 + 50 * (size_t)((uint32_t)b[80] | (uint32_t)b[81] << 8 | (uint32_t)b[82] << 16 | (uint32_t)b[83] << 24) && (b[80] | b[81] | b[82] | b[83])) {
-    for (i = 84; i + 50 <= n; i += 50) {
-      for (k = 0; k < 3; k++) tb_v(&t, v3(rdf(b + i + 12 + k * 12), rdf(b + i + 16 + k * 12), rdf(b + i + 20 + k * 12)));
-      tb_t(&t, t.nv - 3, t.nv - 2, t.nv - 1, 0);
-    }
-  }
-  else if (ext_is(path, "stl")) {
-    for (q = s; (q = strstr(q, "vertex")); ) {
-      double x, y, z;
-      q += 6;
-      if (sscanf(q, "%lf %lf %lf", &x, &y, &z) != 3) break;
-      tb_v(&t, v3(x, y, z));
-      if (t.nv % 3 == 0) tb_t(&t, t.nv - 3, t.nv - 2, t.nv - 1, 0);
-    }
-  }
-  else if (ext_is(path, "obj")) {
-    for (q = s; *q; q += strcspn(q, "\n"), q += *q == '\n') {
-      if (q[0] == 'v' && q[1] == ' ') {
-        double x = 0, y = 0, z = 0;
-        sscanf(q + 2, "%lf %lf %lf", &x, &y, &z);
-        tb_v(&t, v3(x, y, z));
-      }
-      else if (q[0] == 'f' && q[1] == ' ') {
-        int p[3], c = 0, x;
-        char *w = q + 2;
-        while (*w && *w != '\n' && *w != '\r') {
-          x = (int)strtol(w, &w, 10);
-          if (x < 0) x += t.nv + 1;
-          if (x < 1 || x > t.nv) break;
-          if (c < 2) p[c++] = x - 1;
-          else {
-            tb_t(&t, p[0], p[1], x - 1, 0);
-            p[1] = x - 1;
-          }
-          while (*w && *w != ' ' && *w != '\n' && *w != '\r') w++;
-          while (*w == ' ') w++;
-        }
-      }
-    }
-  }
-  else snprintf(err, cap_, "読み込めるのは bcad step fcstd brep stl obj dxf です");
-  for (i = 0; i < (size_t)t.nv; i++) if (!isfinite(t.v[i].x) || !isfinite(t.v[i].y) || !isfinite(t.v[i].z)) t.v[i] = v3(0, 0, 0);
-  if (t.nt) {
-    Feat *f = doc_add(d, F_MESH);
-    f->mesh = mesh_faces(&t);
-    ok = f->mesh->nt > 0;
-  }
+  if (mesh_format(path, 0) >= 0) ok = import_mesh(d, path, b, n, err, cap_);
+  else snprintf(err, cap_, "読み込めるのは bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf です");
   if (!ok && !*err) snprintf(err, cap_, "形が見つかりません");
-  free(t.v);
-  free(t.t);
-  free(t.s);
   free(b);
   return ok;
 }

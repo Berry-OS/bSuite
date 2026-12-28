@@ -2603,7 +2603,7 @@ static void import_file(const char *path) {
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_open, (int kind), {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = (kind == 1 ? "" : ".bcad,") + '.step,.stp,.fcstd,.FCStd,.brep,.brp,.stl,.obj,.dxf';
+  const i = document.createElement('input'); i.type = 'file'; i.accept = (kind == 1 ? "" : ".bcad,") + '.step,.stp,.fcstd,.FCStd,.brep,.brp,.stl,.3mf,.obj,.glb,.gltf,.fbx,.dae,.3ds,.blend,.ply,.off,.dxf';
   i.onchange = async () => { if (!i.files[0]) return; const p = '/' + i.files[0].name.replaceAll('/', '_'); FS.writeFile(p, new Uint8Array(await i.files[0].arrayBuffer())); const n = lengthBytesUTF8(p) + 1, q = _malloc(n); stringToUTF8(p, q, n); _web_opened(q); _free(q); };
   i.click();
 });
@@ -2644,12 +2644,18 @@ static void export_to(const char *path) {
   if (!ok) info("書き出せません", err);
   else {
     web_download(path);
-    toast("書き出しました");
+    toast(*err ? err : "書き出しました");
   }
 }
 #ifndef _WIN32
 static char g_dir[1024], g_files[500][256];
 static int g_nfiles;
+static int openable(const char *p) {
+  static const char *const x[] = { "bcad", "step", "stp", "fcstd", "brep", "brp", "stl", "3mf", "obj", "glb", "gltf", "fbx", "dae", "3ds", "blend", "ply", "off", "dxf" };
+  int i;
+  for (i = 0; i < COUNT(x); i++) if (same_ext(p, x[i])) return 1;
+  return 0;
+}
 static void files_dialog(const char *name) {                 /* our own file browser, where the system has none for us */
   Buf o = {0};
   struct stat st;
@@ -2673,7 +2679,7 @@ static void files_dialog(const char *name) {                 /* our own file bro
     if (e->d_name[0] == '.') continue;
     snprintf(p, sizeof p, "%s/%s", g_dir, e->d_name);
     dir = !stat(p, &st) && S_ISDIR(st.st_mode);
-    if (dir || same_ext(p, "bcad") || same_ext(p, "step") || same_ext(p, "stp") || same_ext(p, "fcstd") || same_ext(p, "brep") || same_ext(p, "brp") || same_ext(p, "stl") || same_ext(p, "obj") || same_ext(p, "dxf")) snprintf(g_files[g_nfiles++], 256, "%.250s%s", e->d_name, dir ? "/" : "");
+    if (dir || openable(p)) snprintf(g_files[g_nfiles++], 256, "%.250s%s", e->d_name, dir ? "/" : "");
   }
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
@@ -2712,7 +2718,7 @@ static void ask_file(int kind, const char *ext) {
     NSSavePanel *p = out ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    p.allowedFileTypes = out ? @[ [NSString stringWithUTF8String:ext] ] : @[ @"bcad", @"step", @"stp", @"fcstd", @"brep", @"brp", @"stl", @"obj", @"dxf" ];
+    p.allowedFileTypes = out ? @[ [NSString stringWithUTF8String:ext] ] : @[ @"bcad", @"step", @"stp", @"fcstd", @"brep", @"brp", @"stl", @"3mf", @"obj", @"glb", @"gltf", @"fbx", @"dae", @"3ds", @"blend", @"ply", @"off", @"dxf" ];
 #pragma clang diagnostic pop
     if (out) p.nameFieldStringValue = [NSString stringWithUTF8String:name];
     if ([p runModal] == NSModalResponseOK && p.URL) picked(p.URL.fileSystemRepresentation);
@@ -2734,7 +2740,7 @@ static void ask_file(int kind, const char *ext) {
     o.nMaxFile = 1024;
     o.lpstrDefExt = out ? we : NULL;
     o.Flags = OFN_NOCHANGEDIR | (out ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-    o.lpstrFilter = out ? L"All files\0*.*\0" : L"bCad, STEP, FreeCAD, STL, OBJ, DXF\0*.bcad;*.step;*.stp;*.fcstd;*.brep;*.brp;*.stl;*.obj;*.dxf\0All files\0*.*\0";
+    o.lpstrFilter = out ? L"All files\0*.*\0" : L"bCad, STEP, FreeCAD, 3D, DXF\0*.bcad;*.step;*.stp;*.fcstd;*.brep;*.brp;*.stl;*.3mf;*.obj;*.glb;*.gltf;*.fbx;*.dae;*.3ds;*.blend;*.ply;*.off;*.dxf\0All files\0*.*\0";
     ok = out ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o);
     if (ok && WideCharToMultiByte(CP_UTF8, 0, f, -1, u, sizeof u, NULL, NULL)) picked(u);
   }
@@ -2762,8 +2768,8 @@ static int guard(const char *then) {                         /* 1 = go ahead, 0 
 }
 
 /* ── larger dialogs ────────────────────────────────────────────────── */
-static const struct { const char *ext, *label; int draw; } ex_fmt[] = { { "step", "STEP (ほかの CAD)", 0 }, { "stl", "STL (3D プリント)", 0 }, { "3mf", "3MF (3D プリント、色つき)", 0 }, { "obj", "OBJ", 0 }, { "glb", "GLB (3D 表示)", 0 }, { "png", "PNG 画像", 0 }, { "dxf", "DXF (スケッチ)", 0 }, { "pdf", "PDF 図面", 1 }, { "svg", "SVG 図面", 1 }, { "dxf", "DXF 図面", 1 }, { "png", "PNG 図面", 1 } };
-#define EX_DRAW 7
+static const struct { const char *ext, *label; int draw; } ex_fmt[] = { { "step", "STEP (ほかの CAD)", 0 }, { "stl", "STL (3D プリント)", 0 }, { "3mf", "3MF (3D プリント、色つき)", 0 }, { "obj", "OBJ", 0 }, { "glb", "GLB (3D 表示)", 0 }, { "gltf", "glTF", 0 }, { "fbx", "FBX", 0 }, { "dae", "COLLADA (DAE)", 0 }, { "blend", "Blender", 0 }, { "ply", "PLY", 0 }, { "off", "OFF", 0 }, { "png", "PNG 画像", 0 }, { "dxf", "DXF (スケッチ)", 0 }, { "pdf", "PDF 図面", 1 }, { "svg", "SVG 図面", 1 }, { "dxf", "DXF 図面", 1 }, { "png", "PNG 図面", 1 } };
+#define EX_DRAW 13
 static void export_dialog(void) {
   Buf o = {0};
   int i;
@@ -5300,7 +5306,7 @@ static int app_main(int argc, char **argv) {
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
       puts("bcad [模型.bcad]\n"
-           "bcad --convert 入力 出力...  (bcad step fcstd brep stl obj dxf → step stl 3mf obj glb svg pdf png dxf bcad)\n"
+           "bcad --convert 入力 出力...  (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\n"
            "bcad --info 模型.bcad        体積、質量、大きさ、エラーを JSON で出力\n"
            "bcad --refs 模型.bcad        面とエッジの名前も出力 (.bcad に書く参照)\n"
            "bcad --clash 模型.bcad       --info に部品表と部品どうしの干渉を加える\n"
@@ -5346,6 +5352,7 @@ static int app_main(int argc, char **argv) {
       fprintf(stderr, "%s\n", err);
       return 1;
     }
+    if (*err) fprintf(stderr, "%s\n", err), *err = 0;        /* read, with a remark */
     for (i = 0; i < nset; i++) {
       char n[32];
       s = strchr(set[i], '=');
@@ -5360,10 +5367,11 @@ static int app_main(int argc, char **argv) {
     doc_rebuild(D);
     for (i = 0; i < D->npar; i++) if (*D->par[i].err) fprintf(stderr, "%s: %s\n", D->par[i].name, D->par[i].err), rc = 1;
     for (i = 0; i < D->marker; i++) if (*D->f[i].err) fprintf(stderr, "%s (%u): %s\n", D->f[i].name, D->f[i].id, D->f[i].err), rc = 1;
-    for (i = 0; i < nout; i++) if (!doc_export(D, out[i], 0, err, sizeof err)) {
-        fprintf(stderr, "%s\n", err);
-        return 1;
-      }
+    for (i = 0; i < nout; i++) {
+      int ok = doc_export(D, out[i], 0, err, sizeof err);
+      if (*err) fprintf(stderr, "%s\n", err), *err = 0;
+      if (!ok) return 1;
+    }
     if (inf & 1) {
       char *t = doc_info(refs, clash);
       fputs(t, stdout);

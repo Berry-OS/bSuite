@@ -35,8 +35,8 @@ Copyright (c) 2026 Yuichiro Nakada / MPL-2.0
 - マテリアル: Principled BSDF を含むシェーダーノード。値は一覧で編集し、ノードのつなぎ替えは Python で行います
 - アニメーション: キーフレーム、親子、コンストレイント (トラック、位置・回転・拡縮コピー、パスに追従)
 - レンダリング: CPU のパストレーサー。ポイント、サン、スポット、エリアの各ライト、空、環境画像、被写界深度、連番 PNG
-- 読み込み: glTF / GLB、OBJ、STL、PLY、STEP、FreeCAD (FCStd)、bCad
-- 書き出し: GLB、OBJ、STL、PLY、PNG
+- 読み込み: Blender (2.4 〜 5 の `.blend`)、glTF / GLB、VRM、VRoid Studio(`.vroid`。同じフォルダーに同じ名前で書き出した `.vrm` が必要)、FBX、OBJ、STL、PLY、3MF、COLLADA (DAE)、3DS、OFF、STEP、FreeCAD (FCStd)、bCad
+- 書き出し: GLB、glTF、`.blend`、FBX、OBJ、STL、PLY、3MF、COLLADA (DAE)、OFF、PNG
 
 保存形式 `.b3d` は gzip で圧縮した JSON です (`zcat 作品.b3d` で読めます)。形状の数値は小さくまとめて入れます。4096 頂点以上の形状の座標は Blender と同じくらいの細かさ (24 ビット) に丸め、ほかは一切変えません。圧縮していない以前の `.b3d` も開けますが、新しい `.b3d` は以前の b3D では開けません。
 
@@ -81,6 +81,29 @@ Blender 用の [blender-mcp](https://github.com/ahujasid/blender-mcp) が手を�
 
 `bpy.data`、`bpy.context`、`bpy.ops`、`bmesh`、`mathutils` のうち、上の機能にあたる部分が動きます。Blender の台本がすべて動くわけではありません。
 
+### VRoid Studio のキャラクター
+
+`.vrm`(0.x と 1.0)は、ほかの形式と同じように開けます。輪郭線の付いた絵のような質感で、服ごとに別のオブジェクトになり、腕を下ろして立ちます。b3D には骨がないので、ポーズと表情は読み込むときに選びます。
+
+    bpy.ops.import_scene.vrm(filepath="mai.vrm", pose="chest", face={"happy": .3, "aa": .5}, height=1.64)
+    bpy.ops.import_scene.vrm(filepath="mai.vrm", pose={"base": "stand", "head": (0, 20, 0), "rightFingers": (0, 0, 60)})
+
+pose は `t a stand wave chest sit`、または VRM の骨の名前ごとの角度(度。本人の左・上・正面の軸まわり)。`leftFingers` や `rightThumb` は指をまとめて曲げます。face は VRM の表情の名前か、形ひとつずつの名前(`Fcl_MTH_Joy` など)。`outline=False` で輪郭線なし、`light`(0〜1、ふつうは .7)は自分で光る割合です。髪・スカート・袖は、再生するとはじめから揺れます。ファイルの揺れ骨(スプリングボーン)に付いた部分へ、`CLOTH` モディファイアが自動で付くためです。`wind`(m/s、ふつうは 2)はそよ風の強さ、`sway=False` で揺れなしです。
+
+モジュール `vroid` は、VRoid Studio 2 の `.vroid` を VRoid Studio なしで書き換えます。スライダー・色・絵を変え、別のモデルからパーツを移せます。
+
+    import vroid
+    m = vroid.VRoid("a.vroid")
+    print(m.dump())                                        # すべてのパーツと設定
+    m["Hair"]["OverlayColor"] = "#3e3536"                  # 髪全体の基本色
+    m["Onepiece"]["SkirtLength"] = 80                      # 服は 0〜100、体と顔は 0〜1
+    m["Shoes"].set_image("MainImage", "shoes.png")
+    m.put(vroid.VRoid("b.vroid")["Iris"])                  # 同じ種類のものと入れ替え
+    m["Shoes"].save("shoes.vroidcustomitem", name="靴")    # VRoid Studio の「インポート」や put() で読めます
+    m.save("c.vroid")
+
+`put(part, another=True)` はアクセサリーをもう一つ足し、`place(bone, location, rotation, scale)` は位置を変えます。`.vrm` にするには、`.vroid` を VRoid Studio で開いて書き出します。`.vroid` の形式は公開されていないので、元のファイルは残しておいてください。
+
 ## コマンドライン
 
     b3d --convert 作品.b3d 作品.glb 作品.png --size 1280x720 --samples 128
@@ -88,7 +111,7 @@ Blender 用の [blender-mcp](https://github.com/ahujasid/blender-mcp) が手を�
     b3d --convert 作品.b3d cut_####.png --frames 1-96      # 連番。前のコマの光を使い回すので、1 枚ずつ描くよりずっと速い (--alone で使い回さない)
     b3d --convert 作品.b3d 作品.png --device cpu           # GPU を使わない
 
-OpenGL 4.3 が使える Linux と Windows では、光線が何に当たるかを GPU (複数あれば全部) が調べ、その間に CPU が質感を計算します。絵は同じです。macOS・スマートフォン・Web では CPU だけで描きます。スクリプトでは `scene.cycles.device = 'CPU'` か `'GPU'` (最初はこちら) で選べます。
+OpenGL 4.3 が使える Linux と Windows では、ノードの質感も含めて光の計算をすべて GPU (複数あれば全部) が行い、CPU は次のコマの準備と前のコマの仕上げだけをします。絵は同じです。新しい構成のマテリアルは、GPU 用のプログラムを作るため初回だけ数秒かかります。CPU のスレッドは、連番では実コアの数、1 枚の絵では全部を使います。`--threads 24` のように変えられます (GPU がないときは多いほうが速いことがあります)。macOS・スマートフォン・Web では CPU だけで描きます。スクリプトでは `scene.cycles.device = 'CPU'` か `'GPU'` (最初はこちら) で選べます。
     b3d --info 作品.b3d                       # 中身を JSON で
     b3d --python 台本.py --save 作品.b3d
     b3d --mcp [作品.b3d]                      # 標準入出力の MCP サーバー
@@ -96,11 +119,10 @@ OpenGL 4.3 が使える Linux と Windows では、光線が何に当たるか�
 
 ## できないこと
 
-- `.blend` ファイルの読み書き
+- `.blend`・FBX・COLLADA の全部の読み書き。形、親子、色、画像、ミラー、サブディビジョンは移せますが、アニメーション、ライト、カメラ、ボーン、カーブ、文字、シェーダーノードは移せません。Blender との間でアニメーション、ライト、カメラも渡すときは `.glb` を使います
 - アーマチュアとスキニング、シェイプキー、剛体、流体、ほかの物に掛かる布、パーティクル、ジオメトリノード、グリースペンシル、コンポジター、ドライバー、頂点グループ
 - ノードを線でつなぐ画面、動画ファイルの書き出し、テクスチャのベイク
 - 2 つ以上の UV と頂点カラー、カスタム法線、ボリューム、異方性。ディスプレイスメントノードと RGB カーブは効果がなく、SSS は拡散反射で近似します
-- glTF の書き出しは `.glb` だけです
 
 ## ビルド
 
@@ -109,6 +131,7 @@ OpenGL 4.3 が使える Linux と Windows では、光線が何に当たるか�
     make web        # Emscripten。build/web/b3D.html の 1 ファイル
     make ios-sim    # Xcode。実機は make ios IOS_SIGN_IDENTITY=...
     make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
+    make install PREFIX=$HOME/.local   # Linux: b3d コマンドと、.b3d・.vrm・.fbx・.obj・.stl などの関連付け
     make test       # 形、モディファイアー、ファイル、人間、光の検査 (ASan / UBSan)
 
 | | 確認したこと |

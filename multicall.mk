@@ -77,7 +77,11 @@ check-desktop:
 	  grep -Fq 'application/x-bsuite-bdesign:*.bdesign' "$$root/mime/globs2"; \
 	  grep -Fq 'application/x-bsuite-bcad:*.bcad' "$$root/mime/globs2"; \
 	  grep -Fq 'application/x-bsuite-b3d:*.b3d' "$$root/mime/globs2"; \
-	  grep -Fq 'image/x-bsuite-bphoto:*.bph' "$$root/mime/globs2"
+	  grep -Fq 'image/x-bsuite-bphoto:*.bph' "$$root/mime/globs2"; \
+	  for type in model/x-vrm:vrm application/x-vroid:vroid model/x-fbx:fbx model/obj:obj model/x-ply:ply model/x-off:off model/vnd.collada+xml:dae model/step:step model/x-brep:brep application/x-extension-fcstd:fcstd; do \
+	    grep -Fq "$${type%:*}:*.$${type#*:}" "$$root/mime/globs2"; \
+	    grep "^$${type%:*}=" "$$root/applications/mimeinfo.cache" | grep -Fq b3d.desktop; \
+	  done
 
 clean: clean-bsuite
 clean-bsuite:

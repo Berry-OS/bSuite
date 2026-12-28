@@ -44,16 +44,23 @@ page may not read the clipboard for the Paste button.
 - Markdown: opens `.md` files, exports the workbook, copies cells as a Markdown table and pastes such tables as cells
 - [Marp](https://marp.app) slides: File > Export as Marp slides writes one self-contained `.marp.md` with tables split over
   slides and charts as pictures; opening a deck (`marp: true`) gives one sheet per slide
+- Opens workbooks of Excel 97–2003 (`.xls`): values, formulas, formats, names, conditional formats, validation, comments,
+  links, pictures and page setup. They are saved as `.xlsx`
+- Prints on whole dots of a 600 dpi printer, like other spreadsheet programs: column and row sizes, borders, manual page
+  breaks, text that runs over the last column, shrink to fit. Letters keep the widths of the font a cell asks for, also when it is not installed
 - Undo for everything, light and dark, English and Japanese, touch
 
 Limits:
 
+- `.xls` files are not written. Their macros, charts and shapes are left out; files with a password and those of Excel 95
+  or older do not open.
 - Macros are not run. The VBA project of an `.xlsm` file is kept when the file is saved as `.xlsm`.
 - Pivot tables are saved as plain cells for other programs; only bSheet can refresh them after opening the file again.
 - Printing makes a PDF and opens it in the PDF viewer of the system, or in the print dialog of the browser.
 - Markdown and Marp files are imported, not edited in place: saving asks for a new file. Pictures that are links, themes
   and layout directives of a deck are not taken over. On slides a table ends after 120 rows and says how many are left.
-- `--convert` has no window to draw in, so charts become small tables there.
+- `--convert` has no window to draw in, so charts become small tables in Markdown files.
+- Workbooks whose first font is Japanese are printed with the column and row sizes that font has on paper (about 92 % and 90 % of the screen).
 - Not there: slicers, shapes, other chart kinds, links to other workbooks. When a file contains parts
   that would be lost, the app says so before saving over it.
 
@@ -62,5 +69,5 @@ Limits:
     bSheet [FILE] [--sample sales|budget] [--dark] [--lang en|ja]
     bSheet --eval '=SUM(SEQUENCE(10))' [FILE]
     bSheet --cat FILE [SHEET]
-    bSheet --convert IN OUT        # xlsx, csv, tsv, md, marp.md
+    bSheet --convert IN OUT        # xlsx, xls (IN only), csv, tsv, pdf (all sheets as they print), md, marp.md
     bSheet --shot OUT.png          # draw, save a picture, quit

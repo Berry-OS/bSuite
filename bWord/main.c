@@ -123,6 +123,7 @@ static int g_ures, g_utex, g_fw, g_fh;
 typedef struct {
   int face, glyph, size;
   uint8_t sb, si, sub, used;
+  float sx;
   float w, h, ox, oy;
   short ax, ay;
 } AG;
@@ -230,8 +231,8 @@ static void texture(unsigned t) {
   }
 }
 static void glyph(const GRef *g, float px, float x, float y, uint32_t c) {
-  float bp = px > 220 ? 220 : px, k = px / bp, fx = floorf(x);
-  int sub = k > 1 ? 0 : (int)((x - fx) * 4), size = (int)(bp * 8 + .5f), f;
+  float bp = px > 220 ? 220 : px, k = px / bp, fx = floorf(x + g->dx * px);
+  int sub = k > 1 ? 0 : (int)((x + g->dx * px - fx) * 4), size = (int)(bp * 8 + .5f), f;
   unsigned h;
   if (!g->face || px < 1) return;
   f = face_id(g->face);
@@ -241,7 +242,7 @@ static void glyph(const GRef *g, float px, float x, float y, uint32_t c) {
     g_nag = g_ax = g_ay = g_ah = 0;
   }
 retry:
-  for (h = ((unsigned)g->glyph * 2654435761u ^ (unsigned)f * 40503u ^ (unsigned)size * 9973u ^ (unsigned)sub * 31u ^ g->sb * 7u ^ g->si * 13u) % AGN; g_ag[h].used; h = (h + 1) % AGN) if (g_ag[h].glyph == g->glyph && g_ag[h].face == f && g_ag[h].size == size && g_ag[h].sub == sub && g_ag[h].sb == g->sb && g_ag[h].si == g->si) break;
+  for (h = ((unsigned)g->glyph * 2654435761u ^ (unsigned)f * 40503u ^ (unsigned)size * 9973u ^ (unsigned)sub * 31u ^ g->sb * 7u ^ g->si * 13u) % AGN; g_ag[h].used; h = (h + 1) % AGN) if (g_ag[h].glyph == g->glyph && g_ag[h].face == f && g_ag[h].size == size && g_ag[h].sub == sub && g_ag[h].sb == g->sb && g_ag[h].si == g->si && g_ag[h].sx == g->sx) break;
   AG *a = &g_ag[h];
   if (!a->used) {
     int w, ht, ox, oy, pw, r;
@@ -280,6 +281,7 @@ retry:
     a->glyph = g->glyph;
     a->size = size;
     a->sb = g->sb;
+    a->sx = g->sx;
     a->si = g->si;
     a->sub = (uint8_t)sub;
     a->used = 1;
@@ -379,7 +381,7 @@ static void draw_line(const Para *q, const PLine *l, float x, float y, const cha
 #define X(v) (g_ox + (v) * g_s)
 #define Y(v) (g_oy + (v) * g_s)
   if (label && *label) {
-    CharFmt f = *fmt_get(q->n ? q->t[0].f : q->ef);
+    CharFmt f = label_fmt(q);
     float lx = x + (float)(q->pf.left + q->pf.first) / 20;
     draw_str(label, &f, f.hps / 2.f, lx < x ? x : lx, base, ink(f.color));
   }
@@ -447,6 +449,7 @@ static void draw_line(const Para *q, const PLine *l, float x, float y, const cha
       }
       if (u <= 32) continue;
       g = font_glyph(f->font, f->b, f->i, u);
+      if (f->sc) g.sx *= (float)f->sc / 100;
       glyph(&g, pt * g_s, X(x + xs[j]), Y(by), c);
     }
     { float th = fmaxf(pt * .05f, .45f) * g_s, e = x1, uy = Y(by + pt * .12f);
@@ -478,6 +481,51 @@ static void draw_line(const Para *q, const PLine *l, float x, float y, const cha
   else if (g_marks && l->brk == 2) rect(X(x + xs[n] + 4), Y(base - 3), 60 * g_s, g_px, 0x7FA0C0, 1);
   free(xs);
 }
+static void stroke(float ax, float ay, float bx, float by, float t, uint32_t c) {
+  float dx = bx - ax, dy = by - ay, n = hypotf(dx, dy), u, v;
+  if (n < .01f) return;
+  u = -dy / n * t / 2;
+  v = dx / n * t / 2;
+  tri(ax + u, ay + v, bx + u, by + v, bx - u, by - v, c);
+  tri(ax + u, ay + v, bx - u, by - v, ax - u, ay - v, c);
+}
+static void draw_shape(const VShape *v) {
+  const Shape *s = shape_get(v->id);
+  float x = X(v->x), y = Y(v->y), w = s->w * g_s, h = s->h * g_s, lw = fmaxf(s->lw * g_s, 1);
+  int i;
+  Image *im = s->image ? image_get(s->image) : NULL;
+  unsigned tx = im ? img_tex(im) : 0;
+  if (tx) {
+    texture(tx);
+    quad(x, y, w, h, 0, 0, 1, 1, 0xFFFFFF, 1, 2);
+  }
+  if (s->kind == SH_LINE) {
+    if (s->line == NO_COLOR) {}
+    else if (h < 1 || w < 1) rect(x - (w < 1 ? lw / 2 : 0), y - (h < 1 ? lw / 2 : 0), w < 1 ? lw : w, h < 1 ? lw : h, s->line, 1);
+    else stroke(x, s->up ? y + h : y, x + w, s->up ? y : y + h, lw, s->line);
+  }
+  else if (s->kind == SH_RECT) {
+    if (s->fill != NO_COLOR) rect(x, y, w, h, s->fill, 1);
+    if (s->line != NO_COLOR) frame(x - lw / 2, y - lw / 2, w + lw, h + lw, lw, s->line, 1);
+  }
+  else if (s->kind != SH_PLAIN) {
+    enum { N = 64 };
+    float rx = s->kind == SH_OVAL ? w / 2 : fminf(w, h) / 6, ry = s->kind == SH_OVAL ? h / 2 : rx, p[N][2];
+    for (i = 0; i < N; i++) {
+      float a = (float)(i - i / 16) * (3.14159265f / 30);                      /* 16 points for each quarter, both ends included */
+      p[i][0] = x + (i < 16 || i >= 48 ? w - rx : rx) + rx * cosf(a);
+      p[i][1] = y + (i < 32 ? h - ry : ry) + ry * sinf(a);
+    }
+    if (s->fill != NO_COLOR) for (i = 1; i + 1 < N; i++) tri(p[0][0], p[0][1], p[i][0], p[i][1], p[i + 1][0], p[i + 1][1], s->fill);
+    if (s->line != NO_COLOR) for (i = 0; i < N; i++) stroke(p[i][0], p[i][1], p[(i + 1) % N][0], p[(i + 1) % N][1], lw, s->line);
+  }
+  if (!s->text) return;
+  const Layout *T = s->text->L;
+  float t = v->y + shape_top(s);
+  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].shade != NO_COLOR) rect(X(v->x + T->b[i].x), Y(t + T->b[i].y), T->b[i].w * g_s, T->b[i].h * g_s, T->b[i].shade, 1);
+  for (i = 0; i < T->nv; i++) if (!T->v[i].page) draw_line(s->text->s.p[T->v[i].p], vline(s->text, &T->v[i]), v->x + T->v[i].x, t + T->v[i].y, T->v[i].li ? NULL : T->label[T->v[i].p]);
+  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].borders) frame(X(v->x + T->b[i].x), Y(t + T->b[i].y), T->b[i].w * g_s + 1, T->b[i].h * g_s + 1, fmaxf(floorf(.5f * g_s), 1), 0x30363A, 1);
+}
 static Pos g_img = { -1, 0 };
 static Box g_img_box;                              /* the picture that is selected */
 static struct {
@@ -489,14 +537,11 @@ static struct {
   double t;
 } M;
 enum { M_NONE, M_SEL, M_VBAR, M_HBAR, M_IMG, M_COL, M_RULER };
-static void draw_hf(const Layout *L, int id, int al, int page, float y) {
+static void draw_hf(const Layout *L, int foot, int page) {
   char s[512];
-  CharFmt f = D->s.st[ST_NORMAL].cf;
-  float w;
-  if (!id) return;
-  expand_tokens(D, str_get(id), page + 1, L->npages, s, sizeof s);
-  w = text_width(s, f.font, 9);
-  draw_str(s, &f, 9, al == AL_CENTER ? L->ml + (L->tw - w) / 2 : al == AL_RIGHT ? L->ml + L->tw - w : L->ml, y, 0x4B5563);
+  CharFmt f;
+  float pt, x, y;
+  if (hf_place(D, L, foot, page, s, sizeof s, &f, &pt, &x, &y)) draw_str(s, &f, pt, x, y, ink(f.color));
 }
 static void draw_pages(void) {
   Layout *L = doc_layout(D);
@@ -521,6 +566,7 @@ static void draw_pages(void) {
     g_oy = floorf(y * g_px + .5f);
     for (i = 4; i > 0; i--) rect(g_ox - (float)i * g_px, g_oy - (float)(i - 2) * g_px, L->pw * g_s + 2 * (float)i * g_px, L->ph * g_s + 2 * (float)i * g_px, 0x20302A, .035f);
     rect(g_ox, g_oy, L->pw * g_s, L->ph * g_s, 0xFFFFFF, 1);
+    for (i = 0; i < L->nsh; i++) if (L->sh[i].page == pg && shape_get(L->sh[i].id)->below) draw_shape(&L->sh[i]);
     for (i = 0; i < L->nb; i++) if (L->b[i].page == pg && L->b[i].shade != NO_COLOR) rect(X(L->b[i].x), Y(L->b[i].y), L->b[i].w * g_s, L->b[i].h * g_s, L->b[i].shade, 1);
     for (i = L->pv[pg]; i < L->nv && L->v[i].page <= pg + 1; i++) {
       const VLine *v = &L->v[i];
@@ -566,8 +612,9 @@ static void draw_pages(void) {
           ny += n->para->lay->l[j].h;
         }
       }
-    draw_hf(L, D->s.hdr, D->s.hal, pg, L->mt * .55f);
-    draw_hf(L, D->s.ftr, D->s.fal, pg, L->ph - (L->ph - L->mt - L->th) * .45f);
+    for (i = 0; i < L->nsh; i++) if (L->sh[i].page == pg && !shape_get(L->sh[i].id)->below) draw_shape(&L->sh[i]);
+    draw_hf(L, 0, pg);
+    draw_hf(L, 1, pg);
   }
   if (g_img.p >= 0) {
     Box z = g_img_box;
@@ -1311,7 +1358,7 @@ static void open_file(const char *path) {
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_open, (int image), {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = image ? 'image/*' : '.docx,.rtf,.html,.htm,.txt,.md,.markdown,.pages';
+  const i = document.createElement('input'); i.type = 'file'; i.accept = image ? 'image/*' : '.docx,.doc,.dot,.rtf,.html,.htm,.txt,.md,.markdown,.pages';
   i.onchange = async () => { if (!i.files[0]) return; const p = '/' + i.files[0].name.replaceAll('/', '_'); FS.writeFile(p, new Uint8Array(await i.files[0].arrayBuffer())); const n = lengthBytesUTF8(p) + 1, q = _malloc(n); stringToUTF8(p, q, n); _web_opened(q); _free(q); };
   i.click();
 });
@@ -1380,7 +1427,7 @@ static void files_dialog(const char *name) {                                    
     if (e->d_name[0] == '.') continue;
     snprintf(p, sizeof p, "%s/%s", g_dir, e->d_name);
     dir = !stat(p, &st) && S_ISDIR(st.st_mode) && strcasecmp(x, "pages");
-    if (dir || (g_fk == FK_IMAGE ? is_image(p) : !strcasecmp(x, "docx") || !strcasecmp(x, "rtf") || !strcasecmp(x, "html") || !strcasecmp(x, "htm") || !strcasecmp(x, "txt") || !strcasecmp(x, "md") || !strcasecmp(x, "markdown") || !strcasecmp(x, "pages"))) snprintf(g_files[g_nfiles++], 256, "%.250s%s", e->d_name, dir ? "/" : "");
+    if (dir || (g_fk == FK_IMAGE ? is_image(p) : !strcasecmp(x, "docx") || !strcasecmp(x, "doc") || !strcasecmp(x, "dot") || !strcasecmp(x, "rtf") || !strcasecmp(x, "html") || !strcasecmp(x, "htm") || !strcasecmp(x, "txt") || !strcasecmp(x, "md") || !strcasecmp(x, "markdown") || !strcasecmp(x, "pages"))) snprintf(g_files[g_nfiles++], 256, "%.250s%s", e->d_name, dir ? "/" : "");
   }
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
@@ -1420,7 +1467,7 @@ static void ask_file(int kind, const char *ext) {
     NSSavePanel *p = kind == FK_SAVE ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    p.allowedFileTypes = kind == FK_SAVE ? @[ [NSString stringWithUTF8String:ext] ] : kind == FK_IMAGE ? @[ @"png", @"jpg", @"jpeg", @"gif", @"bmp" ] : @[ @"docx", @"rtf", @"html", @"htm", @"txt", @"md", @"markdown", @"pages" ];
+    p.allowedFileTypes = kind == FK_SAVE ? @[ [NSString stringWithUTF8String:ext] ] : kind == FK_IMAGE ? @[ @"png", @"jpg", @"jpeg", @"gif", @"bmp" ] : @[ @"docx", @"doc", @"dot", @"rtf", @"html", @"htm", @"txt", @"md", @"markdown", @"pages" ];
 #pragma clang diagnostic pop
     if (kind == FK_SAVE) p.nameFieldStringValue = [NSString stringWithUTF8String:name];
     if ([p runModal] == NSModalResponseOK && p.URL) picked(p.URL.fileSystemRepresentation);
@@ -1442,7 +1489,7 @@ static void ask_file(int kind, const char *ext) {
   o.nMaxFile = 1024;
   o.lpstrDefExt = kind == FK_SAVE ? we : NULL;
   o.Flags = OFN_NOCHANGEDIR | (kind == FK_SAVE ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
-  o.lpstrFilter = kind == FK_IMAGE ? L"Images\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0" : kind == FK_SAVE ? L"All files\0*.*\0" : L"Documents\0*.docx;*.rtf;*.html;*.htm;*.txt;*.md;*.markdown;*.pages\0All files\0*.*\0";
+  o.lpstrFilter = kind == FK_IMAGE ? L"Images\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0" : kind == FK_SAVE ? L"All files\0*.*\0" : L"Documents\0*.docx;*.doc;*.dot;*.rtf;*.html;*.htm;*.txt;*.md;*.markdown;*.pages\0All files\0*.*\0";
   ok = kind == FK_SAVE ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o);
   if (ok && WideCharToMultiByte(CP_UTF8, 0, f, -1, u, sizeof u, NULL, NULL)) picked(u);
 #elif defined(__EMSCRIPTEN__)
@@ -1467,15 +1514,19 @@ static int guard(const char *then) {                                            
   dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
   return 0;
 }
+static int read_only_kind(const char *p) {
+  const char *e = path_ext(p);
+  return !strcasecmp(e, "pages") || !strcasecmp(e, "doc") || !strcasecmp(e, "dot");
+}
 static int save(void) {
   if (!*g_path) {
     ask_file(FK_SAVE, "docx");
     return *g_path && !doc_dirty(D);
   }
-  if (!strcasecmp(path_ext(g_path), "pages")) {
-    toast("Pages 形式では保存できないため、Word 形式で保存します");
+  if (read_only_kind(g_path)) {
+    toast("この形式では保存できないため、.docx で保存します");
     ask_file(FK_SAVE, "docx");
-    return strcasecmp(path_ext(g_path), "pages") && !doc_dirty(D);
+    return !read_only_kind(g_path) && !doc_dirty(D);
   }
   if (*D->lost) {
     Buf o = {0};
@@ -3587,7 +3638,7 @@ static int app_main(int argc, char **argv) {
     }
     if (!strcmp(argv[i], "--shot") && i + 1 < argc) full_path(argv[++i], g_shot, sizeof g_shot);
     else if (!strcmp(argv[i], "--help")) {
-      puts("bword [文書]\nbword --convert 入力 出力   (docx rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot 画面.png [文書]");
+      puts("bword [文書]\nbword --convert 入力 出力   (docx doc rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot 画面.png [文書]");
       return 0;
     }
     else if (argv[i][0] != '-') full_path(argv[i], g_arg, sizeof g_arg);

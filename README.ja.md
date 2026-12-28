@@ -80,8 +80,8 @@ build/web/fonts/        フォント（約 26 MB）
 
 ## 3D のアプリ
 
-- [**bCad**](bCad/README.ja.md) — 寸法で形を決める 3D CAD です。スケッチから立体を作り、どの手順にも戻って直せます。ねじ山、板金と展開図、組立と干渉チェック、寸法入りの図面に対応します。STEP、FreeCAD、STL、OBJ、DXF を読み込み、STEP、STL、3MF、GLB、PDF、DXF などに書き出します。
-- [**b3D**](b3D/README.ja.md) — Blender に近い操作で、モデリング、アニメーション、レンダリングができます。Blender 用の Python スクリプト（`bpy`）が動き、[blender-mcp](https://github.com/ahujasid/blender-mcp) もそのままつながります。髪や服は重力と風で揺れます。Linux と Windows では GPU で描画を速くします。bCad のファイルも開けます。
+- [**bCad**](bCad/README.ja.md) — 寸法で形を決める 3D CAD です。スケッチから立体を作り、どの手順にも戻って直せます。ねじ山、板金と展開図、組立と干渉チェック、寸法入りの図面に対応します。STEP、FreeCAD、STL、OBJ、FBX、`.blend`、DXF を読み込み、STEP、STL、3MF、GLB、PDF、DXF などに書き出します。
+- [**b3D**](b3D/README.ja.md) — Blender に近い操作で、モデリング、アニメーション、レンダリングができます。Blender 用の Python スクリプト（`bpy`）が動き、[blender-mcp](https://github.com/ahujasid/blender-mcp) もそのままつながります。髪や服は重力と風で揺れます。Linux と Windows では GPU で描画を速くします。`.blend`、FBX、OBJ、STL、bCad のファイルも開けます。
 
 ```sh
 ./bsuite bCad --convert samples/bearing-block.bcad block.glb

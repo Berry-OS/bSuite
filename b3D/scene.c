@@ -1185,7 +1185,7 @@ static void pm_outward(PMesh *m, int sel) {
   unsigned char *turn = xalloc((size_t)m->nf + 1);
   FOR(s, m->nf) if (!side[s]) {
     int h = 0, n = 0, flip;
-    double vol = 0, far_ = -1;
+    double vol = 0;
     V3 mid = v3(0, 0, 0);
     side[s] = 1;
     q[n++] = s;
@@ -1204,7 +1204,6 @@ static void pm_outward(PMesh *m, int sel) {
     }
     FOR(i, n) mid = vmad(mid, pm_center(m, q[i]), 1. / n);
     FOR(i, n) vol += side[q[i]] * vdot(vsub(pm_center(m, q[i]), mid), pm_area(m, q[i]));
-    (void)far_;
     flip = vol < 0;
     FOR(i, n) turn[q[i]] = (side[q[i]] < 0) != flip && (!sel || m->ff[q[i]] & SEL);
   }
@@ -1610,7 +1609,7 @@ static void pm_split(PMesh *m, const int *cut, double slide, double smooth) {
     }
     if (tot > ct) t = xrealloc(t, sizeof(int) * (size_t)(ct = tot * 2)), cs = xrealloc(cs, sizeof(int) * (size_t)ct);
     if (l == 4 && (all || (c[0] == c[2] && !c[1] && !c[3]) || (c[1] == c[3] && !c[0] && !c[2])) && tot > l) {
-      int nx = c[0] + 1, ny = c[1] + 1, base = o->nv, *g = xalloc(sizeof(int) * (size_t)((nx + 1) * (ny + 1)));
+      int nx = c[0] + 1, ny = c[1] + 1, *g = xalloc(sizeof(int) * (size_t)((nx + 1) * (ny + 1)));
 #define G_(x, y) g[(y) * (nx + 1) + (x)]
       G_(0, 0) = m->c[s], G_(nx, 0) = m->c[s + 1], G_(nx, ny) = m->c[s + 2], G_(0, ny) = m->c[s + 3];
       for (int i = 1; i < nx; i++) G_(i, 0) = SIDE_(s, i - 1), G_(i, ny) = SIDE_(s + 2, nx - 1 - i);
@@ -1622,7 +1621,6 @@ static void pm_split(PMesh *m, const int *cut, double slide, double smooth) {
           if (smooth != 0) FOR(i, 4) z = vadd(z, BULGE(p, m->v[m->c[s + i]], n[m->c[s + i]], w[i]));
           G_(x, y) = pm_vert(o, vadd(p, z), SEL);
         }
-      (void)base;
       FOR(y, ny) FOR(x, nx) {
         int v[4] = { G_(x, y), G_(x + 1, y), G_(x + 1, y + 1), G_(x, y + 1) };
         nf = pm_face(o, 4, v, m->fm[f], m->ff[f]);
@@ -1787,12 +1785,11 @@ static V3 arc_pt(V3 a, V3 b, V3 c, double t, double prof) {  /* from a to b; c: 
   }
 }
 /* fills the outline ring (k sides of n steps each, first point of side i at ring[i * n]) with quads and a middle */
-static void bev_patch(PMesh *o, const int *ring, int k, int n, int mat, int ff, const int *flat, V3 apex) {
+static void bev_patch(PMesh *o, const int *ring, int k, int n, int mat, int ff, V3 apex) {
   int *r = xdup(ring, sizeof(int) * (size_t)(k * n)), m = n, v[4], v0 = o->nv;
   V3 c = v3(0, 0, 0), ctr = v3(0, 0, 0);
   double R = 0;
   int ball = 0;
-  (void)flat;
   if (n > 1) {                                               /* do all points lie on a ball? */
     double A[4][5] = {{0}};
     V3 z = o->v[ring[0]];
@@ -1950,10 +1947,9 @@ static int pm_bevel(PMesh *m, const unsigned char *mk0, double w, int seg, doubl
   if (clamp) {                                               /* no wider than the shortest side allows */
     FOR(i, m->nv) FOR(j, nsp[i]) if (sp[i]) {
       const Spoke *s = &sp[i][j];
-      int other = m->e[s->e].a == i ? m->e[s->e].b : m->e[s->e].a, nb = 0, x = j, y = (j + 1) % nsp[i], z = (j + nsp[i] - 1) % nsp[i];
+      int other = m->e[s->e].a == i ? m->e[s->e].b : m->e[s->e].a, nb = 0, y = (j + 1) % nsp[i], z = (j + nsp[i] - 1) % nsp[i];
       double sn;
       if (s->bev) continue;
-      (void)x;
       nb = verts ? 1 : sp[i][y].bev || sp[i][z].bev;
       sn = 1;
       if (!verts) {
@@ -1988,7 +1984,7 @@ static int pm_bevel(PMesh *m, const unsigned char *mk0, double w, int seg, doubl
             cn[c]++;
           }
         }
-        bev_patch(o, ring, n, seg, m->fm[s[0].fa], m->ff[s[0].fa] & SMOOTH, NULL, p);
+        bev_patch(o, ring, n, seg, m->fm[s[0].fa], m->ff[s[0].fa] & SMOOTH, p);
         free(ring);
       }
       else {
@@ -2003,7 +1999,7 @@ static int pm_bevel(PMesh *m, const unsigned char *mk0, double w, int seg, doubl
       int b0, b1, in;
       V3 g;
       if (open) {
-        int c = -1, seen = 0;
+        int seen = 0;
         b0 = -1, b1 = n;
         FOR(j, n) if (s[j].bev) {
           if (seen == q - 1) b0 = j;
@@ -2013,7 +2009,6 @@ static int pm_bevel(PMesh *m, const unsigned char *mk0, double w, int seg, doubl
           }
           seen++;
         }
-        (void)c;
       }
       else {
         int seen = 0;
@@ -2127,7 +2122,7 @@ static int pm_bevel(PMesh *m, const unsigned char *mk0, double w, int seg, doubl
       else {
         int *ring = xalloc(sizeof(int) * (size_t)(nb * seg)), q = 0;
         FOR(j, n) if (s[j].bev) FOR(z, seg) ring[q++] = s[j].arc[seg - z];
-        bev_patch(o, ring, nb, seg, m->fm[s[first].fa], m->ff[s[first].fa] & SMOOTH, NULL, p);
+        bev_patch(o, ring, nb, seg, m->fm[s[first].fa], m->ff[s[first].fa] & SMOOTH, p);
         free(ring);
       }
     }
@@ -2368,7 +2363,7 @@ static void pm_mirror(PMesh *m, int ax, double weld, const Mat *at, const Mat *i
 }
 /* a plane through the mesh; keep: 0 both sides, 1 what lies in front, -1 what lies behind */
 static void pm_bisect(PMesh *m, V3 o_, V3 n, int keep, int fill, int sel) {
-  double *d = xalloc(sizeof(double) * (size_t)(m->nv + 1)), eps = 1e-9;
+  double *d = xalloc(sizeof(double) * (size_t)(m->nv + 1));
   int *at = xalloc(sizeof(int) * (size_t)(m->ne + 1)), k, *t = xalloc(sizeof(int) * (size_t)(m->nc * 2 + 8)), *src = xalloc(sizeof(int) * (size_t)(m->nc * 2 + 8));
   Adj a;
   PMesh *o;
@@ -2377,7 +2372,6 @@ static void pm_bisect(PMesh *m, V3 o_, V3 n, int keep, int fill, int sel) {
     d[i] = vdot(vsub(m->v[i], o_), n);
     if (fabs(d[i]) < 1e-7) d[i] = 0;
   }
-  (void)eps;
   {                                                          /* bent outlines may cross more than twice: as triangles they cannot */
     int bad = 0;
     FOR(f, m->nf) {
@@ -2407,10 +2401,9 @@ static void pm_bisect(PMesh *m, V3 o_, V3 n, int keep, int fill, int sel) {
     }
   }
   FOR(f, m->nf) FOR(side, 2) {
-    int s = side ? -1 : 1, w = 0, in = 0, whole = 1, flat = 1;
+    int s = side ? -1 : 1, w = 0, in = 0, flat = 1;
     for (k = m->fo[f]; k < m->fo[f + 1]; k++) {
       int v = m->c[k], x = m->c[NEXTC(m, f, k)], e = a.ce[k];
-      if (d[v] * s < 0) whole = 0;
       if (d[v] != 0) flat = 0;
       if (d[v] * s > 0) in = 1;
       if (d[v] * s >= 0) src[w] = k, t[w++] = v;
@@ -2418,12 +2411,11 @@ static void pm_bisect(PMesh *m, V3 o_, V3 n, int keep, int fill, int sel) {
     }
     if (sel && !(m->ff[f] & SEL)) {
       if (side) continue;
-      w = 0, in = whole = 1;
+      w = 0, in = 1;
       for (k = m->fo[f]; k < m->fo[f + 1]; k++) src[w] = k, t[w++] = m->c[k];
     }
     else if (flat ? side : !in) continue;
     else if (keep && !flat && s != keep) continue;
-    (void)whole;
     if (w < 3) continue;
     k = pm_fc(o, w, t, m->fm[f], m->ff[f] & ~SEL);
     FOR(i, w) if (src[i] >= 0) pm_corner(o, k + i, m, src[i], -1, 0);
@@ -2557,7 +2549,7 @@ static int pm_fill(PMesh *m) {
   }
   return any;
 }
-static int pm_bridge(PMesh *m, int cuts) {
+static int pm_bridge(PMesh *m) {
   Adj a = adj_make(m);
   int *ch, *len, n = pm_chains(m, &a, &ch, &len), at = 0, done = 0, *A, *B, na, nb, closed, f0;
   if (n == 1 && 0) done = 0;
@@ -2613,7 +2605,6 @@ static int pm_bridge(PMesh *m, int cuts) {
   adj_free(&a);
   free(ch), free(len);
   if (done) pm_link(m, NULL, NULL);
-  (void)cuts;
   return done;
 }
 static void pm_edge_split(PMesh *m, double ang, int sharp) {
@@ -3475,7 +3466,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     pm_flush(m, IS("dissolve_faces") ? 2 : 0);
   }
   else if (IS("bridge_edge_loops")) {
-    if (!pm_bridge(m, 0)) NO("辺のならびを 2 組選んでください");
+    if (!pm_bridge(m)) NO("辺のならびを 2 組選んでください");
     pm_flush(m, 0);
   }
   else if (IS("quads_convert_to_tris")) pm_triangulate(m, 1, 3), pm_flush(m, 2);
@@ -4322,7 +4313,7 @@ static int spline_pts(const Spline *s0, int res, CP **out) { /* a polyline with 
     }
   }
   else if (s.kind == 2 && s.n > 2) {                         /* de Boor with weights; open ones reach their ends */
-    int ord = CLAMP(s.order, 2, MIN(s.n, 6)), deg = ord - 1, m = s.cyclic ? s.n + deg : s.n, spans = s.cyclic ? s.n : s.n - deg;
+    int ord = CLAMP(s.order, 2, MIN(s.n, 6)), deg = ord - 1, spans = s.cyclic ? s.n : s.n - deg;
     FOR(i, spans * k + !s.cyclic) {
       double t = (double)i / k, d[6][5];
       int at = MIN((int)t, spans - 1);
@@ -4339,7 +4330,6 @@ static int spline_pts(const Spline *s0, int res, CP **out) { /* a polyline with 
         }
       PUSH(o, n, (CP) { v3(d[deg][0] / d[deg][3], d[deg][1] / d[deg][3], d[deg][2] / d[deg][3]), { 0, 0, 0 }, { 0, 0, 0 }, d[deg][4] });
     }
-    (void)m;
   }
   else FOR(i, s.n) PUSH(o, n, (CP) { s.p[i].p, { 0, 0, 0 }, { 0, 0, 0 }, s.p[i].radius });
   FOR(i, n) {
@@ -4404,8 +4394,7 @@ static V3 path_at(const Data *d, double t, V3 *dir) {        /* t: 0 to 1 along 
   free(c);
   return p;
 }
-static void flat_area(PMesh *m, const Pts *l, int n, double ext, double bev, int bres, int caps_smooth) {       /* closed outlines, filled, with depth and round rims */
-  (void)caps_smooth;
+static void flat_area(PMesh *m, const Pts *l, int n, double ext, double bev, int bres) {       /* closed outlines, filled, with depth and round rims */
   FOR(i, n) {                                                /* outer ones with their holes */
     int in = 0, lens[256], nl = 0, tot = 0, (*t)[3], nt, v0;
     const Pts *pick[256];
@@ -4510,7 +4499,7 @@ PMesh *data_mesh(Scene *s, const Data *d) {
       }
       free(a);
     }
-    flat_area(m, l, n, d->extrude, d->bevel, d->bevel_res, 1);
+    flat_area(m, l, n, d->extrude, d->bevel, d->bevel_res);
     FOR(i, n) free(l[i].p);
     free(l), free(t);
   }
@@ -4527,13 +4516,13 @@ PMesh *data_mesh(Scene *s, const Data *d) {
         if (k > 2) PUSH(l, n, q);
         else free(q.p);
       }
-      flat_area(m, l, n, d->extrude, d->bevel, d->bevel_res, 1);
+      flat_area(m, l, n, d->extrude, d->bevel, d->bevel_res);
       FOR(i, n) free(l[i].p);
       free(l);
     }
     FOR(i, d->nsp) if (d->dim3 || !d->sp[i].cyclic) {
       CP *c;
-      int k = spline_pts(&d->sp[i], d->res, &c), cyc = d->sp[i].cyclic, v0 = m->nv, nr, w;
+      int k = spline_pts(&d->sp[i], d->res, &c), cyc = d->sp[i].cyclic, v0 = m->nv, nr;
       if (k < 2) {
         free(c);
         continue;
@@ -4576,8 +4565,6 @@ PMesh *data_mesh(Scene *s, const Data *d) {
           pm_face(m, nr, q, 0, 0);
           free(q);
         }
-      w = m->nv;
-      (void)w;
       free(c);
     }
   }
@@ -6092,32 +6079,6 @@ static Obj *add_mesh_obj(Scene *s, const char *name, PMesh *m) {             /* 
   d->m = m;
   return obj_add(s, name, d->id);
 }
-static PMesh *stl_read(const unsigned char *p, size_t n) {
-  PMesh *m = pm_new();
-  uint32_t k = 0;
-  if (n >= 84) memcpy(&k, p + 80, 4);
-  if (n >= 84 && 84 + (uint64_t)k * 50 == n) FOR(i, (int)k) {
-      float v[12];
-      int t[3];
-      memcpy(v, p + 84 + (size_t)i * 50, 48);
-      FOR(j, 3) t[j] = pm_vert(m, v3(isfinite(v[3 + j * 3]) ? v[3 + j * 3] : 0, isfinite(v[4 + j * 3]) ? v[4 + j * 3] : 0, isfinite(v[5 + j * 3]) ? v[5 + j * 3] : 0), 0);
-      pm_face(m, 3, t, 0, 0);
-    }
-  else {
-    const char *s = (const char *)p, *e = s + n;
-    int t[3], c = 0;
-    while (s < e && (s = strstr(s, "vertex"))) {
-      V3 v = v3(0, 0, 0);
-      s += 6;
-      if (sscanf(s, "%lf %lf %lf", &v.x, &v.y, &v.z) != 3 || !isfinite(v.x + v.y + v.z)) break;
-      t[c++] = pm_vert(m, v, 0);
-      if (c == 3) pm_face(m, 3, t, 0, 0), c = 0;
-    }
-  }
-  pm_link(m, NULL, NULL);
-  pm_weld(m, 1e-9, 0);
-  return m;
-}
 static void path_join(char *o, size_t cap, const char *base, const char *rel) {
   size_t n = (size_t)(base_of(base) - base);
   if (*rel == '/' || (*rel && rel[1] == ':')) snprintf(o, cap, "%s", rel);
@@ -6128,137 +6089,6 @@ static void mat_simple(Mtl *m, const float col[4], double metal, double rough) {
   FOR(i, 3) m->n[p].in[KS_BASE].v[i] = col[i], m->view[i] = col[i];
   m->n[p].in[KS_ALPHA].v[0] = col[3];
   m->n[p].in[KS_METAL].v[0] = (float)metal, m->n[p].in[KS_ROUGH].v[0] = (float)rough;
-}
-static int obj_import(Scene *s, const char *path, char *src, int up, char *err, size_t cap) {
-  V3 *v = NULL;
-  V2 *uv = NULL;
-  int nv = 0, nuv = 0, mats[1000], names = 0, cur = 0, sm = 0, any = 0, *map = NULL, first = s->next + 1;
-  char (*mn)[64] = NULL, oname[64], *l, *e;
-  PMesh *m = NULL;
-  Obj *o;
-  int used[1000], nused = 0, nmap = 0;
-  snprintf(oname, sizeof oname, "%.60s", base_of(path));
-  if ((e = strrchr(oname, '.'))) *e = 0;
-  (void)first;
-#define DONE() do { if (m && m->nf) { pm_link(m, NULL, NULL); o = add_mesh_obj(s, oname, m); o->sel = 1; s->active = o->id; { Data *d_ = data_get(s, o->data); FOR(i_, nused) PUSH(d_->mat, d_->nmat, mats[used[i_]]); } any = 1; } else if (m) pm_free(m); m = NULL; nused = 0; if (map) memset(map, 0, sizeof(int) * (size_t)nmap); } while (0)
-  for (l = src; l && *l; l = e) {
-    e = strchr(l, '\n');
-    if (e) *e++ = 0;
-    while (*l == ' ' || *l == '\t') l++;
-    l[strcspn(l, "\r")] = 0;
-    if (l[0] == 'v' && l[1] == ' ') {
-      V3 p = v3(0, 0, 0);
-      sscanf(l + 2, "%lf %lf %lf", &p.x, &p.y, &p.z);
-      if (!isfinite(p.x + p.y + p.z)) p = v3(0, 0, 0);
-      if (up) p = v3(p.x, -p.z, p.y);
-      PUSH(v, nv, p);
-    }
-    else if (!strncmp(l, "vt ", 3)) {
-      V2 p = v2(0, 0);
-      sscanf(l + 3, "%lf %lf", &p.x, &p.y);
-      PUSH(uv, nuv, p);
-    }
-    else if (!strncmp(l, "o ", 2) || !strncmp(l, "g ", 2)) {
-      if (m && m->nf) DONE();
-      if (l[2]) snprintf(oname, sizeof oname, "%.60s", l + 2);
-    }
-    else if (!strncmp(l, "s ", 2)) sm = strcmp(l + 2, "off") && strcmp(l + 2, "0") ? SMOOTH : 0;
-    else if (!strncmp(l, "usemtl ", 7)) {
-      cur = -1;
-      FOR(i, names) if (!strncmp(mn[i], l + 7, 63)) cur = i;
-      if (cur < 0 && names < 1000) {
-        GROW(mn, names);
-        snprintf(mn[names], 64, "%.63s", l + 7);
-        mats[names] = mat_add(s, l + 7)->id;
-        cur = names++;
-      }
-    }
-    else if (!strncmp(l, "mtllib ", 7)) {
-      char f[1100];
-      size_t n;
-      char *t;
-      Mtl *q = NULL;
-      path_join(f, sizeof f, path, l + 7);
-      if ((t = (char *)file_read(f, &n))) {
-        char *a = t, *b;
-        for (; a && *a; a = b) {
-          double c[3];
-          int p = q ? mat_shader(q) : -1;
-          b = strchr(a, '\n');
-          if (b) *b++ = 0;
-          a[strcspn(a, "\r")] = 0;
-          while (*a == ' ' || *a == '\t') a++;
-          if (!strncmp(a, "newmtl ", 7) && names < 1000) {
-            GROW(mn, names);
-            snprintf(mn[names], 64, "%.63s", a + 7);
-            q = mat_add(s, a + 7);
-            mats[names++] = q->id;
-          }
-          else if (!q) continue;
-          else if (sscanf(a, "Kd %lf %lf %lf", c, c + 1, c + 2) == 3) FOR(i, 3) q->n[p].in[KS_BASE].v[i] = (float)c[i], q->view[i] = c[i];
-          else if (sscanf(a, "Ke %lf %lf %lf", c, c + 1, c + 2) == 3) {
-            double k = fmax(c[0], fmax(c[1], c[2]));
-            if (k > 0) FOR(i, 3) q->n[p].in[KS_EMIT].v[i] = (float)(c[i] / k), q->n[p].in[KS_EMITS].v[0] = (float)k;
-          }
-          else if (sscanf(a, "Ns %lf", c) == 1) q->n[p].in[KS_ROUGH].v[0] = (float)CLAMP(1 - sqrt(CLAMP(c[0], 0, 1000) / 1000), 0, 1);
-          else if (sscanf(a, "Pr %lf", c) == 1) q->n[p].in[KS_ROUGH].v[0] = (float)c[0];
-          else if (sscanf(a, "Pm %lf", c) == 1) q->n[p].in[KS_METAL].v[0] = (float)c[0];
-          else if (sscanf(a, "Ni %lf", c) == 1 && c[0] > 1) q->n[p].in[KS_IOR].v[0] = (float)c[0];
-          else if (sscanf(a, "d %lf", c) == 1) q->n[p].in[KS_ALPHA].v[0] = (float)c[0];
-          else if (!strncmp(a, "map_Kd ", 7)) {
-            char g[1100], er[300];
-            int id;
-            path_join(g, sizeof g, path, a + 7);
-            if ((id = img_load(s, g, er, sizeof er))) mat_texture(q, N_IMAGE, 1, id);
-          }
-        }
-        free(t);
-      }
-    }
-    else if (l[0] == 'f' && l[1] == ' ') {
-      int t[256], w[256], n = 0, slot = 0, c, ok = 1;
-      char *q = l + 2;
-      if (!m) {
-        m = pm_new();
-        if (nuv) pm_uv_on(m);
-      }
-      if (nmap <= nv) {
-        int more = nv + 1 + nv / 2;
-        map = xrealloc(map, sizeof(int) * (size_t)more);
-        memset(map + nmap, 0, sizeof(int) * (size_t)(more - nmap)), nmap = more;
-      }
-      while (*q && n < 256) {
-        long a = strtol(q, &q, 10), b = 0;
-        if (!a) break;
-        if (*q == '/') {
-          q++;
-          if (*q != '/') b = strtol(q, &q, 10);
-          if (*q == '/') q++, strtol(q, &q, 10);
-        }
-        a = a < 0 ? nv + a : a - 1, b = b < 0 ? nuv + b : b - 1;
-        if (a < 0 || a >= nv) {
-          ok = 0;
-          break;
-        }
-        if (map[a] < 0 || map[a] > m->nv) map[a] = 0;
-        if (!map[a] || vdist(m->v[map[a] - 1], v[a]) > 0) map[a] = pm_vert(m, v[a], 0) + 1;
-        t[n] = map[a] - 1, w[n++] = b >= 0 && b < nuv ? (int)b : -1;
-        while (*q == ' ') q++;
-      }
-      if (!ok || n < 3) continue;
-      if (names) {
-        for (slot = 0; slot < nused && used[slot] != MAX(cur, 0); slot++);
-        if (slot == nused && nused < 1000) used[nused++] = MAX(cur, 0);
-      }
-      c = pm_fc(m, n, t, slot, sm);
-      if (m->uv) FOR(i, n) if (w[i] >= 0) m->uv[c + i] = uv[w[i]];
-    }
-  }
-  DONE();
-#undef DONE
-  free(v), free(uv), free(mn), free(map);
-  if (!any) NO("OBJ に面がありません");
-  return 1;
 }
 /* glTF 2.0: text or binary */
 typedef struct { const J *j; unsigned char **buf; size_t *nb; int n; } Glt;
@@ -6324,6 +6154,15 @@ static int gl_tex(const J *j, const J *t, const int *img, int nimg) {        /* 
   int k = x ? (int)j_num(x, "source", -1) : -1;
   return k >= 0 && k < nimg ? img[k] : 0;
 }
+static void pm_sharp(PMesh *m, const float *nrm) {           /* edges where the normals of the corners (3 each) differ between two smooth faces */
+  Adj ad = adj_make(m);
+  FOR(e, m->ne) if (EN_(&ad, e) == 2) {
+    int c1 = ad.ec[ad.eo[e]], c2 = ad.ec[ad.eo[e] + 1], d1 = NEXTC(m, ad.cf[c1], c1), d2 = NEXTC(m, ad.cf[c2], c2);
+    const float *x = nrm + c1 * 3, *y = nrm + d2 * 3, *u = nrm + d1 * 3, *w = nrm + c2 * 3;
+    if (m->ff[ad.cf[c1]] & m->ff[ad.cf[c2]] & SMOOTH && (x[0] * y[0] + x[1] * y[1] + x[2] * y[2] < .999f || u[0] * w[0] + u[1] * w[1] + u[2] * w[2] < .999f)) m->e[e].f |= SHARP;
+  }
+  adj_free(&ad);
+}
 static int link_tex(Mtl *m, int img, int sock, int out, double y) {
   int n = node_add(m, N_IMAGE), p = mat_shader(m);
   m->n[n].img = img, m->n[n].x = -400, m->n[n].y = y;
@@ -6331,7 +6170,454 @@ static int link_tex(Mtl *m, int img, int sock, int out, double y) {
   else m->n[n].v[3] = 1;                                     /* numbers, not colours */
   return n;
 }
-static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, char *err, size_t cap) {
+static void gl_weld(PMesh *m, const float *nrm, const V3 *rest) {            /* the same place is the same vertex, without losing a face; sharp where the normals of two corners differ. rest: where the vertices were before they moved */
+  int *own = xalloc(sizeof(int) * (size_t)(m->nv + 1)), nv = 0;
+  V3 *pos = xalloc(sizeof(V3) * (size_t)(m->nv + 1));
+  const V3 *at = rest ? rest : m->v;
+  QE *w = xalloc(sizeof *w * (size_t)(m->nv + 1));
+  FOR(y, m->nv) w[y].q = at[y].x * 1.1 + at[y].y * 2.3 + at[y].z * 3.7, w[y].e = y;
+  qsort(w, (size_t)m->nv, sizeof *w, cmp_qe);
+  FOR(y, m->nv) own[y] = -1;
+  FOR(y, m->nv) {
+    int e = w[y].e;
+    for (int x = y - 1; x >= 0 && w[x].q == w[y].q; x--) if (vdist(at[w[x].e], at[e]) == 0 && (!rest || vdist(m->v[w[x].e], m->v[e]) < 1e-6)) {
+        own[e] = own[w[x].e];
+        break;
+      }
+    if (own[e] < 0) pos[nv] = m->v[e], own[e] = nv++;
+  }
+  FOR(y, m->nc) m->c[y] = own[m->c[y]];
+  FOR(y, nv) m->v[y] = pos[y];
+  m->nv = nv, m->ne = 0;
+  pm_link(m, NULL, NULL);
+  pm_sharp(m, nrm);
+  free(w), free(own), free(pos);
+}
+static void pm_drop_loose(PMesh *m) {                        /* vertices of no face */
+  int *to = xalloc(sizeof(int) * (size_t)(m->nv + 1)), n = 0;
+  FOR(i, m->nv) to[i] = -1;
+  FOR(i, m->nc) to[m->c[i]] = 0;
+  FOR(i, m->nv) if (!to[i]) m->v[n] = m->v[i], m->vf[n] = m->vf[i], to[i] = n++;
+  FOR(i, m->nc) m->c[i] = to[m->c[i]];
+  FOR(i, m->ne) m->e[i].a = to[m->e[i].a], m->e[i].b = to[m->e[i].b];
+  m->nv = n;
+  free(to);
+}
+static double vrm_width(const J *mats, const J *x0, int i) {
+  const J *mt = j_get(j_get(j_at(mats, i), "extensions"), "VRMC_materials_mtoon");
+  return mt ? j_num(mt, "outlineWidthFactor", 0) : j_num(j_get(j_at(j_get(x0, "materialProperties"), i), "floatProperties"), "_OutlineWidth", 0) * .01;
+}
+static void vrm_line(PMesh *m, int **slots, int *ns, const int *ink, int nm, const J *mats, const J *x0) {      /* a slightly larger skin of which only the far side is seen */
+  int nv = m->nv, nf = m->nf, had = *ns;
+  V3 *n = xalloc(sizeof(V3) * (size_t)(nv + 1));
+  double *e = xalloc(sizeof(double) * (size_t)(nv + 1));
+  FOR(i, nv) e[i] = 0;
+  pm_vnormals(m, n);
+  FOR(f, nf) {
+    int k = (*slots)[m->fm[f]];
+    if (k >= 0 && k < nm && ink[k]) for (int c = m->fo[f]; c < m->fo[f + 1]; c++) e[m->c[c]] = MAX(e[m->c[c]], vrm_width(mats, x0, k));
+  }
+  FOR(i, nv) pm_vert(m, vmad(m->v[i], n[i], e[i]), 0);
+  FOR(f, nf) {
+    int k = (*slots)[m->fm[f]], c = m->fo[f], q[3], sl, o;
+    if (k < 0 || k >= nm || !ink[k]) continue;
+    FOR(i, 3) q[i] = m->c[c + i] + nv;
+    for (sl = had; sl < *ns && (*slots)[sl] != nm + k; sl++);
+    if (sl == *ns) PUSH(*slots, *ns, nm + k);
+    o = pm_fc(m, 3, q, sl, SMOOTH);
+    if (m->uv) FOR(i, 3) m->uv[o + i] = m->uv[c + i];
+  }
+  pm_link(m, NULL, NULL);
+  pm_drop_loose(m);
+  free(n), free(e);
+}
+/* ── VRM: a character on a glTF skeleton, 0.x and 1.0 ──────────────────
+   b3D has no bones: the pose and the face are worked into the shape while it is read. */
+typedef struct { const char *pose, *bone; double r[3]; } VPose;             /* degrees about X (her left), Y (up) and Z (the front), from arms held out */
+static const VPose vrm_pose[] = {
+  { "a", "leftUpperArm", { 0, 0, -45 } }, { "a", "rightUpperArm", { 0, 0, 45 } },
+  { "stand", "leftUpperArm", { 0, 6, -70 } }, { "stand", "rightUpperArm", { 0, -6, 70 } }, { "stand", "leftLowerArm", { 0, -14, 0 } }, { "stand", "rightLowerArm", { 0, 14, 0 } }, { "stand", "leftHand", { 0, 0, -4 } }, { "stand", "rightHand", { 0, 0, 4 } }, { "stand", "leftFingers", { 0, 0, -13 } }, { "stand", "rightFingers", { 0, 0, 13 } },
+  { "wave", "leftUpperArm", { 0, 6, -70 } }, { "wave", "leftLowerArm", { 0, -14, 0 } }, { "wave", "leftFingers", { 0, 0, -13 } }, { "wave", "rightUpperArm", { 0, 14, 38 } }, { "wave", "rightLowerArm", { 0, 19, -130 } }, { "wave", "rightHand", { 0, 0, -8 } }, { "wave", "head", { 0, 0, 5 } },
+  { "chest", "leftUpperArm", { 0, 4, -58 } }, { "chest", "leftLowerArm", { 0, -16, -4 } }, { "chest", "leftFingers", { 0, 0, -16 } }, { "chest", "rightUpperArm", { 0, 13, 62 } }, { "chest", "rightLowerArm", { 0, 141, -13 } }, { "chest", "rightHand", { 0, 10, 0 } }, { "chest", "rightFingers", { 0, 0, 62 } }, { "chest", "rightThumb", { 0, 24, 0 } }, { "chest", "head", { 0, 0, -5 } },
+  { "sit", "leftUpperLeg", { -84, 0, 0 } }, { "sit", "rightUpperLeg", { -84, 0, 0 } }, { "sit", "leftLowerLeg", { 82, 0, 0 } }, { "sit", "rightLowerLeg", { 82, 0, 0 } }, { "sit", "leftUpperArm", { 0, -16, -66 } }, { "sit", "rightUpperArm", { 0, 16, 66 } }, { "sit", "leftLowerArm", { 0, -40, 0 } }, { "sit", "rightLowerArm", { 0, 40, 0 } }, { "sit", "leftFingers", { 0, 0, -10 } }, { "sit", "rightFingers", { 0, 0, 10 } },
+};
+static const char *vrm_old(const char *n) {                  /* the names of 0.x */
+  static const char *const w[][2] = { { "joy", "happy" }, { "sorrow", "sad" }, { "fun", "relaxed" }, { "a", "aa" }, { "i", "ih" }, { "u", "ou" }, { "e", "ee" }, { "o", "oh" }, { "blink_l", "blinkLeft" }, { "blink_r", "blinkRight" } };
+  FOR(i, COUNT(w)) if (!strcasecmp(n, w[i][0])) return w[i][1];
+  return n;
+}
+static void vrm_name(char *o, size_t cap, const char *m) {   /* N00_002_03_Tops_01_CLOTH (Instance) -> Tops */
+  const char *p = m;
+  if (!strncmp(p, "Accessory_", 10)) p += 10;
+  else if (*p == 'N' && isdigit((unsigned char)p[1])) for (p++; isdigit((unsigned char)*p) || *p == '_'; p++);
+  else {
+    snprintf(o, cap, "%.*s", (int)strcspn(p, "("), p);
+    return;
+  }
+  snprintf(o, cap, "%.*s", (int)strcspn(p, "_ ("), p);
+}
+static void line_mat(Mtl *m, const double *c, int img, double cut) {         /* seen by the camera only, and only from inside; img: not where that picture is clear */
+  int d = node_add(m, N_DIFFUSE), t = node_add(m, N_TRANSPARENT), g = node_add(m, N_GEOMETRY), p = node_add(m, N_PATH), x = node_add(m, N_MATH), y = node_add(m, N_MIXSH);
+  m->n[x].v[0] = 2;
+  m->n[x].in[0].from = g, m->n[x].in[0].out = 6;
+  m->n[x].in[1].from = p, m->n[x].in[1].out = 0;
+  m->n[y].in[0].from = x, m->n[y].in[1].from = t, m->n[y].in[2].from = d;
+  FOR(k, 3) m->n[d].in[0].v[k] = (float)c[k];
+  FOR(k, m->nn) if (m->n[k].type == N_OUTPUT) m->n[k].in[0].from = y;
+  m->n[d].x = -300, m->n[d].y = -300, m->n[t].x = -300, m->n[t].y = -120, m->n[g].x = -700, m->n[g].y = 200, m->n[p].x = -700, m->n[p].y = -100, m->n[x].x = -500, m->n[x].y = 120, m->n[y].x = -60;
+  m->view[3] = 0;
+  if (img) {
+    int q = node_add(m, N_IMAGE), a = node_add(m, N_MATH), b = node_add(m, N_MATH);
+    m->n[q].img = img, m->n[q].x = -900, m->n[q].y = 420;
+    m->n[a].v[0] = 14, m->n[a].in[0].from = q, m->n[a].in[0].out = 1, m->n[a].in[1].v[0] = (float)cut, m->n[a].x = -600, m->n[a].y = 420;
+    m->n[b].v[0] = 2, m->n[b].in[0].from = x, m->n[b].in[1].from = a, m->n[b].x = -300, m->n[b].y = 260;
+    m->n[y].in[0].from = b;
+  }
+}
+static void vrm_toon(Mtl *o, const J *j, const J *m, const int *img, int nimg, double light) {      /* light: how much of the picture shines by itself, as in a drawing */
+  const J *p = j_get(m, "pbrMetallicRoughness");
+  const char *al = j_str(m, "alphaMode", "OPAQUE");
+  double b[4] = { 1, 1, 1, 1 }, e[3] = {0};
+  int t = gl_tex(j, j_get(p, "baseColorTexture"), img, nimg), et = gl_tex(j, j_get(m, "emissiveTexture"), img, nimg), r = mat_shader(o), q = -1, h;
+  float cf[4];
+  j_vec(p, "baseColorFactor", b, 4), j_vec(m, "emissiveFactor", e, 3);
+  if (!strcmp(al, "OPAQUE")) b[3] = 1;
+  FOR(z, 4) cf[z] = (float)b[z];
+  mat_simple(o, cf, 0, .9);
+  o->n[r].in[KS_SPEC].v[0] = .1f, o->n[r].in[KS_EMITS].v[0] = (float)light;
+  if (t) {
+    q = node_add(o, N_IMAGE), o->n[q].img = t, o->n[q].x = -900, o->n[q].y = 300;
+    if (strcmp(al, "OPAQUE")) {
+      o->n[r].in[KS_ALPHA].from = q, o->n[r].in[KS_ALPHA].out = 1;
+      if (!strcmp(al, "MASK")) {
+        int c = node_add(o, N_MATH);
+        o->n[c].v[0] = 14, o->n[c].in[0].from = q, o->n[c].in[0].out = 1, o->n[c].in[1].v[0] = (float)j_num(m, "alphaCutoff", .5), o->n[c].x = -500, o->n[c].y = -100;
+        o->n[r].in[KS_ALPHA].from = c, o->n[r].in[KS_ALPHA].out = 0;
+      }
+      else o->blend = 1;
+    }
+    if (b[0] + b[1] + b[2] < 2.999) {
+      int c = node_add(o, N_MIXRGB);
+      o->n[c].v[0] = 2, o->n[c].in[0].v[0] = 1, o->n[c].in[1].from = q, o->n[c].x = -700, o->n[c].y = 300;
+      FOR(z, 3) o->n[c].in[2].v[z] = cf[z];
+      q = c;
+    }
+  }
+  h = node_add(o, N_HSV);                                    /* what is left for the lamps */
+  o->n[h].in[2].v[0] = (float)(1 - light * .85), o->n[h].x = -350, o->n[h].y = 300;
+  o->n[h].in[4].from = q;
+  FOR(z, 3) o->n[h].in[4].v[z] = cf[z], o->n[r].in[KS_EMIT].v[z] = cf[z];
+  o->n[r].in[KS_BASE].from = h, o->n[r].in[KS_EMIT].from = q;
+  if (et && e[0] + e[1] + e[2] > 0 && light > 0) {           /* the gloss of hair */
+    int c = node_add(o, N_MIXRGB), d = node_add(o, N_MIXRGB), i = node_add(o, N_IMAGE);
+    o->n[i].img = et, o->n[i].x = -900, o->n[i].y = -300;
+    o->n[c].v[0] = 2, o->n[c].in[0].v[0] = 1, o->n[c].in[1].from = i, o->n[c].x = -700, o->n[c].y = -300;
+    FOR(z, 3) o->n[c].in[2].v[z] = (float)(e[z] / light);
+    o->n[d].v[0] = 7, o->n[d].in[0].v[0] = 1, o->n[d].in[1].from = q, o->n[d].in[2].from = c, o->n[d].x = -500, o->n[d].y = -300;
+    FOR(z, 3) o->n[d].in[1].v[z] = cf[z];
+    o->n[r].in[KS_EMIT].from = d;
+  }
+}
+static int vrm_bone(const J *bones, int old, const char *name) {             /* the node of a bone */
+  if (!old) return (int)j_num(j_get(bones, name), "node", -1);
+  if (bones) FOR(i, bones->n) if (!strcasecmp(j_str(&bones->a[i], "bone", ""), name)) return (int)j_num(&bones->a[i], "node", -1);
+  return -1;
+}
+static int vrm_turn(const J *bones, int old, Mat *q, int nn, const char *bone, const double *r) {      /* bone, or leftFingers, rightThumb ... */
+  static const char *const fg[] = { "Index", "Middle", "Ring", "Little" }, *const pt[] = { "Proximal", "Intermediate", "Distal" }, *const th[2][3] = { { "Metacarpal", "Proximal", "Distal" }, { "Proximal", "Intermediate", "Distal" } };
+  const char *f = strstr(bone, "Fingers"), *t = strstr(bone, "Thumb");
+  char nm[80];
+  int got = 0, k;
+  Mat m = mat_id(), a;
+  FOR(i, 3) {
+    V3 ax = { i == 0, i == 1, i == 2 };
+    a = mat_rot(v3(0, 0, 0), ax, r[i]), m = mat_mul(&a, &m);
+  }
+  if (f && !f[7]) {
+    FOR(i, 4) FOR(z, 3) {
+        snprintf(nm, sizeof nm, "%.*s%s%s", (int)(f - bone), bone, fg[i], pt[z]);
+        if ((k = vrm_bone(bones, old, nm)) >= 0 && k < nn) q[k] = m, got = 1;
+      }
+    return got;
+  }
+  if (t && !t[5]) {
+    FOR(z, 3) {
+      snprintf(nm, sizeof nm, "%.*sThumb%s", (int)(t - bone), bone, th[old][z]);
+      if ((k = vrm_bone(bones, old, nm)) >= 0 && k < nn) q[k] = m, got = 1;
+    }
+    return got;
+  }
+  if ((k = vrm_bone(bones, old, bone)) < 0 || k >= nn) return 0;
+  q[k] = m;
+  return 1;
+}
+static void vrm_world(const J *nodes, const int *par, const Mat *turn, int i, Mat *w, Mat *w0, char *done) {      /* where a node is, turned and at rest */
+  const J *k = &nodes->a[i];
+  double t[3] = {0}, r[4] = { 0, 0, 0, 1 }, s[3] = { 1, 1, 1 }, q[4], mt[16];
+  Mat l, p = mat_id(), p0 = mat_id(), z;
+  if (done[i]) return;
+  done[i] = 1;                                               /* also what ends a ring */
+  if (par[i] >= 0) vrm_world(nodes, par, turn, par[i], w, w0, done), p = w[par[i]], p0 = w0[par[i]];
+  if (j_vec(k, "matrix", mt, 16) == 16) FOR(x, 3) FOR(y, 4) l.m[x][y] = mt[y * 4 + x];
+  else {
+    j_vec(k, "translation", t, 3), j_vec(k, "rotation", r, 4), j_vec(k, "scale", s, 3);
+    q[0] = r[3], q[1] = r[0], q[2] = r[1], q[3] = r[2];
+    mat_quat(q, &l);
+    FOR(x, 3) {
+      FOR(y, 3) l.m[x][y] *= s[y];
+      l.m[x][3] = t[x];
+    }
+  }
+  w0[i] = mat_mul(&p0, &l);
+  z = l;
+  if (turn) {                                                /* about the axes of the figure at rest */
+    Mat a = p0, b, c;
+    FOR(y, 3) {
+      double n = sqrt(a.m[0][y] * a.m[0][y] + a.m[1][y] * a.m[1][y] + a.m[2][y] * a.m[2][y]);
+      FOR(x, 3) a.m[x][y] /= n > 0 ? n : 1;
+    }
+    FOR(x, 3) a.m[x][3] = 0;
+    b = mat_id();
+    FOR(x, 3) FOR(y, 3) b.m[x][y] = a.m[y][x];
+    c = mat_mul(&turn[i], &a), b = mat_mul(&b, &c);
+    FOR(x, 3) l.m[x][3] = 0;
+    l = mat_mul(&b, &l);
+    FOR(x, 3) l.m[x][3] = z.m[x][3];
+  }
+  w[i] = mat_mul(&p, &l);
+}
+static double vrm_weight(const J *face, const char *name) {
+  if (!face) return 0;
+  if (face->t == J_STR) return !strcasecmp(vrm_old(face->s), name);
+  if (face->t == J_OBJ) FOR(i, face->n) if (!strcasecmp(vrm_old(face->a[i].key), name)) return CLAMP(face->a[i].v, 0, 1);
+  return 0;
+}
+static void vrm_springs(const J *x, const J *x0, const J *nodes, int nn, char *sec) {      /* the bones of hair and clothes: 1 */
+  const J *q = j_get(x, "springs"), *c;
+  if (q) FOR(i, q->n) if ((c = j_get(&q->a[i], "joints"))) FOR(k, c->n) {
+        int n = (int)j_num(&c->a[k], "node", -1);
+        if (n >= 0 && n < nn) sec[n] = 1;
+      }
+  if ((q = j_get(j_get(x0, "secondaryAnimation"), "boneGroups"))) {
+    FOR(i, q->n) if ((c = j_get(&q->a[i], "bones"))) FOR(k, c->n) if (c->a[k].t == J_NUM && c->a[k].v >= 0 && c->a[k].v < nn) sec[(int)c->a[k].v] = 1;
+    for (int more = 1; more;) {                              /* and what hangs from them */
+      more = 0;
+      FOR(i, nn) if (sec[i] && (c = j_get(&nodes->a[i], "children"))) FOR(k, c->n) {
+            int n = (int)c->a[k].v;
+            if (n >= 0 && n < nn && !sec[n]) sec[n] = 1, more = 1;
+          }
+    }
+  }
+  FOR(i, nn) if (strstr(j_str(&nodes->a[i], "name", ""), "Bust")) sec[i] = 0;
+}
+enum { VRM_BAND = 24 };
+static int vrm_hang(const PMesh *m, const float *hang, double v[3]) {      /* what hangs from such bones; v: how stiff (what follows them by half swings less), held from (0 to 1 of the height), held below too */
+  double sum[VRM_BAND] = {0}, cnt[VRM_BAND] = {0}, u[VRM_BAND], all = 0, most = 0;
+  V3 lo, hi;
+  int k;
+  if (!m->nc) return 0;
+  pm_bounds(m, &lo, &hi);
+  if (hi.z - lo.z < 1e-6) return 0;
+  FOR(i, m->nc) {
+    int q = m->c[i];
+    k = CLAMP((int)((m->v[q].z - lo.z) / (hi.z - lo.z) * VRM_BAND), 0, VRM_BAND - 1), sum[k] += hang[q], cnt[k]++, all += hang[q];
+  }
+  if (all / m->nc < .01) return 0;
+  for (k = 0; !cnt[k]; k++);
+  FOR(i, VRM_BAND) u[i] = cnt[i] ? sum[i] / cnt[i] : i > k ? u[i - 1] : sum[k] / cnt[k], most = fmax(most, u[i]);      /* long faces leave bands without a corner */
+  v[0] = CLAMP(8.5 / sqrt(fmin(most, 1)), 8.5, 22), v[1] = 1;
+  if ((v[2] = (u[0] + u[1] + u[2]) / 3 <= .5 * most)) return 1;      /* sleeves; hair and skirts are free at the lower end */
+  for (k = VRM_BAND / 8; k < VRM_BAND - 1 && u[k] > .08 * most; k++);
+  v[1] = (k + 1.) / VRM_BAND;
+  return 1;
+}
+static int vrm_import(Scene *s, Glt *g, const int *img, int nimg, const J *opt, char *err, size_t cap) {
+  const J *j = g->j, *x = j_get(j_get(j, "extensions"), "VRMC_vrm"), *x0 = j_get(j_get(j, "extensions"), "VRM"), *nodes = j_get(j, "nodes"), *meshes = j_get(j, "meshes"), *mats = j_get(j, "materials"), *q, *bones, *pose = j_get(opt, "pose"), *face = j_get(opt, "face"), *base;
+  int old = !x, nn = nodes ? nodes->n : 0, nm = mats ? mats->n : 0, line = (int)j_num(opt, "outline", 1), *par = xalloc(sizeof(int) * (size_t)(nn + 1)), *mat = xalloc(sizeof(int) * (size_t)(nm + 1)), *ink = xalloc(sizeof(int) * (size_t)(nm + 1)), made = 0, ok = 0, root, c, cnt;
+  double light = CLAMP(j_num(opt, "light", .7), 0, 1), high = 0, tall = j_num(opt, "height", 0);
+  Mat *turn = xalloc(sizeof(Mat) * (size_t)(nn + 1)), *w = xalloc(sizeof(Mat) * (size_t)(nn + 1)), *w0 = xalloc(sizeof(Mat) * (size_t)(nn + 1));
+  char *done = xalloc((size_t)nn + 1), *sec = xalloc((size_t)nn + 1), nam[64];
+  int sway = (int)j_num(opt, "sway", 1);
+  double wind = j_num(opt, "wind", 2);
+  const char *pn = pose && pose->t == J_STR ? pose->s : j_str(pose, "base", "stand");
+  Buf bad = {0};
+  bones = j_get(j_get(old ? x0 : x, "humanoid"), "humanBones");
+  FOR(i, nn) par[i] = -1, turn[i] = mat_id(), done[i] = sec[i] = 0;
+  if (nodes && sway) vrm_springs(j_get(j_get(j, "extensions"), "VRMC_springBone"), x0, nodes, nn, sec);
+  FOR(i, nn) if ((q = j_get(&nodes->a[i], "children"))) FOR(k, q->n) if ((c = (int)q->a[k].v) >= 0 && c < nn && c != i) par[c] = i;
+  if (strcmp(pn, "t")) {
+    int any = 0;
+    FOR(i, COUNT(vrm_pose)) if (!strcmp(vrm_pose[i].pose, pn)) {
+      double r[3] = { vrm_pose[i].r[0], vrm_pose[i].r[1], vrm_pose[i].r[2] };
+      any = 1, vrm_turn(bones, old, turn, nn, vrm_pose[i].bone, r);
+    }
+    if (!any) {
+      snprintf(err, cap, "pose: %s は次のどれかです: t, a, stand, wave, chest, sit", pn);
+      goto end;
+    }
+  }
+  if (pose && pose->t == J_OBJ) FOR(i, pose->n) if (strcmp(pose->a[i].key, "base")) {
+        double r[3] = {0};
+        j_vec(&pose->a[i], NULL, r, 3);
+        if (!vrm_turn(bones, old, turn, nn, pose->a[i].key, r)) buf_fmt(&bad, "%s%s", bad.n ? ", " : "pose に無い骨: ", pose->a[i].key);
+      }
+  if (old) FOR(i, nn) {                                      /* 0.x looks the other way: X and Z of the figure are the opposite ones */
+      FOR(a, 3) FOR(b, 3) if ((a == 1) != (b == 1)) turn[i].m[a][b] = -turn[i].m[a][b];
+    }
+  FOR(i, nn) vrm_world(nodes, par, turn, i, w, w0, done);
+  /* materials, each with the line that is drawn around it */
+  FOR(i, nm) {
+    const J *m = &mats->a[i], *mt = j_get(j_get(m, "extensions"), "VRMC_materials_mtoon"), *mp = old ? j_at(j_get(x0, "materialProperties"), i) : NULL, *fl = j_get(mp, "floatProperties");
+    double wd = mt ? (!strcmp(j_str(mt, "outlineWidthMode", "none"), "none") ? 0 : j_num(mt, "outlineWidthFactor", 0)) : j_num(fl, "_OutlineWidthMode", 0) ? j_num(fl, "_OutlineWidth", 0) * .01 : 0, col[4] = { 0, 0, 0, 1 };
+    Mtl *o;
+    snprintf(nam, sizeof nam, "%.*s", (int)MIN(strcspn(j_str(m, "name", "Material"), "("), 60), j_str(m, "name", "Material"));
+    while (*nam && nam[strlen(nam) - 1] == ' ') nam[strlen(nam) - 1] = 0;
+    mat[i] = mat_add(s, nam)->id, ink[i] = 0;
+    vrm_toon(mat_get(s, mat[i]), j, m, img, nimg, light);
+    if (!line || wd <= 0) continue;
+    if (!mt || j_vec(mt, "outlineColorFactor", col, 3) < 3) {
+      j_vec(j_get(mp, "vectorProperties"), "_OutlineColor", col, 4);
+      if (!mt) FOR(z, 3) col[z] = to_lin((float)col[z]);
+    }
+    strncat(nam, " 線", sizeof nam - strlen(nam) - 1);
+    ink[i] = mat_add(s, nam)->id;
+    o = mat_get(s, ink[i]);
+    line_mat(o, col, strcmp(j_str(m, "alphaMode", "OPAQUE"), "OPAQUE") ? gl_tex(j, j_get(j_get(m, "pbrMetallicRoughness"), "baseColorTexture"), img, nimg) : 0, j_num(m, "alphaCutoff", .5));
+  }
+  q = j_get(old ? x0 : x, "meta");
+  snprintf(nam, sizeof nam, "%.60s", j_str(q, old ? "title" : "name", "VRM"));
+  root = obj_add(s, *nam ? nam : "VRM", 0)->id;
+  if (nodes) FOR(i, nn) {
+      const J *me = j_at(meshes, (int)j_num(&nodes->a[i], "mesh", -1)), *pr = j_get(me, "primitives"), *sk = j_at(j_get(j, "skins"), (int)j_num(&nodes->a[i], "skin", -1)), *jo = j_get(sk, "joints"), *tn = j_get(j_get(me, "extras"), "targetNames");
+      int nib = 0, nt, mi = (int)j_num(&nodes->a[i], "mesh", -1), from = 0;
+      double *ib, *wt;
+      if (!me || !pr || !pr->n) continue;
+      if (!tn) tn = j_get(j_get(&pr->a[0], "extras"), "targetNames");
+      ib = gl_acc(g, (int)j_num(sk, "inverseBindMatrices", -1), &nib, &c);
+      if (ib && c != 16) free(ib), ib = NULL;
+      /* how much of each shape the face wants */
+      nt = (q = j_get(&pr->a[0], "targets")) ? q->n : 0;
+      wt = xalloc(sizeof(double) * (size_t)(nt + 1));
+      FOR(z, nt) wt[z] = 0;
+      if (face && nt) {
+        if (!old) FOR(gr, 2) if ((base = j_get(j_get(x, "expressions"), gr ? "custom" : "preset"))) FOR(z, base->n) {
+                double u = vrm_weight(face, base->a[z].key);
+                if (u > 0 && (q = j_get(&base->a[z], "morphTargetBinds"))) FOR(y, q->n) if ((int)j_num(&q->a[y], "node", -1) == i && (c = (int)j_num(&q->a[y], "index", -1)) >= 0 && c < nt) wt[c] += u * j_num(&q->a[y], "weight", 1);
+              }
+        if (old && (base = j_get(j_get(x0, "blendShapeMaster"), "blendShapeGroups"))) FOR(z, base->n) {
+              const char *nn_ = j_str(&base->a[z], "presetName", "");
+              double u = vrm_weight(face, vrm_old(*nn_ && strcmp(nn_, "unknown") ? nn_ : j_str(&base->a[z], "name", "")));
+              if (u > 0 && (q = j_get(&base->a[z], "binds"))) FOR(y, q->n) if ((int)j_num(&q->a[y], "mesh", -1) == mi && (c = (int)j_num(&q->a[y], "index", -1)) >= 0 && c < nt) wt[c] += u * j_num(&q->a[y], "weight", 100) / 100;
+            }
+        if (tn && face->t == J_OBJ) FOR(z, MIN(nt, tn->n)) if (tn->a[z].t == J_STR) FOR(y, face->n) if (!strcmp(face->a[y].key, tn->a[z].s)) wt[z] += face->a[y].v;
+      }
+      while (from < pr->n) {                                 /* a face stays one object, the rest is taken apart by material */
+        int to = nt ? pr->n : from + 1, *slots = NULL, ns = 0, nr = 0;
+        PMesh *m = pm_new();
+        V3 *rest = NULL;
+        float *nrm = NULL, *hang = NULL;
+        double held[3] = {0};
+        Obj *o;
+        int hangs;
+        for (; from < to; from++) {
+          const J *p = &pr->a[from], *at = j_get(p, "attributes"), *tg = j_get(p, "targets");
+          int np, nu, nno, nj, nw, ni, uc = 2, cc = 3, cj = 4, cw = 4, v0 = m->nv, tnn, k = (int)j_num(p, "material", -1), slot = 0;
+          double *P = gl_acc(g, (int)j_num(at, "POSITION", -1), &np, &c), *U = gl_acc(g, (int)j_num(at, "TEXCOORD_0", -1), &nu, &uc), *N = gl_acc(g, (int)j_num(at, "NORMAL", -1), &nno, &cc), *JO = gl_acc(g, (int)j_num(at, "JOINTS_0", -1), &nj, &cj), *W = gl_acc(g, (int)j_num(at, "WEIGHTS_0", -1), &nw, &cw), *I = gl_acc(g, (int)j_num(p, "indices", -1), &ni, &cnt);
+          if (P && c == 3 && (int)j_num(p, "mode", 4) == 4) {
+            V3 *n1 = xalloc(sizeof(V3) * (size_t)(np + 1));
+            rest = xrealloc(rest, sizeof(V3) * (size_t)(m->nv + np + 1));
+            hang = xrealloc(hang, sizeof(float) * (size_t)(m->nv + np + 1));
+            FOR(z, np) rest[v0 + z] = v3(P[z * 3], P[z * 3 + 1], P[z * 3 + 2]), hang[v0 + z] = 0;
+            if (tg) FOR(z, MIN(tg->n, nt)) if (wt[z] > 0) {
+                  int nd, cd;
+                  double *D = gl_acc(g, (int)j_num(&tg->a[z], "POSITION", -1), &nd, &cd);
+                  if (D && cd == 3 && nd >= np) FOR(y, np * 3) P[y] += D[y] * wt[z];
+                  free(D);
+                  D = gl_acc(g, (int)j_num(&tg->a[z], "NORMAL", -1), &nd, &cd);
+                  if (D && N && cd == 3 && nd >= np && nno >= np) FOR(y, np * 3) N[y] += D[y] * wt[z];
+                  free(D);
+                }
+            FOR(z, np) {
+              V3 a = v3(P[z * 3], P[z * 3 + 1], P[z * 3 + 2]), b = N && nno >= np && cc == 3 ? v3(N[z * 3], N[z * 3 + 1], N[z * 3 + 2]) : v3(0, 0, 0), a1 = { 0, 0, 0 }, b1 = { 0, 0, 0 }, r0 = rest[v0 + z], r1 = { 0, 0, 0 };
+              double sum = 0;
+              if (jo && JO && W && cj == 4 && cw == 4 && nj >= np && nw >= np) FOR(y, 4) {
+                  int b_ = (int)JO[z * 4 + y], nd = b_ >= 0 && b_ < jo->n ? (int)jo->a[b_].v : -1;
+                  double u = W[z * 4 + y];
+                  V3 a2 = a, b2 = b, r2 = r0;
+                  if (u <= 0 || nd < 0 || nd >= nn) continue;
+                  if (ib && b_ < nib) {
+                    Mat q_;
+                    FOR(e, 3) FOR(f, 4) q_.m[e][f] = ib[b_ * 16 + f * 4 + e];
+                    a2 = mat_pt(&q_, a), b2 = mat_dir(&q_, b), r2 = mat_pt(&q_, r0);
+                  }
+                  a1 = vmad(a1, mat_pt(&w[nd], a2), u), b1 = vmad(b1, mat_dir(&w[nd], b2), u), r1 = vmad(r1, mat_pt(&w0[nd], r2), u), sum += u, hang[v0 + z] += (float)(sec[nd] ? u : 0);
+                }
+              if (sum > 1e-6) a1 = vmul(a1, 1 / sum), r1 = vmul(r1, 1 / sum);
+              else a1 = mat_pt(&w[i], a), b1 = mat_dir(&w[i], b), r1 = mat_pt(&w0[i], r0);
+              if (old) a1.x = -a1.x, a1.z = -a1.z, b1.x = -b1.x, b1.z = -b1.z;
+              high = MAX(high, r1.y);
+              n1[z] = vlen(b1) > 1e-12 ? vnorm(v3(b1.x, -b1.z, b1.y)) : v3(0, 0, 0);
+              pm_vert(m, v3(a1.x, -a1.z, a1.y), 0);
+            }
+            nr = m->nv;
+            if (U && nu >= np && uc == 2) pm_uv_on(m);
+            for (slot = 0; slot < ns && slots[slot] != k; slot++);
+            if (slot == ns) PUSH(slots, ns, k);
+            tnn = (I ? ni : np) / 3;
+            FOR(z, tnn) {
+              int t[3], good = 1, f;
+              FOR(y, 3) {
+                double v = I ? I[z * 3 + y] : z * 3 + y;
+                if (v < 0 || v >= np) good = 0;
+                else t[y] = v0 + (int)v;
+              }
+              if (!good || t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) continue;
+              f = pm_fc(m, 3, t, slot, SMOOTH);
+              nrm = xrealloc(nrm, 12 * (size_t)m->cc);
+              FOR(y, 3) {
+                int v = t[y] - v0;
+                if (m->uv && U && nu >= np) m->uv[f + y] = v2(U[v * 2], 1 - U[v * 2 + 1]);
+                nrm[(f + y) * 3] = (float)n1[v].x, nrm[(f + y) * 3 + 1] = (float)n1[v].y, nrm[(f + y) * 3 + 2] = (float)n1[v].z;
+              }
+            }
+            free(n1);
+          }
+          free(P), free(U), free(N), free(JO), free(W), free(I);
+        }
+        if (!m->nf || !nr) {
+          pm_free(m), free(slots), free(rest), free(nrm), free(hang);
+          continue;
+        }
+        hangs = vrm_hang(m, hang, held);
+        gl_weld(m, nrm, rest);
+        pm_drop_loose(m);
+        if (nt) snprintf(nam, sizeof nam, "%.60s", j_str(&nodes->a[i], "name", "Face"));
+        else vrm_name(nam, sizeof nam, slots[0] >= 0 && slots[0] < nm ? j_str(&mats->a[slots[0]], "name", "Mesh") : "Mesh");
+        if (line) vrm_line(m, &slots, &ns, ink, nm, mats, x0);
+        o = add_mesh_obj(s, *nam ? nam : "Mesh", m);
+        o->parent = root, o->sel = 1, made++;
+        {
+          Data *d = data_get(s, o->data);
+          FOR(z, ns) PUSH(d->mat, d->nmat, slots[z] >= nm ? ink[slots[z] - nm] : slots[z] >= 0 ? mat[slots[z]] : 0);
+        }
+        if (hangs) {                                         /* it follows with its weight, in a light breeze. Without collision: the body is one mesh, so its slices reach from arm to arm */
+          Mod *d = mod_add(o, type_find(mod_def, n_mod_def, "CLOTH"), 0);
+          d->v[0] = held[2] ? 22 : held[0], d->v[1] = .35, d->v[4] = wind * .8, d->v[5] = wind * .6, d->v[8] = held[1], d->v[10] = held[2], d->v[11] = 0, d->v[12] = held[2] ? 12 : 16;
+        }
+        free(slots), free(rest), free(nrm), free(hang);
+      }
+      free(ib), free(wt);
+    }
+  if (tall > 0 && high > 0) SET3(obj_get(s, root)->scale, v3(tall / high, tall / high, tall / high));
+  obj_get(s, root)->sel = 1, s->active = root;
+  ok = made > 0;
+  if (!ok) snprintf(err, cap, "VRM に形がありません");
+  else if (bad.n) snprintf(err, cap, "%s", bad.p);
+end:
+  free(par), free(mat), free(ink), free(turn), free(w), free(w0), free(done), free(sec), free(bad.p);
+  return ok;
+}
+static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, const J *opt, char *err, size_t cap) {
   Glt g = {0};
   J *j = NULL;
   const J *a, *q;
@@ -6391,6 +6677,13 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
       }
       PUSH(img, nimg, id);
     }
+  if (ext_is(path, "vrm") && (q = j_get(j, "extensions")) && (j_get(q, "VRMC_vrm") || j_get(q, "VRM"))) {
+    int ok = vrm_import(s, &g, img, nimg, opt, err, cap);
+    FOR(i, g.n) free(g.buf[i]);
+    free(g.buf), free(g.nb), free(img);
+    j_free(j);
+    return ok;
+  }
   if ((a = j_get(j, "materials"))) FOR(i, a->n) {
       const J *m = &a->a[i], *p = j_get(m, "pbrMetallicRoughness"), *x = j_get(m, "extensions");
       double b[4] = { 1, 1, 1, 1 }, e[3] = {0}, k;
@@ -6404,6 +6697,11 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
       else o->blend = 1;
       if ((t = gl_tex(j, j_get(p, "baseColorTexture"), img, nimg))) {
         int y = link_tex(o, t, KS_BASE, 0, 300);
+        if (b[0] < 1 && b[0] == b[1] && b[1] == b[2]) {      /* the picture made darker */
+          int h = node_add(o, N_HSV), r = mat_shader(o);
+          o->n[h].in[2].v[0] = (float)b[0], o->n[h].in[4].from = y, o->n[h].x = -200, o->n[h].y = 300;
+          o->n[r].in[KS_BASE].from = h, o->n[r].in[KS_BASE].out = 0;
+        }
         if (o->blend) o->n[mat_shader(o)].in[KS_ALPHA].from = y, o->n[mat_shader(o)].in[KS_ALPHA].out = 1;
       }
       if ((t = gl_tex(j, j_get(p, "metallicRoughnessTexture"), img, nimg))) {
@@ -6420,7 +6718,7 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
       if (e[0] + e[1] + e[2] > 0) {
         FOR(z, 3) o->n[mat_shader(o)].in[KS_EMIT].v[z] = (float)e[z];
         o->n[mat_shader(o)].in[KS_EMITS].v[0] = (float)k;
-        if ((t = gl_tex(j, j_get(m, "emissiveTexture"), img, nimg))) link_tex(o, t, KS_EMIT, 0, -600);
+        if ((t = gl_tex(j, j_get(m, "emissiveTexture"), img, nimg))) link_tex(o, t, KS_EMIT, 0, -600), o->n[mat_shader(o)].in[KS_EMITS].v[0] = (float)(k * fmax(e[0], fmax(e[1], e[2])));
       }
       o->n[mat_shader(o)].in[KS_TRANS].v[0] = (float)j_num(j_get(x, "KHR_materials_transmission"), "transmissionFactor", 0);
       o->n[mat_shader(o)].in[KS_IOR].v[0] = (float)j_num(j_get(x, "KHR_materials_ior"), "ior", 1.5);
@@ -6467,44 +6765,11 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
           free(P), free(U), free(C), free(N), free(I);
         }
       if (nrm && m->nf) {                                    /* smooth where the corners do not look straight up; sharp where two of them differ */
-        int *own = xalloc(sizeof(int) * (size_t)(m->nv + 1)), nv = 0;
-        V3 *pos = xalloc(sizeof(V3) * (size_t)(m->nv + 1));
-        PMesh *z = pm_new();
-        Adj ad;
         FOR(y, m->nf) {
           V3 fnn = pm_normal(m, y);
           FOR(x, 3) if (vdot(fnn, v3(nrm[(y * 3 + x) * 3], nrm[(y * 3 + x) * 3 + 1], nrm[(y * 3 + x) * 3 + 2])) < .9998 && fabsf(nrm[(y * 3 + x) * 3]) + fabsf(nrm[(y * 3 + x) * 3 + 1]) + fabsf(nrm[(y * 3 + x) * 3 + 2]) > 0) m->ff[y] |= SMOOTH;
         }
-        FOR(y, m->nv) pm_vert(z, m->v[y], 0);                /* the same place is the same vertex, without losing a face */
-        {
-          QE *w = xalloc(sizeof *w * (size_t)(m->nv + 1));
-          FOR(y, m->nv) w[y].q = m->v[y].x * 1.1 + m->v[y].y * 2.3 + m->v[y].z * 3.7, w[y].e = y;
-          qsort(w, (size_t)m->nv, sizeof *w, cmp_qe);
-          FOR(y, m->nv) own[y] = -1;
-          FOR(y, m->nv) {
-            int e = w[y].e;
-            for (int x = y - 1; x >= 0 && w[x].q == w[y].q; x--) if (vdist(m->v[w[x].e], m->v[e]) == 0) {
-                own[e] = own[w[x].e];
-                break;
-              }
-            if (own[e] < 0) pos[nv] = m->v[e], own[e] = nv++;
-          }
-          free(w);
-        }
-        FOR(y, m->nc) m->c[y] = own[m->c[y]];
-        FOR(y, nv) m->v[y] = pos[y];
-        m->nv = nv;
-        m->ne = 0;
-        pm_link(m, NULL, NULL);
-        ad = adj_make(m);
-        FOR(e, m->ne) if (EN_(&ad, e) == 2) {
-          int c1 = ad.ec[ad.eo[e]], c2 = ad.ec[ad.eo[e] + 1], d1 = NEXTC(m, ad.cf[c1], c1), d2 = NEXTC(m, ad.cf[c2], c2);
-          const float *x = nrm + c1 * 3, *y = nrm + d2 * 3, *u = nrm + d1 * 3, *w = nrm + c2 * 3;
-          if (m->ff[ad.cf[c1]] & m->ff[ad.cf[c2]] & SMOOTH && (x[0] * y[0] + x[1] * y[1] + x[2] * y[2] < .999f || u[0] * w[0] + u[1] * w[1] + u[2] * w[2] < .999f)) m->e[e].f |= SHARP;
-        }
-        adj_free(&ad);
-        pm_free(z);
-        free(own), free(pos);
+        gl_weld(m, nrm, NULL);
       }
       else pm_link(m, NULL, NULL);
       free(nrm);
@@ -6614,98 +6879,125 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
   if (!nn) NO("glTF に何も入っていません");
   return 1;
 }
-static PMesh *ply_read(unsigned char *f, size_t n, char *err, size_t cap) {
-  char *h = (char *)f, *e = strstr(h, "end_header"), *l;
-  int nv = 0, nf = 0, el = 0, bin = 0, np = 0, sz[32], fl[32], xyz[3] = { -1, -1, -1 }, lc = 1, li = 4, row = 0;
-  PMesh *m;
-  unsigned char *p, *end = f + n;
-  if (!e || strncmp(h, "ply", 3)) {
-    snprintf(err, cap, "PLY として読めません");
-    return NULL;
+static int mod_type(const char *id) {
+  FOR(i, n_mod_def) if (!strcmp(mod_def[i].id, id)) return i;
+  return 0;
+}
+static PMesh *pm_from_cats(const cats_mesh *q, int *slots, int *ns) {        /* slots: the materials it uses, in the order of its slots */
+  PMesh *m = pm_new();
+  int *v = xalloc(sizeof(int) * cats_mesh_most(q));
+  *ns = 0;
+  FOR(i, (int)q->nv) {
+    const double *p = q->pos + (size_t)i * 3;
+    pm_vert(m, isfinite(p[0] + p[1] + p[2]) ? v3(p[0], p[1], p[2]) : v3(0, 0, 0), 0);
   }
-  p = (unsigned char *)strchr(e, '\n');
-  if (!p) p = end;
-  else p++;
-  *e = 0;
-  for (l = strtok(h, "\r\n"); l; l = strtok(NULL, "\r\n")) {
-    char a[64], b[64], c[64], d[64];
-    if (!strncmp(l, "format binary_little", 20)) bin = 1;
-    if (!strncmp(l, "format binary_big", 17)) {
-      snprintf(err, cap, "ビッグエンディアンの PLY には対応していません");
-      return NULL;
+  if (q->uv) pm_uv_on(m);
+  if (q->color) pm_col_on(m);
+  FOR(f, (int)q->nf) {
+    int a = (int)q->face[f], n = (int)q->face[f + 1] - a, sl = 0, o;
+    FOR(k, n) v[k] = (int)q->corner[a + k];
+    while (sl < *ns && slots[sl] != q->mat[f]) sl++;
+    if (sl == *ns && *ns < 32000) slots[(*ns)++] = q->mat[f];
+    o = pm_fc(m, n, v, MIN(sl, 31999), q->smooth[f] ? SMOOTH : 0);
+    FOR(k, n) {
+      if (q->uv) m->uv[o + k] = v2(q->uv[(a + k) * 2], q->uv[(a + k) * 2 + 1]);
+      if (q->color) memcpy(m->col + (o + k) * 4, q->color + (size_t)(a + k) * 4, 16);
     }
-    if (sscanf(l, "element vertex %d", &nv) == 1) el = 1;
-    else if (sscanf(l, "element face %d", &nf) == 1) el = 2;
-    else if (!strncmp(l, "element", 7)) el = 3;
-#define SZ(t) (!strcmp(t, "char") || !strcmp(t, "uchar") || !strcmp(t, "int8") || !strcmp(t, "uint8") ? 1 : !strcmp(t, "short") || !strcmp(t, "ushort") || !strcmp(t, "int16") || !strcmp(t, "uint16") ? 2 : !strcmp(t, "double") || !strcmp(t, "float64") ? 8 : 4)
-    else if (el == 2 && sscanf(l, "property %63s %63s %63s %63s", a, b, c, d) == 4 && !strcmp(a, "list")) lc = SZ(b), li = SZ(c);
-    else if (el == 1 && np < 32 && sscanf(l, "property %63s %63s", a, b) == 2) {
-      if (b[1] == 0 && b[0] >= 'x' && b[0] <= 'z') xyz[b[0] - 'x'] = np;
-      sz[np] = SZ(a), fl[np] = a[0] == 'f' || a[0] == 'd';
-      row += sz[np++];
-    }
-#undef SZ
   }
-  m = pm_new();
-  FOR(i, nv) {
-    double v[32] = {0};
-    if (bin) {
-      if (p + row > end) break;
-      FOR(k, np) {
-        if (fl[k] && sz[k] == 4) {
-          float t;
-          memcpy(&t, p, 4);
-          v[k] = t;
-        }
-        else if (fl[k]) memcpy(&v[k], p, 8);
-        p += sz[k];
-      }
-    }
-    else FOR(k, np) {
-      char *q;
-      if (p >= end) break;
-      v[k] = strtod((char *)p, &q);
-      p = (unsigned char *)q;
-    }
-    FOR(k, 3) if (xyz[k] >= 0 && !isfinite(v[xyz[k]])) v[xyz[k]] = 0;
-    pm_vert(m, v3(xyz[0] < 0 ? 0 : v[xyz[0]], xyz[1] < 0 ? 0 : v[xyz[1]], xyz[2] < 0 ? 0 : v[xyz[2]]), 0);
-  }
-  FOR(i, nf) {
-    int c = 0, t[256], ok = 1;
-    if (bin) {
-      if (p + lc > end) break;
-      memcpy(&c, p, (size_t)MIN(lc, 4));
-      p += lc;
-      if (c < 0 || c > 1 << 24 || p + (size_t)c * (size_t)li > end) break;
-      FOR(k, c) {
-        int x = 0;
-        memcpy(&x, p, (size_t)MIN(li, 4));
-        p += li;
-        if (k < 256) t[k] = x;
-      }
-    }
-    else {
-      char *q;
-      c = (int)strtol((char *)p, &q, 10);
-      if (q == (char *)p || c < 0) break;
-      p = (unsigned char *)q;
-      FOR(k, c) {
-        int x = (int)strtol((char *)p, &q, 10);
-        if (q == (char *)p) break;
-        p = (unsigned char *)q;
-        if (k < 256) t[k] = x;
-      }
-    }
-    if (c < 3 || c > 256) continue;
-    FOR(k, c) ok &= t[k] >= 0 && t[k] < m->nv;
-    if (ok) pm_face(m, c, t, 0, 0);
-  }
+  if (*ns == 1 && slots[0] < 0) *ns = 0;
   pm_link(m, NULL, NULL);
+  if (q->normal) pm_sharp(m, q->normal);
+  free(v);
   return m;
 }
-int scene_import(Scene *s, const char *path, char *err, size_t cap) {
+static int cats_import(Scene *s, const char *path, const unsigned char *f, size_t n, char *err, size_t cap) {      /* all the formats of common/cats_*.h */
+  cats_scene q;
+  int *mat, *im, *dat, *ob, *sl, got = 0, plain = !strcmp(path_ext(path), "stl") || !strcmp(path_ext(path), "ply") || !strcmp(path_ext(path), "off"), at = s->no;
+  char stem[256];
+  if (!mesh_load(path, f, n, &q, err, cap)) return 0;
+  mesh_io(path, stem);
+  if (q.up == CATS_UP_UNKNOWN && ext_is(path, "obj")) q.up = CATS_UP_Y;      /* what most programs write */
+  if (ext_is(path, "blend")) q.unit = 1;                     /* the numbers stay the ones Blender shows */
+  cats_scene_convert(&q, CATS_UP_Z, 1);
+  mat = xalloc(sizeof(int) * ((size_t)q.nmaterial + 1)), im = xalloc(sizeof(int) * ((size_t)q.npicture + 1)), dat = xalloc(sizeof(int) * ((size_t)q.nmesh + 1)), ob = xalloc(sizeof(int) * ((size_t)q.nnode + 1));
+  sl = xalloc(sizeof(int) * ((size_t)q.nmaterial + 2));
+  FOR(i, (int)q.npicture) if (q.picture[i].data && q.picture[i].size) {
+    unsigned char *d = xdup(q.picture[i].data, q.picture[i].size);
+    im[i] = img_add(s, *q.picture[i].name ? q.picture[i].name : base_of(q.picture[i].path), q.picture[i].path, d, q.picture[i].size);
+  }
+  FOR(i, (int)q.nmaterial) {
+    const cats_material *a = &q.material[i];
+    Mtl *m = mat_add(s, *a->name ? a->name : "Material");
+    double k = fmax(a->emission[0], fmax(a->emission[1], a->emission[2]));
+    int p;
+    mat[i] = m->id;
+    mat_simple(m, a->color, a->metallic, a->roughness);
+    p = mat_shader(m);
+    if (k > 0) {
+      FOR(z, 3) m->n[p].in[KS_EMIT].v[z] = (float)(a->emission[z] / k);
+      m->n[p].in[KS_EMITS].v[0] = (float)k;
+    }
+    if (a->picture >= 0 && im[a->picture]) mat_texture(m, N_IMAGE, 1, im[a->picture]);
+  }
+  FOR(i, (int)q.nnode) {
+    const cats_node *a = &q.node[i];
+    const char *name = plain ? stem : *a->name ? a->name : a->mesh >= 0 && *q.mesh[a->mesh].name ? q.mesh[a->mesh].name : stem;
+    char t[64];
+    Mat w, l, r;
+    Obj *o;
+    double slant = 0, big = 0;
+    cats__name(t, sizeof t, name, strlen(name));
+    if (a->mesh >= 0 && !dat[a->mesh]) {
+      const cats_mesh *b = &q.mesh[a->mesh];
+      const char *mn = plain || !*b->name ? t : b->name;
+      char u[64];
+      int ns;
+      PMesh *m = pm_from_cats(b, sl, &ns);
+      Data *d;
+      cats__name(u, sizeof u, mn, strlen(mn));
+      d = data_add(s, D_MESH, u);
+      pm_free(d->m);
+      d->m = m;
+      FOR(k, ns) PUSH(d->mat, d->nmat, sl[k] < 0 ? 0 : mat[sl[k]]);
+      dat[a->mesh] = d->id;
+    }
+    o = obj_add(s, t, a->mesh < 0 ? 0 : dat[a->mesh]);
+    ob[i] = o->id;
+    memcpy(w.m, a->m, sizeof a->m);
+    mat_split(&w, o->loc, o->quat, o->scale);
+    o->rotmode = 6, mat_local(o, &l), o->rotmode = 0;
+    quat_euler(o->quat, 0, o->rot);
+    FOR(x, 3) FOR(y, 3) slant = fmax(slant, fabs(l.m[x][y] - w.m[x][y])), big = fmax(big, fabs(w.m[x][y]));
+    if (a->parent >= 0 && slant > big * 1e-6) {                /* slanted: no place, turn and size say that */
+      r = mat_id(), o->pinv = w;
+      mat_split(&r, o->loc, o->quat, o->scale), quat_euler(o->quat, 0, o->rot);
+    }
+    o->hide = o->hide_render = a->hidden, o->sel = !a->hidden;
+    if (a->mirror) {
+      Mod *m = mod_add(o, mod_type("MIRROR"), 0);
+      FOR(k, 3) m->v[k] = a->mirror >> k & 1;
+      m->v[4] = a->mirror_merge > 0;
+      if (a->mirror_merge > 0) m->v[5] = a->mirror_merge;
+    }
+    if (a->subdiv) {
+      Mod *m = mod_add(o, mod_type("SUBSURF"), 0);
+      m->v[0] = m->v[1] = a->subdiv;
+    }
+    if (a->mesh >= 0) {
+      if (!got++ || !a->hidden) s->active = o->id;
+    }
+  }
+  FOR(i, (int)q.nnode) if (q.node[i].parent >= 0) s->o[at + i].parent = ob[q.node[i].parent];
+  if (!got) snprintf(err, cap, "形が入っていません");
+  else if (q.skipped) snprintf(err, cap, "曲線や文字など、面でない %u 個は読み込んでいません", (unsigned)q.skipped);
+  free(mat), free(im), free(dat), free(ob), free(sl);
+  cats_scene_free(&q);
+  return got > 0;
+}
+int scene_import(Scene *s, const char *path, char *err, size_t cap) { return scene_import_as(s, path, NULL, err, cap); }
+int scene_import_as(Scene *s, const char *path, const J *opt, char *err, size_t cap) {
   size_t n = 0;
-  char e[16], name[64], *dot;
+  char e[16];
   unsigned char *f;
   int ok = 1;
   if (cap) *err = 0;
@@ -6716,8 +7008,21 @@ int scene_import(Scene *s, const char *path, char *err, size_t cap) {
       break;
     }
   }
-  snprintf(name, sizeof name, "%.63s", base_of(path));
-  if ((dot = strrchr(name, '.'))) *dot = 0;
+  if (!strcmp(e, "vroid")) {                                 /* sliders and pictures, not the shape: that is in the .vrm that VRoid Studio wrote next to it */
+    char p[1100];
+    int l = (int)(path_ext(path) - path);
+    if (!(f = file_read(path, &n))) NO("ファイルを開けません: %s", path);
+    ok = n > 4 && !memcmp(f, "PK\3\4", 4);
+    free(f);
+    if (!ok) NO("VRoid Studio のファイルではありません: %s", path);
+    if (snprintf(p, sizeof p, "%.*svrm", l, path) >= (int)sizeof p) NO("ファイル名が長すぎます");
+    if (!(f = file_read(p, &n)) && snprintf(p, sizeof p, "%.*sVRM", l, path) && !(f = file_read(p, &n)))
+      NO(".vroid からは形を取り出せません。VRoid Studio で VRM に書き出し、同じ名前 (拡張子 .vrm) で隣に置くと開けます");
+    free(f);
+    ok = scene_import_as(s, p, opt, err, cap);
+    if (ok && cap && !*err) snprintf(err, cap, "VRoid Studio が書き出した隣の .vrm を開きました");
+    return ok;
+  }
   FOR(i, s->no) s->o[i].sel = 0;
   if (!strcmp(e, "bcad") || !strcmp(e, "step") || !strcmp(e, "stp") || !strcmp(e, "fcstd") || !strcmp(e, "brep") || !strcmp(e, "brp")) {
     Doc *d = doc_open(path, err, cap);                       /* bCad's solids: millimetres become metres */
@@ -6762,21 +7067,7 @@ int scene_import(Scene *s, const char *path, char *err, size_t cap) {
     return 1;
   }
   if (!(f = file_read(path, &n))) NO("ファイルを開けません: %s", path);
-  if (!strcmp(e, "stl") || !strcmp(e, "ply")) {
-    PMesh *m = e[0] == 's' ? stl_read(f, n) : ply_read(f, n, err, cap);
-    if (m && m->nv) {
-      Obj *o = add_mesh_obj(s, name, m);
-      o->sel = 1;
-      s->active = o->id;
-    }
-    else {
-      if (m) pm_free(m);
-      if (!*err) snprintf(err, cap, "形が入っていません");
-      ok = 0;
-    }
-  }
-  else if (!strcmp(e, "obj")) ok = obj_import(s, path, (char *)f, 1, err, cap);
-  else if (!strcmp(e, "glb") || !strcmp(e, "gltf")) ok = gltf_import(s, path, f, n, err, cap);
+  if (!strcmp(e, "glb") || !strcmp(e, "gltf") || !strcmp(e, "vrm")) ok = gltf_import(s, path, f, n, opt, err, cap);
   else if (!strcmp(e, "b3d")) {                              /* the objects of another scene, with new numbers */
     J *j = gz_open(&f, &n) ? j_parse((char *)f, n, err, cap) : (snprintf(err, cap, "ファイルが壊れています: %s", path), NULL);
     Scene *t = scene_new(0);
@@ -6836,6 +7127,7 @@ int scene_import(Scene *s, const char *path, char *err, size_t cap) {
 #undef UP
     scene_free(t);
   }
+  else if (mesh_format(path, 0) >= 0) ok = cats_import(s, path, f, n, err, cap);
   else {
     snprintf(err, cap, "この形式には対応していません: .%s", e);
     ok = 0;
@@ -6895,7 +7187,7 @@ int scene_save(Scene *s, const char *path, char *err, size_t cap) {
   snprintf(s->path, sizeof s->path, "%s", path);
   return 1;
 }
-static float *flat_col(const Mtl *m, float *c, double *metal, double *rough, double *emit) {  /* one colour for formats without nodes */
+static float *flat_col(const Scene *s, const Mtl *m, float *c, double *metal, double *rough, double *emit) {  /* one colour for formats without nodes */
   int p = m ? mat_shader(m) : -1;
   FOR(i, 4) c[i] = i < 3 ? .8f : 1;
   *metal = 0, *rough = .5;
@@ -6906,7 +7198,7 @@ static float *flat_col(const Mtl *m, float *c, double *metal, double *rough, dou
   if (m->n[p].in[KS_BASE].from < 0) FOR(i, 3) c[i] = m->n[p].in[KS_BASE].v[i];
   else {
     float t[4], e[3], mt, r;
-    mat_preview(NULL, m, v3(.3, .3, .3), v3(0, 0, 1), v2(.3, .3), t, &mt, &r, e);
+    mat_preview((Scene *)s, m, v3(.3, .3, .3), v3(0, 0, 1), v2(.3, .3), t, &mt, &r, e);
     FOR(i, 3) c[i] = t[i];
   }
   c[3] = m->n[p].in[KS_ALPHA].v[0];
@@ -6916,6 +7208,12 @@ static float *flat_col(const Mtl *m, float *c, double *metal, double *rough, dou
 }
 static const Img *base_img(const Scene *s, const Mtl *m) {
   int p = m ? mat_shader(m) : -1, f = p < 0 ? -1 : m->n[p].in[KS_BASE].from;
+  if (f >= 0 && m->n[f].type == N_HSV) f = m->n[f].in[4].from;     /* the same picture, only darker or paler */
+  return f >= 0 && m->n[f].type == N_IMAGE ? img_get(s, m->n[f].img) : NULL;
+}
+static const Img *glow_img(const Scene *s, const Mtl *m) {      /* the picture that shines */
+  int p = m ? mat_shader(m) : -1, f = p < 0 ? -1 : m->n[p].in[KS_EMIT].from;
+  if (f >= 0 && m->n[f].type == N_MIXRGB) f = m->n[f].in[1].from;
   return f >= 0 && m->n[f].type == N_IMAGE ? img_get(s, m->n[f].img) : NULL;
 }
 static int wanted_obj(const Scene *s, const Obj *o, int selected) {
@@ -7042,7 +7340,6 @@ static void glb_make(Buf *o, Scene *s, int selected) {
     FOR(z, 3) {                                              /* movement, one key for every frame that has one */
       static const char *const pn[] = { "location", "rotation", "scale" }, *const gn[] = { "translation", "rotation", "scale" };
       int fr0 = 1 << 30, fr1 = -(1 << 30), c4 = z == 1 ? 4 : 3, cnt = 0;
-      double was = s->set.frame;
       FOR(k, s->nfc) if (s->fc[k].own == O_OBJ && s->fc[k].id == q->id && s->fc[k].nk && !strncmp(s->fc[k].path, pn[z], strlen(pn[z]))) fr0 = MIN(fr0, (int)s->fc[k].k[0].t), fr1 = MAX(fr1, (int)ceil(s->fc[k].k[s->fc[k].nk - 1].t));
       if (fr1 < fr0 || (d && (d->kind == D_LIGHT || d->kind == D_CAMERA) && z == 1) || q->pinv.m[0][0] != 1 || q->pinv.m[0][3] != 0 || fr1 - fr0 > 20000) continue;
       {
@@ -7063,7 +7360,6 @@ static void glb_make(Buf *o, Scene *s, int selected) {
           else v[0] = (float)sc[0], v[1] = (float)sc[2], v[2] = (float)sc[1];
           buf_add(&va, v, 4 * (size_t)c4);
         }
-        (void)was;
         scene_free(t);
         buf_add(&b, tm.p, tm.n);
         VIEW_(tm.n, "");
@@ -7104,27 +7400,40 @@ static void glb_make(Buf *o, Scene *s, int selected) {
       float c[4];
       double mt, r, e[3];
       int p = mat_shader(m);
-      flat_col(m, c, &mt, &r, e);
+      flat_col(s, m, c, &mt, &r, e);
       buf_str(&j, i ? ",{\"name\":" : "{\"name\":");
       j_text(&j, m->name);
       buf_str(&j, ",\"pbrMetallicRoughness\":{");
-      if (t && t->nfile && (!memcmp(t->file, "\x89PNG", 4) || !memcmp(t->file, "\xff\xd8", 2))) {
+      int at[2] = { 0, 0 }, al = p < 0 ? -1 : m->n[p].in[KS_ALPHA].from, hs = p < 0 ? -1 : m->n[p].in[KS_BASE].from;
+      FOR(z, 2) {
+        const Img *q = z ? glow_img(s, m) : t;
         int k;
-        for (k = 0; k < s->nim && s->im[k] != t; k++);
+        if (!q || !q->nfile || (memcmp(q->file, "\x89PNG", 4) && memcmp(q->file, "\xff\xd8", 2))) continue;
+        for (k = 0; k < s->nim && s->im[k] != q; k++);
         if (!it[k]) {
           PAD(b, "\0");
-          buf_add(&b, t->file, t->nfile);
-          VIEW_(t->nfile, "");
-          buf_fmt(&im, "%s{\"bufferView\":%d,\"mimeType\":\"image/%s\"}", nim ? "," : "", nv - 1, t->file[0] == 0x89 ? "png" : "jpeg");
+          buf_add(&b, q->file, q->nfile);
+          VIEW_(q->nfile, "");
+          buf_fmt(&im, "%s{\"bufferView\":%d,\"mimeType\":\"image/%s\"}", nim ? "," : "", nv - 1, q->file[0] == 0x89 ? "png" : "jpeg");
           PAD(b, "\0");
           it[k] = ++nim;
         }
-        buf_fmt(&j, "\"baseColorTexture\":{\"index\":%d},", it[k] - 1);
+        at[z] = it[k];
+      }
+      if (at[0]) {
+        double v = m->n[hs].type == N_HSV ? CLAMP(m->n[hs].in[2].v[0], 0, 1) : 1;
+        buf_fmt(&j, "\"baseColorTexture\":{\"index\":%d},", at[0] - 1);
+        if (v < 1) buf_fmt(&j, "\"baseColorFactor\":[%g,%g,%g,1],", v, v, v);
       }
       else buf_fmt(&j, "\"baseColorFactor\":[%g,%g,%g,%g],", c[0], c[1], c[2], c[3]);
       buf_fmt(&j, "\"metallicFactor\":%g,\"roughnessFactor\":%g}", CLAMP(mt, 0, 1), CLAMP(r, 0, 1));
-      if (c[3] < 1) buf_str(&j, ",\"alphaMode\":\"BLEND\"");
-      if (e[0] + e[1] + e[2] > 0) {
+      if (al >= 0 && m->n[al].type == N_MATH && (int)m->n[al].v[0] == 14) buf_fmt(&j, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%g,\"doubleSided\":true", CLAMP(m->n[al].in[1].v[0], 0, 1));
+      else if (c[3] < 1 || (at[0] && al >= 0)) buf_str(&j, ",\"alphaMode\":\"BLEND\",\"doubleSided\":true");
+      if (at[1]) {
+        double k = CLAMP(m->n[p].in[KS_EMITS].v[0], 0, 1);
+        buf_fmt(&j, ",\"emissiveFactor\":[%g,%g,%g],\"emissiveTexture\":{\"index\":%d}", k, k, k, at[1] - 1);
+      }
+      else if (e[0] + e[1] + e[2] > 0) {
         double k = fmax(fmax(e[0], fmax(e[1], e[2])), 1);
         buf_fmt(&j, ",\"emissiveFactor\":[%g,%g,%g]", e[0] / k, e[1] / k, e[2] / k);
       }
@@ -7157,112 +7466,116 @@ static void glb_make(Buf *o, Scene *s, int selected) {
   }
   free(j.p), free(b.p), free(acc.p), free(bv.p), free(me.p), free(no.p), free(ca.p), free(li.p), free(an.p), free(as.p), free(ac.p), free(im.p), free(node);
 }
+static void scene_cats(const Scene *s, int selected, cats_scene *q) {        /* meshes with their modifiers, and who carries whom */
+  int *to = xalloc(sizeof(int) * (size_t)(s->no + 1)), *im = xalloc(sizeof(int) * (size_t)(s->nim + 1)), n = 0;
+  cats_scene_init(q);
+  q->up = CATS_UP_Z, q->unit = 1;
+  FOR(i, s->nim) im[i] = -1;
+  FOR(i, s->nm) {
+    float c[4];
+    double mt, r, em[3];
+    const Img *t = base_img(s, &s->m[i]);
+    int32_t k = cats_scene_material(q, s->m[i].name);
+    int z = 0;
+    if (k < 0) break;
+    flat_col(s, &s->m[i], c, &mt, &r, em);
+    memcpy(q->material[k].color, c, sizeof c), q->material[k].metallic = (float)mt, q->material[k].roughness = (float)r;
+    FOR(j, 3) q->material[k].emission[j] = (float)em[j];
+    while (z < s->nim && s->im[z] != t) z++;
+    if (!t || z == s->nim) continue;
+    if (im[z] < 0) {
+      uint8_t *d = t->nfile ? (uint8_t *)malloc(t->nfile) : NULL;
+      if (d) memcpy(d, t->file, t->nfile);
+      im[z] = cats_scene_picture(q, t->name, t->path, d, d ? t->nfile : 0);
+    }
+    q->material[k].picture = im[z];
+    FOR(j, 3) q->material[k].color[j] = 1;
+  }
+  FOR(i, s->no) to[i] = wanted_obj(s, &s->o[i], selected) ? n++ : -1;
+  FOR(i, s->no) if (to[i] >= 0 && !q->err) {
+    const Obj *o = &s->o[i], *p = obj_get((Scene *)s, o->parent);
+    const Data *d = data_get(s, o->data);
+    const PMesh *m = o->ev;
+    int32_t k = cats_scene_mesh(q, d ? d->name : o->name), node;
+    Mat w = o->world, v;
+    float *nr = pm_shade(m);
+    uint32_t *x = xalloc(sizeof *x * (size_t)(m->nc + 1));
+    while (p && to[p - s->o] < 0) p = obj_get((Scene *)s, p->parent);
+    node = cats_scene_node(q, o->name, p ? to[p - s->o] : -1, k);
+    if (k >= 0 && node >= 0) {
+      if (p && mat_inv(&p->world, &v)) w = mat_mul(&v, &o->world);
+      else q->node[node].parent = -1;
+      memcpy(q->node[node].m, w.m, sizeof w.m);
+      FOR(j, m->nv) cats_mesh_vertex(q, k, m->v[j].x, m->v[j].y, m->v[j].z);
+      cats_mesh_attr(q, k, CATS_NORMAL);
+      if (m->uv) cats_mesh_attr(q, k, CATS_UV);
+      if (m->col) cats_mesh_attr(q, k, CATS_COLOR);
+      FOR(f, m->nf) {
+        int a = m->fo[f], cn = FN(m, f), sl = d && m->fm[f] >= 0 && m->fm[f] < d->nmat ? d->mat[m->fm[f]] : 0, mi = -1;
+        int64_t b;
+        cats_mesh *z = &q->mesh[k];
+        FOR(j, s->nm) if (sl && s->m[j].id == sl) mi = j;
+        FOR(j, cn) x[j] = (uint32_t)m->c[a + j];
+        if ((b = cats_mesh_face(q, k, (uint32_t)cn, x, mi, m->ff[f] & SMOOTH)) < 0) continue;
+        z = &q->mesh[k];
+        if ((int)(z->nc - (uint32_t)b) != cn) continue;
+        memcpy(z->normal + b * 3, nr + a * 3, sizeof(float) * 3 * (size_t)cn);
+        if (m->uv) FOR(j, cn) z->uv[(b + j) * 2] = (float)m->uv[a + j].x, z->uv[(b + j) * 2 + 1] = (float)m->uv[a + j].y;
+        if (m->col) memcpy(z->color + b * 4, m->col + a * 4, sizeof(float) * 4 * (size_t)cn);
+      }
+    }
+    free(nr), free(x);
+  }
+  free(to), free(im);
+}
+static int gltf_text(Buf *o, const Buf *glb) {               /* the same scene as one text file, the numbers in base64 */
+  static const char d64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", key[] = ",\"buffers\":[{";
+  const unsigned char *g = (const unsigned char *)glb->p, *b;
+  uint32_t jn = cats__u32(g + 12), bn = glb->n >= 28 + (size_t)jn ? cats__u32(g + 20 + jn) : 0;
+  const char *j = glb->p + 20, *at = NULL;
+  for (const char *p = j; p + sizeof key < j + jn; p++) if (!memcmp(p, key, sizeof key - 1)) at = p + sizeof key - 1;       /* the last one: names cannot hold a bare quote */
+  if (!at || !bn) return buf_add(o, j, jn), 1;
+  buf_add(o, j, (size_t)(at - j));
+  buf_str(o, "\"uri\":\"data:application/octet-stream;base64,");
+  b = g + 28 + jn;
+  for (uint32_t i = 0; i < bn; i += 3) {
+    uint32_t v = (uint32_t)b[i] << 16 | (i + 1 < bn ? (uint32_t)b[i + 1] << 8 : 0) | (i + 2 < bn ? b[i + 2] : 0u);
+    char t[4] = { d64[v >> 18], d64[v >> 12 & 63], i + 1 < bn ? d64[v >> 6 & 63] : '=', i + 2 < bn ? d64[v & 63] : '=' };
+    buf_add(o, t, 4);
+  }
+  buf_str(o, "\",");
+  buf_add(o, at, jn - (size_t)(at - j));
+  return 1;
+}
 int scene_export(Scene *s, const char *path, int selected, char *err, size_t cap) {
-  Buf o = {0}, q = {0};
-  const char *e = path_ext(path);
-  int ok, any = 0, v0 = 1, t0 = 1, n0 = 1;
+  Buf o = {0};
+  char e[16] = "";
+  int ok, any = 0;
   if (cap) *err = 0;
+  FOR(i, 15) if (!(e[i] = (char)tolower((unsigned char)path_ext(path)[i]))) break;
   scene_update(s);
   FOR(i, s->no) any |= wanted_obj(s, &s->o[i], selected);
   if (!strcmp(e, "b3d")) return scene_save(s, path, err, cap);
   if (!any) NO("書き出すものがありません");
   if (!strcmp(e, "glb")) glb_make(&o, s, selected);
-  else if (!strcmp(e, "stl")) {
-    uint32_t n = 0;
-    char head[80] = "b3D";
-    buf_add(&o, head, 80), buf_add(&o, &n, 4);
-    FOR(i, s->no) if (wanted_obj(s, &s->o[i], selected)) {
-      const PMesh *m = s->o[i].ev;
-      int (*t)[4], nt = pm_tris(m, &t), turn = vdot(vcross(mat_dir(&s->o[i].world, v3(1, 0, 0)), mat_dir(&s->o[i].world, v3(0, 1, 0))), mat_dir(&s->o[i].world, v3(0, 0, 1))) < 0;
-      FOR(k, nt) {
-        V3 p[3], nn;
-        float f[12];
-        FOR(z, 3) p[turn ? 2 - z : z] = mat_pt(&s->o[i].world, m->v[m->c[t[k][z]]]);
-        nn = vnorm(vcross(vsub(p[1], p[0]), vsub(p[2], p[0])));
-        SET3(f, nn);
-        FOR(z, 3) SET3(f + 3 + z * 3, p[z]);
-        buf_add(&o, f, 48), buf_add(&o, "\0", 2);
-        n++;
-      }
-      free(t);
-    }
-    memcpy(o.p + 80, &n, 4);
+  else if (!strcmp(e, "gltf")) {
+    Buf g = {0};
+    glb_make(&g, s, selected);
+    gltf_text(&o, &g);
+    free(g.p);
   }
-  else if (!strcmp(e, "ply")) {
-    Buf b = {0};
-    int nv = 0, nf = 0;
-    buf_str(&b, "");
-    FOR(i, s->no) if (wanted_obj(s, &s->o[i], selected)) {
-      const PMesh *m = s->o[i].ev;
-      FOR(k, m->nv) {
-        V3 p = mat_pt(&s->o[i].world, m->v[k]);
-        buf_fmt(&q, "%.7g %.7g %.7g\n", p.x, p.y, p.z);
-      }
-      FOR(f, m->nf) {
-        buf_fmt(&b, "%d", FN(m, f));
-        FOR(k, FN(m, f)) buf_fmt(&b, " %d", nv + m->c[m->fo[f] + k]);
-        buf_str(&b, "\n");
-      }
-      nv += m->nv, nf += m->nf;
-    }
-    buf_fmt(&o, "ply\nformat ascii 1.0\ncomment b3D\nelement vertex %d\nproperty float x\nproperty float y\nproperty float z\nelement face %d\nproperty list uchar int vertex_indices\nend_header\n", nv, nf);
-    buf_add(&o, q.p, q.n), buf_add(&o, b.p, b.n);
-    free(b.p);
+  else if (mesh_format(path, 1) >= 0) {
+    cats_scene q;
+    scene_cats(s, selected, &q);
+    if (!strcmp(e, "obj")) cats_scene_convert(&q, CATS_UP_Y, 1);             /* Y up, as others expect */
+    ok = !q.err && mesh_save(path, &q, err, cap);
+    if (q.err) snprintf(err, cap, "メモリーが足りません");
+    cats_scene_free(&q);
+    return ok;
   }
-  else if (!strcmp(e, "obj")) {                              /* Y up, as others expect */
-    char mp[1100];
-    snprintf(mp, sizeof mp, "%.*smtl", (int)(e - path), path);
-    buf_fmt(&o, "# b3D\nmtllib %s\n", base_of(mp));
-    buf_str(&q, "# b3D\n");
-    FOR(i, s->nm) {
-      float c[4];
-      double mt, r, em[3];
-      const Img *t = base_img(s, &s->m[i]);
-      flat_col(&s->m[i], c, &mt, &r, em);
-      buf_fmt(&q, "newmtl %s\nKd %g %g %g\nKe %g %g %g\nNs %g\nPr %g\nPm %g\nd %g\n", s->m[i].name, c[0], c[1], c[2], em[0], em[1], em[2], pow(1 - CLAMP(r, 0, 1), 2) * 1000, r, mt, c[3]);
-      if (t && *t->path) buf_fmt(&q, "map_Kd %s\n", t->path);
-    }
-    FOR(i, s->no) if (wanted_obj(s, &s->o[i], selected)) {
-      const PMesh *m = s->o[i].ev;
-      const Data *d = data_get(s, s->o[i].data);
-      float *nr = pm_shade(m);
-      Mat inv;
-      int sl = -1, sm = -1;
-      mat_inv(&s->o[i].world, &inv);
-      buf_fmt(&o, "o %s\n", s->o[i].name);
-      FOR(k, m->nv) {
-        V3 p = mat_pt(&s->o[i].world, m->v[k]);
-        buf_fmt(&o, "v %.7g %.7g %.7g\n", p.x, p.z, -p.y);
-      }
-      if (m->uv) FOR(k, m->nc) buf_fmt(&o, "vt %.6g %.6g\n", m->uv[k].x, m->uv[k].y);
-      FOR(k, m->nc) {
-        V3 a = v3(nr[k * 3], nr[k * 3 + 1], nr[k * 3 + 2]), p = vnorm(v3(inv.m[0][0] * a.x + inv.m[1][0] * a.y + inv.m[2][0] * a.z, inv.m[0][1] * a.x + inv.m[1][1] * a.y + inv.m[2][1] * a.z, inv.m[0][2] * a.x + inv.m[1][2] * a.y + inv.m[2][2] * a.z));
-        buf_fmt(&o, "vn %.4g %.4g %.4g\n", p.x, p.z, -p.y);
-      }
-      FOR(f, m->nf) {
-        if (m->fm[f] != sl) {
-          const Mtl *t = m->fm[f] < d->nmat ? mat_get(s, d->mat[m->fm[f]]) : NULL;
-          sl = m->fm[f];
-          if (t) buf_fmt(&o, "usemtl %s\n", t->name);
-        }
-        if (!!(m->ff[f] & SMOOTH) != sm) buf_fmt(&o, "s %d\n", sm = !!(m->ff[f] & SMOOTH));
-        buf_str(&o, "f");
-        for (int k = m->fo[f]; k < m->fo[f + 1]; k++) if (m->uv) buf_fmt(&o, " %d/%d/%d", v0 + m->c[k], t0 + k, n0 + k);
-          else buf_fmt(&o, " %d//%d", v0 + m->c[k], n0 + k);
-        buf_str(&o, "\n");
-      }
-      v0 += m->nv, n0 += m->nc;
-      if (m->uv) t0 += m->nc;
-      free(nr);
-    }
-    file_write(mp, q.p, q.n);
-  }
-  else {
-    free(o.p);
-    NO("この形式では書き出せません: .%s (glb obj stl ply b3d)", e);
-  }
+  else NO("この形式では書き出せません: .%s (glb gltf obj stl ply off 3mf fbx dae blend b3d)", e);
   ok = file_write(path, o.p, o.n);
-  free(o.p), free(q.p);
+  free(o.p);
   if (!ok) NO("書き込めません: %s", path);
   return 1;
 }
@@ -7486,6 +7799,8 @@ typedef struct {
   const Scene *s;
   const Mtl *m;
   const Obj *o;
+  const Mat *inv;                                            /* of the object, and one by its size */
+  V3 span;
   V3 P, N, Ng, I, T, L, G;                                   /* place, normals, to the eye, tangent, local place, generated */
   V2 uv;
   float col[4];
@@ -7881,10 +8196,9 @@ static void nd(Cx *c, int k, int out, float o[4]) {
     v = vmul(inv3(c, n, 0, c->G), in1(c, n, 1));
     v = v3(fmod(v.x, 2 * M_PI), fmod(v.y, 2 * M_PI), fmod(v.z, 2 * M_PI));
     x = sin((v.x + v.y + v.z) * 5), y = cos((-v.x + v.y - v.z) * 5), z = -cos((-v.x - v.y + v.z) * 5);
-    FOR(i, CLAMP(e, 0, 10)) {
-      double t = i % 3 == 0 ? (y = -cos(x - y + z) * d) : i % 3 == 1 ? (x = cos(x - y - z) * d) : (z = sin(-x - y - z) * d);
-      (void)t;
-    }
+    FOR(i, CLAMP(e, 0, 10)) if (i % 3 == 0) y = -cos(x - y + z) * d;
+      else if (i % 3 == 1) x = cos(x - y - z) * d;
+      else z = sin(-x - y - z) * d;
     if (d != 0) x /= d * 2, y /= d * 2, z /= d * 2;
     o[0] = (float)(.5 - x), o[1] = (float)(.5 - y), o[2] = (float)(.5 - z), o[3] = 1;
     if (out == 1) F_((o[0] + o[1] + o[2]) / 3);
@@ -8052,24 +8366,13 @@ static void nd(Cx *c, int k, int out, float o[4]) {
     h0 = in1(c, n, 3);
     FOR(i, 2) {
       V3 q = vmul(i ? y : x, e);
-      V2 u = v2(0, 0);
       d = *c;
       d.at = ++c->next, d.next = c->next;
       d.P = vadd(c->P, q);
       if (c->o) {
-        Mat iv;
-        V3 l;
-        mat_inv(&c->o->world, &iv);
-        l = mat_dir(&iv, q);
-        d.L = vadd(c->L, l);
-        if (c->o->ev) {
-          V3 lo, hi;
-          pm_bounds(c->o->ev, &lo, &hi);
-          d.G = vadd(c->G, v3(hi.x > lo.x ? l.x / (hi.x - lo.x) : 0, hi.y > lo.y ? l.y / (hi.y - lo.y) : 0, hi.z > lo.z ? l.z / (hi.z - lo.z) : 0));
-        }
+        V3 l = mat_dir(c->inv, q);
+        d.L = vadd(c->L, l), d.G = vadd(c->G, v3(l.x * c->span.x, l.y * c->span.y, l.z * c->span.z));
       }
-      u = v2(vdot(q, c->T) * c->uv.x * 0, 0);
-      (void)u;
       d.uv = v2(c->uv.x + (i ? 0 : e), c->uv.y + (i ? e * c->hand : 0));
       *(i ? &hy : &hx) = in1(&d, &d.m->n[k], 3);
       c->next = d.next;
@@ -8488,7 +8791,7 @@ struct Render {
   BV b;
   TX *x;
   Mat *inv;
-  V3 *lo, *hi;
+  V3 *lo, *span;                                             /* where each object begins, and one by its size */
   int *mat;                                                  /* of the scene, for each slot of each object: mat[slot0[obj] + slot] */
   Lamp *l;
   int nl, ne;
@@ -8678,7 +8981,7 @@ typedef struct {
   unsigned next;
   double *ch;
 } Th;
-static void hit_cx(Th *h, int ti, double u, double v, V3 o, V3 d, double t, int ray, Cx *c) {
+static void hit_cx(Th *h, int ti, double u, double v, V3 d, int ray, Cx *c) {
   const Render *r = h->r;
   const RT *q = &r->b.t[ti];
   const TX *x = &r->x[q->id];
@@ -8689,7 +8992,6 @@ static void hit_cx(Th *h, int ti, double u, double v, V3 o, V3 d, double t, int 
   c->s = r->s, c->o = &r->s->o[x->o], c->memo = h->mm, c->next = h->next, c->ray = ray;
   c->m = x->m >= 0 ? &r->s->m[x->m] : NULL;
   c->P = vadd(v3(q->p[0], q->p[1], q->p[2]), vadd(vmul(a, u), vmul(b, v)));
-  (void)o, (void)t;
   c->I = vmul(d, -1);
   c->Ng = vnorm(vcross(a, b));
   n = vnorm(v3(x->n[0] * w + x->n[3] * u + x->n[6] * v, x->n[1] * w + x->n[4] * u + x->n[7] * v, x->n[2] * w + x->n[5] * u + x->n[8] * v));
@@ -8699,23 +9001,20 @@ static void hit_cx(Th *h, int ti, double u, double v, V3 o, V3 d, double t, int 
   k = vdot(n, c->I) < .001;
   c->N = k ? vnorm(vmad(n, c->I, .001 - vdot(n, c->I))) : n;
   c->uv = v2(x->uv[0] * w + x->uv[2] * u + x->uv[4] * v, x->uv[1] * w + x->uv[3] * u + x->uv[5] * v);
+  c->inv = &r->inv[x->o], c->span = r->span[x->o];
+  c->L = mat_pt(c->inv, c->P);
+  c->G = vsub(c->L, r->lo[x->o]), c->G = v3(c->G.x * c->span.x, c->G.y * c->span.y, c->G.z * c->span.z);
   FOR(i, 4) c->col[i] = 1;
   if (c->o->ev->col) {
     const PMesh *m = c->o->ev;                               /* the corner colours are looked up in the face */
     const float *f = m->col;
-    int s = x->e >> 2;
-    (void)s;
-    FOR(i, 4) c->col[i] = (float)(f[m->fo[x->f] * 4 + i]);
-    {
-      V3 l = mat_pt(&r->inv[x->o], c->P);
-      double tot = 0, sum[4] = {0};
-      for (int z = m->fo[x->f]; z < m->fo[x->f + 1]; z++) {
-        double g = 1 / (1e-9 + sq_(vdist(m->v[m->c[z]], l)));
-        tot += g;
-        FOR(i, 4) sum[i] += g * f[z * 4 + i];
-      }
-      FOR(i, 4) c->col[i] = (float)(sum[i] / tot);
+    double tot = 0, sum[4] = {0};
+    for (int z = m->fo[x->f]; z < m->fo[x->f + 1]; z++) {
+      double g = 1 / (1e-9 + sq_(vdist(m->v[m->c[z]], c->L)));
+      tot += g;
+      FOR(i, 4) sum[i] += g * f[z * 4 + i];
     }
+    FOR(i, 4) c->col[i] = (float)(sum[i] / tot);
   }
   {                                                          /* the direction in which u grows */
     double du1 = x->uv[2] - x->uv[0], dv1 = x->uv[3] - x->uv[1], du2 = x->uv[4] - x->uv[0], dv2 = x->uv[5] - x->uv[1], det = du1 * dv2 - du2 * dv1;
@@ -8730,11 +9029,6 @@ static void hit_cx(Th *h, int ti, double u, double v, V3 o, V3 d, double t, int 
     c->T = vnorm(c->T);
     if (c->back) c->hand = -c->hand;
   }
-  c->L = mat_pt(&r->inv[x->o], c->P);
-  {
-    V3 lo = r->lo[x->o], hi = r->hi[x->o];
-    c->G = v3(hi.x > lo.x ? (c->L.x - lo.x) / (hi.x - lo.x) : 0, hi.y > lo.y ? (c->L.y - lo.y) / (hi.y - lo.y) : 0, hi.z > lo.z ? (c->L.z - lo.z) / (hi.z - lo.z) : 0);
-  }
   c->isl = x->isl;
 }
 static double eps_at(const Render *r, V3 p, int i) {         /* how exactly a point on triangle i is known. Not by the size of the scene: with hills outside of the window a ray would step over what lies a millimetre behind */
@@ -8743,8 +9037,7 @@ static double eps_at(const Render *r, V3 p, int i) {         /* how exactly a po
   FOR(k, 3) e = fmax(e, fmax(fabs(q->a[k]), fabs(q->b[k])));
   return e * 1e-6 + 1e-9;
 }
-typedef struct { float t, u, v; int i; } Hit;
-static int seen_through(Th *h, V3 o, V3 d, double t, double k[3], const Hit *known) {      /* what arrives of light on its way; 0: nothing; known: what is hit first */
+static int seen_through(Th *h, V3 o, V3 d, double t, double k[3]) {      /* what arrives of light on its way; 0: nothing */
   const Render *r = h->r;
   double at = 0;
   int i = -1;
@@ -8754,13 +9047,12 @@ static int seen_through(Th *h, V3 o, V3 d, double t, double k[3], const Hit *kno
     Cx c;
     Bsdf b;
     double a[3] = {0};
-    if (known && !n) i = known->i, q = known->t, u = known->u, v = known->v;
-    else i = bv_hit(&r->b, vmad(o, d, at), d, n ? eps_at(r, o, i) + at * 2e-7 : 0, &q, &u, &v, 1);
+    i = bv_hit(&r->b, vmad(o, d, at), d, n ? eps_at(r, o, i) + at * 2e-7 : 0, &q, &u, &v, 1);
     if (i < 0) return 1;
     if (r->b.op[i]) return 0;
     m = r->x[r->b.t[i].id].m;
     if (m < 0 || !r->clear[m]) return 0;
-    hit_cx(h, i, u, v, o, d, q, 1, &c);
+    hit_cx(h, i, u, v, d, 1, &c);
     bsdf_of(&c, &b);
     h->next = c.next;
     FOR(z, b.n) if (b.l[z].k == LB_CLEAR) FOR(y, 3) a[y] += b.l[z].c[y];
@@ -8772,16 +9064,11 @@ static int seen_through(Th *h, V3 o, V3 d, double t, double k[3], const Hit *kno
 }
 typedef struct {                                             /* a path under way */
   Rnd rn;
-  V3 o, d, from, nor, so, sd;                                /* so, sd, st: the way to a light, sk: what comes from it */
-  double T[3], out[4], alb[3], pdf, tmin, st, sk[3];
-  int x, y, pass, id, ray, clear, first, b, sh, sfirst, gi;
+  V3 o, d, from, nor;
+  double T[3], out[4], alb[3], pdf, tmin;
+  int x, y, pass, id, ray, clear, first, b, gi;
   float gp[3];
 } Path;
-static void path_light(Path *P, const double tr[3]) {
-  double m = 0;
-  FOR(z, 3) m = fmax(m, P->sk[z] * tr[z]);
-  if (isfinite(m)) FOR(z, 3) P->out[z] += P->sk[z] * tr[z] * (!P->sfirst && m > 10 ? 10 / m : 1);
-}
 static int path_step(Th *h, Path *P, int i, double t, double u, double v) {      /* what happens where it arrived; 0: it ends */
   const Render *r = h->r;
   if (P->b >= r->s->set.bounces + 1 + 32) return 0;
@@ -8796,7 +9083,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
       double z = t;
       if (!P->ray && !r->l[k].seen) continue;
       lt = lamp_hit(&r->l[k], P->o, P->d, &z, e);
-      if (lt > 0 && z < best) {
+      if (lt > 0 && (z < best || hl < 0)) {
         double p = 1;
         best = z, hl = k;
         if (P->pdf > 0) light_chances(r, P->from, h->ch, &all), lt *= h->ch[k] / all, p = P->pdf * P->pdf / (P->pdf * P->pdf + lt * lt);
@@ -8822,7 +9109,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
     }
     return 0;
   }
-  hit_cx(h, i, u, v, P->o, P->d, t, P->ray, &c);
+  hit_cx(h, i, u, v, P->d, P->ray, &c);
   off = eps_at(r, c.P, i) * 4;
   bsdf_of(&c, &q);
   h->next = c.next;
@@ -8830,11 +9117,9 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
   if (q.e[0] + q.e[1] + q.e[2] > 0) {
     double p = 1;
     if (P->pdf > 0 && r->te && r->te[i] >= 0) {
-      const RT *y = &r->b.t[i];
-      double ar = vlen(vcross(v3(y->a[0], y->a[1], y->a[2]), v3(y->b[0], y->b[1], y->b[2]))) / 2, cs = fabs(vdot(c.Ng, P->d));
+      double cs = fabs(vdot(c.Ng, P->d));
       light_chances(r, P->from, h->ch, &all);
       lt = vdist(c.P, P->from), lt = lt * lt / fmax(cs, 1e-9) / r->et[r->ne - 1].a * h->ch[r->nl] / all;
-      (void)ar;
       p = P->pdf * P->pdf / (P->pdf * P->pdf + lt * lt);
     }
     ADD(q.e, p);
@@ -8887,7 +9172,7 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
           w = vsub(pt, c.P), t = vlen(w);
           if (t > 1e-9) {
             w = vmul(w, 1 / t);
-            hit_cx(h, r->et[a].t, s * (1 - ub), s * ub, c.P, w, t, 1, &lc);
+            hit_cx(h, r->et[a].t, s * (1 - ub), s * ub, w, 1, &lc);
             bsdf_of(&lc, &lb);
             h->next = lc.next;
             memcpy(e, lb.e, sizeof e);
@@ -8906,8 +9191,8 @@ static int path_step(Th *h, Path *P, int i, double t, double u, double v) {     
         if (f[0] + f[1] + f[2] > 0) {
           V3 s = vmad(c.P, c.Ng, vdot(w, c.Ng) > 0 ? off : -off);
           mis = lt < 0 ? 1 / all : (lt *= all, lt / (lt * lt + pb * pb));
-          P->so = s, P->sd = w, P->st = t, P->sh = 1, P->sfirst = P->first;      /* to be asked later whether it gets here */
-          FOR(z, 3) P->sk[z] = P->T[z] * f[z] * e[z] * mis;
+          FOR(z, 3) e[z] *= f[z];
+          if (seen_through(h, s, w, t, e)) ADD(e, mis);
         }
       }
     }
@@ -8951,11 +9236,7 @@ static void path(Th *h, Path *P) {
   for (int go = 1; go;) {
     double t = 1e30, u = 0, v = 0;
     int i = bv_hit(&r->b, P->o, P->d, P->tmin, &t, &u, &v, 0);
-    P->sh = 0, go = path_step(h, P, i, t, u, v);
-    if (P->sh) {
-      double tr[3] = { 1, 1, 1 };
-      if (seen_through(h, P->so, P->sd, P->st, tr, NULL)) path_light(P, tr);
-    }
+    go = path_step(h, P, i, t, u, v);
   }
 }
 static void cam_ray(const View *v, int w, int h, double px, double py, double lu, double lv, V3 *o, V3 *d) {
@@ -9023,10 +9304,9 @@ static void plain(Th *h, V3 o, V3 d, double px, double out[4], int *id) {
     {
       const RT *q = &r->b.t[i];
       const TX *x = &r->x[q->id];
-      V3 a = v3(q->a[0], q->a[1], q->a[2]), b = v3(q->b[0], q->b[1], q->b[2]), p = vadd(vmul(a, u), vmul(b, v));
+      V3 a = v3(q->a[0], q->a[1], q->a[2]), b = v3(q->b[0], q->b[1], q->b[2]);
       double A = vlen(vcross(a, b)), w = 1e30, pix = (r->v.ortho ? r->v.ty * 2 / r->h : t * r->v.ty * 2 / r->h) * px, sl = fmax(fabs(vdot(vnorm(vcross(a, b)), d)), .15);
       int sel = r->s->o[x->o].sel;
-      (void)p;
       if (*id < 0) *id = x->o;
       if (x->edge & 1) w = fmin(w, v * A / vlen(a));
       if (x->edge & 2) w = fmin(w, (1 - u - v) * A / vlen(vsub(b, a)));
@@ -9041,7 +9321,7 @@ static void plain(Th *h, V3 o, V3 d, double px, double out[4], int *id) {
           continue;
         }
       }
-      hit_cx(h, i, u, v, o, d, t, 0, &c);
+      hit_cx(h, i, u, v, d, 0, &c);
       {
         V3 L1 = vnorm(vadd(mat_dir(&r->v.eye, v3(-.45, .6, .65)), v3(0, 0, .25))), L2 = vnorm(mat_dir(&r->v.eye, v3(.8, -.1, .35)));
         double k1 = fmax(vdot(c.N, L1), 0), k2 = fmax(vdot(c.N, L2), 0), nv = fmax(vdot(c.N, c.I), 0), col[3] = { .8, .8, .8 }, rough = .5, me = 0, em[3] = {0}, al = 1;
@@ -9133,6 +9413,10 @@ static void path_done(Render *r, const Path *P) {
 static Th th_new(Render *r) {
   return (Th) { r, xalloc(sizeof(Memo) * (size_t)(r->maxn + 1)), 0, xalloc(sizeof(double) * (size_t)(r->nl + 3)) };
 }
+static int tile_n(const Render *r, int t) {                  /* points in a tile */
+  int x = t % r->tx * TILE, y = t / r->tx * TILE;
+  return (MIN(x + TILE, r->w) - x) * (MIN(y + TILE, r->h) - y);
+}
 static void *worker(void *p) {
   Render *r = p;
   Th h = th_new(r);
@@ -9146,25 +9430,70 @@ static void *worker(void *p) {
         else plain(&h, P.o, P.d, 1, P.out, &P.id);
         path_done(r, &P);
       }
-    atomic_fetch_add((atomic_int *)(void *)&r->cnt[t], (MIN(x0 + TILE, r->w) - x0) * (MIN(y0 + TILE, r->h) - y0));
+    atomic_fetch_add((atomic_int *)(void *)&r->cnt[t], tile_n(r, t));
   }
   free(h.mm), free(h.ch);
   return NULL;
 }
 static float tile_k(const Render *r, int t) {                /* from the sum to the mean */
-  int x = t % r->tx * TILE, y = t / r->tx * TILE;
-  return r->cnt[t] ? (float)((MIN(x + TILE, r->w) - x) * (MIN(y + TILE, r->h) - y)) / (float)r->cnt[t] : 0;
+  return r->cnt[t] ? (float)tile_n(r, t) / (float)r->cnt[t] : 0;
+}
+static int g_threads;                                        /* 0: a film takes one for each core, a still all there are */
+void render_threads(int n) {
+  g_threads = CLAMP(n, 0, 64);
+}
+static int cores(int real) {                                 /* real: two threads on one core count as one */
+  int n = 0;
+#ifdef _WIN32
+  DWORD z = 0;
+  SYSTEM_LOGICAL_PROCESSOR_INFORMATION *p;
+  GetLogicalProcessorInformation(NULL, &z);
+  p = xalloc(z + 1);
+  if (GetLogicalProcessorInformation(p, &z)) FOR(i, (int)(z / sizeof *p)) if (p[i].Relationship == RelationProcessorCore) {
+        if (real) n++;
+        else for (ULONG_PTR k = p[i].ProcessorMask; k; k &= k - 1) n++;
+      }
+  free(p);
+#elif !defined __EMSCRIPTEN__
+  FILE *f = real ? fopen("/sys/devices/system/cpu/smt/active", "r") : NULL;      /* Linux; the others have none, or do not say */
+  n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+  if (f && fgetc(f) == '1') n /= 2;
+  if (f) fclose(f);
+#endif
+  return CLAMP(n, 1, 64);
 }
 static int g_device;                                         /* 1: only the processor */
 void render_device(const char *name) {
   g_device = !strcmp(name, "cpu") || !strcmp(name, "CPU");
 }
+static void run_all(void *(*f)(void *), void *p, int n) {    /* f in n threads; without threads it is done one after the other */
+#ifdef __EMSCRIPTEN__
+  FOR(i, n) f(p);
+#else
+  pthread_t t[64];
+  int m = 0;
+  FOR(i, n) if (pthread_create(&t[m], NULL, f, p)) f(p);
+    else m++;
+  FOR(i, m) pthread_join(t[i], NULL);
+#endif
+}
+typedef struct { void (*f)(void *, int); void *p; int h; atomic_int y; } Rows;
+static void *rows_work(void *p) {
+  Rows *r = p;
+  int y;
+  while ((y = atomic_fetch_add(&r->y, 1)) < r->h) r->f(r->p, y);
+  return NULL;
+}
+static void rows(const Render *r, void (*f)(void *, int), void *p) {      /* every row of the picture, by all threads */
+  run_all(rows_work, &(Rows) { f, p, r->h, 0 }, r->nth);
+}
 /* ── the graphics card ─────────────────────────────────────────────── */
-/* It answers one question: what does a ray meet first? That is half of the work of a picture. Many paths are under way at once;
-   while the cards look for the hits of some, the processor shades the others. Compute shaders need OpenGL 4.3: Linux (EGL, no
-   window needed) and Windows. Everywhere else, and when anything goes wrong, the processor does it all. */
+/* It follows whole paths (trace.h). The nodes of the materials are written as functions of its language, their numbers go into a
+   table: materials that differ in numbers only share a function, and a film needs one program for all its pictures. Compute shaders
+   need OpenGL 4.3: Linux (EGL, no window needed) and Windows. Everywhere else, and when anything goes wrong, the processor does it. */
 #if (defined __linux__ && !defined __ANDROID__) || defined _WIN32
 #define HAS_GPU 1
+#include "trace.h"
 #ifndef _WIN32
 #include <dlfcn.h>
 #define GLA
@@ -9173,57 +9502,512 @@ void render_device(const char *name) {
 #endif
 #define GL_FNS(F) \
   F(const unsigned char *, GetString, (unsigned)) F(void, GetInteger64v, (unsigned, int64_t *)) F(unsigned, GetError, (void)) F(unsigned, CreateShader, (unsigned)) \
-  F(void, ShaderSource, (unsigned, int, const char *const *, const int *)) F(void, CompileShader, (unsigned)) F(unsigned, CreateProgram, (void)) F(void, AttachShader, (unsigned, unsigned)) \
-  F(void, LinkProgram, (unsigned)) F(void, GetProgramiv, (unsigned, unsigned, int *)) F(void, UseProgram, (unsigned)) F(void, GenBuffers, (int, unsigned *)) F(void, BindBuffer, (unsigned, unsigned)) \
-  F(void, BufferData, (unsigned, ptrdiff_t, const void *, unsigned)) F(void, BufferSubData, (unsigned, ptrdiff_t, ptrdiff_t, const void *)) F(void, GetBufferSubData, (unsigned, ptrdiff_t, ptrdiff_t, void *)) \
-  F(void, BindBufferBase, (unsigned, unsigned, unsigned)) F(void, DispatchCompute, (unsigned, unsigned, unsigned)) F(void, MemoryBarrier_, (unsigned)) F(void, Flush, (void))
+  F(void, ShaderSource, (unsigned, int, const char *const *, const int *)) F(void, CompileShader, (unsigned)) F(void, DeleteShader, (unsigned)) F(unsigned, CreateProgram, (void)) \
+  F(void, AttachShader, (unsigned, unsigned)) F(void, LinkProgram, (unsigned)) F(void, GetProgramiv, (unsigned, unsigned, int *)) F(void, GetProgramInfoLog, (unsigned, int, int *, char *)) \
+  F(void, GetShaderInfoLog, (unsigned, int, int *, char *)) F(void, DeleteProgram, (unsigned)) F(void, UseProgram, (unsigned)) F(void, Uniform1i, (int, int)) F(void, GenBuffers, (int, unsigned *)) \
+  F(void, BindBuffer, (unsigned, unsigned)) F(void, BufferData, (unsigned, ptrdiff_t, const void *, unsigned)) F(void, GetBufferSubData, (unsigned, ptrdiff_t, ptrdiff_t, void *)) \
+  F(void, ClearBufferData, (unsigned, unsigned, unsigned, unsigned, const void *)) F(void, BindBufferBase, (unsigned, unsigned, unsigned)) F(void, DispatchCompute, (unsigned, unsigned, unsigned)) \
+  F(void, MemoryBarrier_, (unsigned)) F(void, Finish, (void))
 #define F(r, n, a) static r (GLA *gl_##n) a;
 GL_FNS(F)
 #undef F
-enum { GPU_MAX = 4, WB = 3, WN = 1 << 16, WC = 1024, SSBO = 0x90D2 };   /* cards, batches for each, paths in a batch, and in a piece of work */
-typedef struct { void *dpy, *ctx, *win; unsigned prog, buf[2 + 2 * WB]; char name[128]; } Gpu;
+enum { GPU_MAX = 4, SSBO = 0x90D2 };
+typedef struct { void *dpy, *ctx, *win; unsigned prog, buf[6]; char *src, name[128]; uint64_t pix; double per; } Gpu;      /* pix: the pictures it holds; per: seconds for a tile */
 static Gpu g_gpu[GPU_MAX];
-static int g_ngpu = -1;
+static double g_gpu_least = 4e5;                             /* paths of a picture that is worth the way to the card */
+static int g_ngpu = -1, g_gpu_done;                      /* g_gpu_done: pictures made */
 static atomic_flag g_gpu_busy = ATOMIC_FLAG_INIT;            /* one picture at a time */
-static const char gpu_src[] =
-  "#version 430\nlayout(local_size_x = 64) in;\nstruct N { vec3 lo; int at; vec3 hi; int n; };\nstruct T { vec4 p, a, b; };\nstruct R { vec4 o, d; };\n"
-  "layout(std430, binding = 0) readonly buffer B0 { N nodes[]; };\nlayout(std430, binding = 1) readonly buffer B1 { T tris[]; };\n"
-  "layout(std430, binding = 2) readonly buffer B2 { R rays[]; };\nlayout(std430, binding = 3) writeonly buffer B3 { vec4 hits[]; };\n"
-  "void main() {\n  uint id = gl_GlobalInvocationID.x;\n  vec3 O = rays[id].o.xyz, D = rays[id].d.xyz;\n  float tmin = rays[id].o.w, best = rays[id].d.w;\n"
-  "  bool any = tmin < 0.;\n  vec4 hit = vec4(best, 0., 0., intBitsToFloat(-1));\n  int st[40], sp = 0, cur = 0;\n"
-  "  if (best <= 0.) { hits[id] = hit; return; }\n  if (any) tmin = 0.;\n"
-  "  vec3 I = 1. / mix(D, vec3(1e-20), lessThan(abs(D), vec3(1e-20)));\n"
-  "  for (;;) {\n    int n = nodes[cur].n, at = nodes[cur].at;\n    if (n > 0) {\n      for (int i = at; i < at + n; i++) {\n"
-  "        vec3 a = tris[i].a.xyz, b = tris[i].b.xyz, p = cross(D, b);\n        float det = dot(a, p);\n        if (det == 0.) continue;\n"
-  "        vec4 c = tris[i].p;\n        vec3 s = O - c.xyz, q = cross(s, a);\n        float inv = 1. / det, u = dot(s, p) * inv, v = dot(D, q) * inv, t = dot(b, q) * inv;\n"
-  "        if (u >= 0. && u <= 1. && v >= 0. && u + v <= 1.000001 && t > tmin && t < best) {\n          best = t; hit = vec4(t, u, v, intBitsToFloat(i));\n"
-  "          if (any && c.w > 0.) { hits[id] = hit; return; }\n        }\n      }\n    } else {\n"
-  "      vec3 l0 = (nodes[at].lo - O) * I, h0 = (nodes[at].hi - O) * I, l1 = (nodes[at + 1].lo - O) * I, h1 = (nodes[at + 1].hi - O) * I;\n"
-  "      vec3 a0 = min(l0, h0), z0 = max(l0, h0), a1 = min(l1, h1), z1 = max(l1, h1);\n"
-  "      float n0 = max(max(a0.x, a0.y), max(a0.z, 0.)), f0 = min(min(z0.x, z0.y), min(z0.z, best)), n1 = max(max(a1.x, a1.y), max(a1.z, 0.)), f1 = min(min(z1.x, z1.y), min(z1.z, best));\n"
-  "      bool g0 = n0 <= f0 * 1.0000005, g1 = n1 <= f1 * 1.0000005;\n"
-  "      if (g0 && g1) { bool sw = n1 < n0; st[sp++] = sw ? at : at + 1; cur = sw ? at + 1 : at; continue; }\n"
-  "      if (g0 || g1) { cur = g0 ? at : at + 1; continue; }\n    }\n    if (sp == 0) break;\n    cur = st[--sp];\n  }\n  hits[id] = hit;\n}\n";
+
+/* materials as functions */
+typedef struct { uint32_t *p; int n; } Tab;                  /* numbers for the card */
+static void tab_i(Tab *t, uint32_t x) {
+  PUSH(t->p, t->n, x);
+}
+static void tab_f(Tab *t, double x) {
+  float f = (float)x;
+  uint32_t u;
+  memcpy(&u, &f, 4), tab_i(t, u);
+}
+static void tab_v(Tab *t, V3 v) {
+  tab_f(t, v.x), tab_f(t, v.y), tab_f(t, v.z);
+}
+static void tab_m(Tab *t, const Mat *m) {
+  FOR(i, 12) tab_f(t, m->m[i / 4][i % 4]);
+}
+enum { G_CLEAR = 1, G_GLASS = 2, G_COAT = 4, G_SHEEN = 8, G_BACK = 16, G_IMAGES = 64 };       /* the table of pictures is at G_IMAGES of D */
+typedef struct {
+  const Scene *s;
+  const Mtl *m;
+  Tab par;                                                   /* its numbers */
+  Buf fn, code;                                              /* functions it calls, and its own lines; @ stands for its number */
+  int nv, nw, nb, uses, lobes, (*memo)[8];                   /* memo: 1 + the variable of each output, -1 while it is being written */
+  const SkyT *sky;
+  char *img;                                                 /* pictures that are needed */
+} Gen;
+typedef struct { char s[48]; } Expr;                           /* an expression */
+static int gen_nd(Gen *g, int k, int out);
+static Expr ex(const char *f, int i) {
+  Expr e;
+  snprintf(e.s, sizeof e.s, f, i);
+  return e;
+}
+static Expr ex_num(Gen *g, double v) {
+  tab_f(&g->par, v);
+  return ex("P(%d)", g->par.n - 1);
+}
+static Expr ex4(Gen *g, const Node *n, int i) {
+  if (n->in[i].from >= 0) return ex("v%d", gen_nd(g, n->in[i].from, n->in[i].out));
+  FOR(k, 4) tab_f(&g->par, n->in[i].v[k]);
+  return ex("P4(%d)", g->par.n - 4);
+}
+static Expr ex1(Gen *g, const Node *n, int i) {
+  const Sock *s = &n->in[i];
+  if (s->from < 0) return ex_num(g, s->v[0]);
+  return ex(is_vec(g->m->n[s->from].type, s->out) ? "dot(v%d.xyz, vec3(1. / 3.))" : "dot(v%d.xyz, LUM)", gen_nd(g, s->from, s->out));
+}
+static Expr ex3(Gen *g, const Node *n, int i, const char *def) {
+  return n->in[i].from < 0 ? ex(def, 0) : ex("v%d.xyz", gen_nd(g, n->in[i].from, n->in[i].out));
+}
+static int gen_nd(Gen *g, int k, int out) {                  /* the lines for one output of a node (see nd); the number of its variable */
+  const Node *n = &g->m->n[k];
+  int *mm = &g->memo[k][CLAMP(out, 0, 7)], id, o3 = MIN(out, 2);
+  Buf t = {0};
+#define E4(i) ex4(g, n, i).s
+#define E1(i) ex1(g, n, i).s
+#define E3(i, def) ex3(g, n, i, def).s
+#define V(i) (int)n->v[i]
+#define ALL(...) do { buf_str(&t, "vec4(vec3("), buf_fmt(&t, __VA_ARGS__), buf_str(&t, "), 1.)"); } while (0)
+  if (*mm > 0) return *mm - 1;
+  if (*mm < 0 || g->nv > 600) {                              /* a circle */
+    buf_fmt(&g->code, "  vec4 v%d = vec4(0.);\n", g->nv);
+    return g->nv++;
+  }
+  *mm = -1;
+  switch (n->type) {
+  case N_IMAGE: case N_ENV: {
+    const Img *m = img_get(g->s, n->img);
+    int i = 0, q;
+    if (!m || !m->px) {
+      buf_str(&t, n->type == N_IMAGE && n->img ? "vec4(1., 0., 1., 1.)" : "vec4(0., 0., 0., 1.)");
+      break;
+    }
+    while (g->s->im[i] != m) i++;
+    g->img[i] = 1;
+    tab_i(&g->par, (uint32_t)(G_IMAGES + i * 3)), q = g->par.n - 1;
+    if (n->type == N_ENV) buf_fmt(&t, "img_at(PI_(%d), env_uv(%s), 0, 0)", q, E3(0, "c.P"));
+    else {
+      Expr at = ex3(g, n, 0, V(2) ? "c.G" : "vec3(c.uv, 0.)");
+      buf_fmt(&t, "img_at(PI_(%d), %s%s%s, %d, %d)", q, V(2) == 1 ? "box_uv(norm(c.N), " : V(2) >= 2 ? "round_uv(" : "(", at.s, V(2) == 1 ? ")" : V(2) == 2 ? ", true)" : V(2) > 2 ? ", false)" : ").xy", V(0), V(1));
+      if (out == 1) buf_str(&t, ".wwww * vec4(1., 1., 1., 0.) + vec4(0., 0., 0., 1.)");
+      else if (n->v[3]) {
+        Buf z = {0};
+        buf_fmt(&z, "srgb4(%s)", t.p), free(t.p), t = z;
+      }
+    }
+    break;
+  }
+  case N_SKY: buf_fmt(&t, g->sky && g->sky->key == n ? "sky_at(norm(%s))" : "vec4(.3, .5, 1., 1.)", E3(0, "c.P")); break;
+  case N_NOISE: {
+    Expr a = ex3(g, n, 0, "c.G"), b = ex1(g, n, 1), c = ex1(g, n, 2), d = ex1(g, n, 3), e = ex1(g, n, 4), f = ex1(g, n, 5), h = ex1(g, n, 6);
+    buf_fmt(&t, "noise(%s, %s, %s, %s, %s, %s, %s, %d, %s, %s, %d)", a.s, b.s, c.s, d.s, e.s, f.s, h.s, V(0), V(1) ? "true" : "false", V(2) == 3 ? "true" : "false", out);
+    break;
+  }
+  case N_VORONOI: {
+    Expr a = ex3(g, n, 0, "c.G"), b = ex1(g, n, 1), c = ex1(g, n, 2), d = ex1(g, n, 5);
+    buf_fmt(&t, "voronoi(%s, %s, %s, sat(%s), %d, %d, %d, %d)", a.s, b.s, c.s, d.s, V(2), V(0), V(1), out);
+    break;
+  }
+  case N_WAVE: {
+    Expr a = ex3(g, n, 0, "c.G"), b = ex1(g, n, 1), c = ex1(g, n, 2), d = ex1(g, n, 3), e = ex1(g, n, 4), f = ex1(g, n, 5), h = ex1(g, n, 6);
+    ALL("wave(%s, %s, %s, %s, %s, %s, %s, %d, %d, %d)", a.s, b.s, c.s, d.s, e.s, f.s, h.s, V(0), V(0) ? V(2) : V(1), V(3));
+    break;
+  }
+  case N_CHECKER: {
+    Expr a = ex3(g, n, 0, "c.G"), b = ex1(g, n, 3);
+    if (out == 1) ALL("checker(%s * %s) ? 0. : 1.", a.s, b.s);
+    else {
+      Expr c = ex4(g, n, 1), d = ex4(g, n, 2);
+      buf_fmt(&t, "checker(%s * %s) ? %s : %s", a.s, b.s, d.s, c.s);
+    }
+    break;
+  }
+  case N_GRADIENT: ALL("gradient(%s, %d)", E3(0, "c.G"), V(0)); break;
+  case N_BRICK: {
+    Expr v = ex3(g, n, 0, "c.G"), a = ex4(g, n, 1), b = ex4(g, n, 2), m = ex4(g, n, 3), sc = ex1(g, n, 4), ms = ex1(g, n, 5), sm = ex1(g, n, 6), bi = ex1(g, n, 7), w = ex1(g, n, 8), h = ex1(g, n, 9), of = ex_num(g, n->v[0]);
+    buf_fmt(&t, "brick(%s * %s, %s.xyz, %s.xyz, %s.xyz, %s, %s, %s, %s, %s, %s, %d)", v.s, sc.s, a.s, b.s, m.s, ms.s, sm.s, bi.s, w.s, h.s, of.s, out);
+    break;
+  }
+  case N_MAGIC: {
+    Expr a = ex3(g, n, 0, "c.G"), b = ex1(g, n, 1), c = ex1(g, n, 2);
+    buf_fmt(&t, "magic(%s * %s, %s, %d, %d)", a.s, b.s, c.s, V(0), out);
+    break;
+  }
+  case N_WHITE: buf_fmt(&t, "white(%s, %d)", E3(0, "c.G"), out); break;
+  case N_COORD: buf_str(&t, out == 0 ? "vec4(c.G, 1.)" : out == 1 ? "vec4(c.N, 1.)" : out == 2 ? "vec4(c.uv, 0., 1.)" : out == 3 ? "vec4(c.L, 1.)" : out == 6 ? "vec4(reflect(-c.I, c.N), 1.)" : "vec4(c.P, 1.)"); break;
+  case N_UVMAP: buf_str(&t, "vec4(c.uv, 0., 1.)"); break;
+  case N_MAPPING: {
+    Expr v = ex3(g, n, 0, "vec3(0.)"), a = ex4(g, n, 1), b = ex4(g, n, 2), c = ex4(g, n, 3);
+    buf_fmt(&t, "vec4(mapping(%s, %s.xyz, %s.xyz, %s.xyz, %d), 1.)", v.s, a.s, b.s, c.s, V(0));
+    break;
+  }
+  case N_RAMP: {
+    Expr a = ex1(g, n, 0);
+    if (n->nramp < 1) buf_fmt(&t, "vec4(sat(%s))", a.s);
+    else {
+      buf_fmt(&t, "ramp(q + %d, %d, %d, sat(%s))", g->par.n, n->nramp, V(0), a.s);
+      FOR(i, n->nramp) FOR(j, 5) tab_f(&g->par, n->ramp[i][j]);
+    }
+    if (out == 1) buf_str(&t, ".wwww * vec4(1., 1., 1., 0.) + vec4(0., 0., 0., 1.)");
+    break;
+  }
+  case N_MIX: case N_MIXRGB: {
+    int rgb = n->type == N_MIXRGB, ty = rgb ? 2 : V(0), at = rgb ? 1 : ty == 2 ? 6 : ty == 0 ? 2 : 4;
+    Expr f = ex1(g, n, 0), a = ty ? ex4(g, n, at) : ex1(g, n, 2), b = ty ? ex4(g, n, at + 1) : ex1(g, n, 3);
+    const char *cl = rgb || V(2) ? "sat" : "";
+    if (!ty) ALL("mix(%s, %s, %s(%s))", a.s, b.s, cl, f.s);
+    else buf_fmt(&t, n->v[rgb ? 1 : 3] ? "sat3(blend(%d, %s(%s), %s, %s))" : "blend(%d, %s(%s), %s, %s)", rgb ? V(0) : ty == 2 ? V(1) : 0, cl, f.s, a.s, b.s);
+    break;
+  }
+  case N_MATH: {
+    Expr a = ex1(g, n, 0), b = ex1(g, n, 1), c = ex1(g, n, 2);
+    ALL("%s(finite(math(%d, %s, %s, %s)))", V(1) ? "sat" : "", V(0), a.s, b.s, c.s);
+    break;
+  }
+  case N_VMATH: {
+    static const char map[] = { 0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 9, 11, 12, 20, 21, 23, 24, 28, 29, 0, 4 };
+    Expr x = ex4(g, n, 0), y = ex4(g, n, 1), z = ex4(g, n, 2);
+    int o = V(0);
+    if (o == 5) ALL("dot(%s.xyz, %s.xyz)", x.s, y.s);
+    else if (o == 6) ALL("distance(%s.xyz, %s.xyz)", x.s, y.s);
+    else if (o == 7) ALL("length(%s.xyz)", x.s);
+    else if (o == 4) buf_fmt(&t, "vec4(cross(%s.xyz, %s.xyz), 1.)", x.s, y.s);
+    else if (o == 8) buf_fmt(&t, "vec4(%s.xyz * %s, 1.)", x.s, E1(3));
+    else if (o == 9) buf_fmt(&t, "vec4(norm(%s.xyz), 1.)", x.s);
+    else if (o == 19) buf_fmt(&t, "vec4(reflect(%s.xyz, norm(%s.xyz)), 1.)", x.s, y.s);
+    else {
+      buf_str(&t, "vec4(");
+      FOR(i, 3) buf_fmt(&t, "math(%d, %s.%c, %s.%c, %s.%c), ", map[CLAMP(o, 0, COUNT(map) - 1)], x.s, 'x' + i, y.s, 'x' + i, z.s, 'x' + i);
+      buf_str(&t, "1.)");
+    }
+    break;
+  }
+  case N_RANGE: {
+    Expr e[6];
+    FOR(i, 6) e[i] = ex1(g, n, i);
+    ALL("range(%s, %s, %s, %s, %s, %s, %d, %s)", e[0].s, e[1].s, e[2].s, e[3].s, e[4].s, e[5].s, V(1), V(0) ? "true" : "false");
+    break;
+  }
+  case N_CLAMP: {
+    Expr a = ex1(g, n, 0), b = ex1(g, n, 1), c = ex1(g, n, 2);
+    ALL("min(max(%s, %s), %s)", a.s, b.s, c.s);
+    break;
+  }
+  case N_RGB: {
+    Sock z = n->in[0];
+    FOR(k_, 4) tab_f(&g->par, z.v[k_]);
+    buf_fmt(&t, "P4(%d)", g->par.n - 4);
+    break;
+  }
+  case N_VALUE: ALL("%s", ex_num(g, n->in[0].v[0]).s); break;
+  case N_BW: ALL("%s", E1(0)); break;
+  case N_SEPXYZ: ALL("%s.%c", E4(0), 'x' + o3); break;
+  case N_COMBXYZ: case N_COMBCOL: case N_COMBRGB: {
+    Expr a = ex1(g, n, 0), b = ex1(g, n, 1), c = ex1(g, n, 2);
+    buf_fmt(&t, "vec4(%s(vec3(%s, %s, %s)), 1.)", n->type == N_COMBCOL && n->v[0] ? "hsv_rgb" : "", a.s, b.s, c.s);
+    break;
+  }
+  case N_SEPCOL: case N_SEPRGB: ALL("%s(%s.xyz).%c", n->type == N_SEPCOL && n->v[0] ? "rgb_hsv" : "", E4(0), 'x' + o3); break;
+  case N_HSV: {
+    Expr h = ex1(g, n, 0), s = ex1(g, n, 1), v = ex1(g, n, 2), f = ex1(g, n, 3), a = ex4(g, n, 4);
+    buf_fmt(&t, "hsv_node(%s, %s, %s, %s, %s)", a.s, h.s, s.s, v.s, f.s);
+    break;
+  }
+  case N_INVERT: {
+    Expr f = ex1(g, n, 0), a = ex4(g, n, 1);
+    buf_fmt(&t, "vec4(mix(%s.xyz, 1. - %s.xyz, %s), %s.w)", a.s, a.s, f.s, a.s);
+    break;
+  }
+  case N_BRIGHT: {
+    Expr a = ex4(g, n, 0), f = ex1(g, n, 1), h = ex1(g, n, 2);
+    buf_fmt(&t, "vec4(max((1. + %s) * %s.xyz + %s - %s * .5, 0.), %s.w)", h.s, a.s, f.s, h.s, a.s);
+    break;
+  }
+  case N_GAMMA: {
+    Expr a = ex4(g, n, 0), f = ex1(g, n, 1);
+    buf_fmt(&t, "vec4(pow(max(%s.xyz, 0.), vec3(%s)), %s.w)", a.s, f.s, a.s);
+    break;
+  }
+  case N_CURVES: buf_str(&t, E4(1)); break;
+  case N_REROUTE: buf_str(&t, E4(0)); break;
+  case N_BLACKBODY: buf_fmt(&t, "vec4(blackbody(%s), 1.)", E1(0)); break;
+  case N_BUMP: {                                             /* the height is a function of its own, asked at three places */
+    Expr N = ex3(g, n, 4, "c.N");
+    if (n->in[3].from < 0) buf_fmt(&t, "vec4(%s, 1.)", N.s);
+    else {
+      Expr s = ex1(g, n, 0), d = ex1(g, n, 1), h;
+      Gen in = *g;
+      int i = in.nb++;
+      in.code = (Buf) {0}, in.memo = xalloc(sizeof *in.memo * (size_t)g->m->nn);
+      FOR(z, g->m->nn) FOR(y, 8) if (g->memo[z][y] < 0) in.memo[z][y] = -1;
+      h = ex1(&in, n, 3);
+      buf_fmt(&in.fn, "float b@_%d(in Cx c, int q) {\n%s  return %s;\n}\n", i, in.code.p ? in.code.p : "", h.s);
+      free(in.code.p), free(in.memo);
+      g->fn = in.fn, g->par = in.par, g->nb = in.nb, g->nv = in.nv;
+      buf_fmt(&t, "vec4(bent(%s, c.T, %s * %s * %s, bump_e(c), b@_%d(c, q)", N.s, s.s, d.s, n->v[0] ? "-1." : "1.", i);
+      FOR(z, 2) buf_fmt(&t, ", b@_%d(nudge(c, bump_%c(%s, c.T) * bump_e(c), vec2(%s)), q)", i, 'x' + z, N.s, z ? "0., bump_e(c) * c.hand" : "bump_e(c), 0.");
+      buf_str(&t, "), 1.)");
+    }
+    break;
+  }
+  case N_NORMALMAP: {
+    Expr f = ex1(g, n, 0), a = ex4(g, n, 1);
+    buf_fmt(&t, "vec4(nmap(c, %s.xyz, %s, %d), 1.)", a.s, f.s, V(0));
+    break;
+  }
+  case N_FRESNEL: {
+    Expr f = ex1(g, n, 0), a = ex3(g, n, 1, "c.N");
+    ALL("fresnel(dot(c.I, %s), c.back != 0 ? 1. / max(%s, 1.00001) : max(%s, 1.00001))", a.s, f.s, f.s);
+    break;
+  }
+  case N_LAYER: {
+    Expr f = ex1(g, n, 0), a = ex3(g, n, 1, "c.N");
+    buf_fmt(&t, "layer(%s, dot(c.I, %s), c.back, %d)", f.s, a.s, out);
+    break;
+  }
+  case N_GEOMETRY:
+    if (out < 5) buf_fmt(&t, "vec4(c.%s, 1.)", (const char *[]) { "P", "N", "T", "Ng", "I" }[out]);
+    else ALL("%s", out == 6 ? "float(c.back)" : out == 8 ? "h01(c.isl, c.o < 0 ? 0 : H(H(12) + c.o * 40 + 22), 3, 1)" : ".5");
+    break;
+  case N_OBJINFO: buf_fmt(&t, "obj_info(c, %d)", out); break;
+  case N_VCOLOR: case N_ATTRIBUTE: buf_str(&t, (n->type == N_VCOLOR && out == 1) || out == 3 ? "vec4(c.col.www, 1.)" : "c.col"); break;
+  case N_PATH: ALL("c.ray == %d ? 1. : 0.", out); break;
+  default: buf_str(&t, "vec4(0., 0., 0., 1.)");
+  }
+  id = g->nv++;
+  buf_fmt(&g->code, "  vec4 v%d = %s;\n", id, t.p);
+  free(t.p);
+  *mm = id + 1;
+  return id;
+}
+static void gen_sh(Gen *g, int k, int w, int deep) {         /* a shader (see shade_); w: the variable of its weight */
+  const Node *n;
+  Buf *o = &g->code;
+  if (k < 0 || k >= g->m->nn || deep > 20) return;
+  n = &g->m->n[k];
+#define NOT(i, x) (n->in[i].from >= 0 || n->in[i].v[0] != (x))
+  switch (n->type) {
+  case N_REROUTE: gen_sh(g, n->in[0].from, w, deep + 1); return;
+  case N_MIXSH: {
+    Expr f = ex1(g, n, 0);
+    int a = ++g->nw, b = ++g->nw;
+    buf_fmt(o, "  vec3 w%d = w%d * (1. - sat(%s)), w%d = w%d * sat(%s);\n", a, w, f.s, b, w, f.s);
+    gen_sh(g, n->in[1].from, a, deep + 1), gen_sh(g, n->in[2].from, b, deep + 1);
+    return;
+  }
+  case N_ADDSH: gen_sh(g, n->in[0].from, w, deep + 1), gen_sh(g, n->in[1].from, w, deep + 1); return;
+  case N_EMISSION: case N_BACKGROUND: {
+    Expr a = ex4(g, n, 0), f = ex1(g, n, 1);
+    buf_fmt(o, "  em += w%d * max(%s.xyz, 0.) * %s;\n", w, a.s, f.s);
+    return;
+  }
+  case N_DIFFUSE: case N_SSS: case N_TRANSLUCENT: case N_TRANSPARENT: {
+    int ty = n->type;
+    Expr a = ex4(g, n, 0), N = ty == N_TRANSPARENT ? ex("c.N", 0) : ex3(g, n, ty == N_SSS ? 3 : ty == N_DIFFUSE ? 2 : 1, "c.N");
+    g->lobes++, g->uses |= ty == N_TRANSPARENT ? G_CLEAR : ty == N_TRANSLUCENT ? G_BACK : 0;
+    buf_fmt(o, ty == N_TRANSPARENT ? "  lobe(%d, w%d, max(%s.xyz, 0.), %s);\n" : "  lobe(%d, w%d, max(%s.xyz, 0.), toward(c, %s));\n", ty == N_TRANSPARENT ? 3 : ty == N_TRANSLUCENT ? 4 : 0, w, a.s, N.s);
+    return;
+  }
+  case N_GLOSSY: {
+    Expr a = ex4(g, n, 0), r = ex1(g, n, 1), N = ex3(g, n, 4, "c.N");
+    g->lobes++;
+    buf_fmt(o, "  glossy(c, w%d, max(%s.xyz, 0.), %s, toward(c, %s));\n", w, a.s, r.s, N.s);
+    return;
+  }
+  case N_GLASS: case N_REFRACT: {
+    Expr a = ex4(g, n, 0), r = ex1(g, n, 1), i = ex1(g, n, 2), N = ex3(g, n, 3, "c.N");
+    g->lobes++, g->uses |= G_GLASS;
+    buf_fmt(o, "  glass(c, w%d, max(%s.xyz, 0.), sat(%s), %s, toward(c, %s), %d);\n", w, a.s, r.s, i.s, N.s, n->type == N_GLASS);
+    return;
+  }
+  case N_PRINCIPLED: {
+    static const struct { signed char k, col; } a[] = { { KS_BASE, 1 }, { KS_METAL }, { KS_ROUGH }, { KS_IOR }, { KS_ALPHA }, { KS_SPEC }, { KS_SPECT, 1 }, { KS_TRANS }, { KS_COAT }, { KS_COATR }, { KS_COATI }, { KS_COATT, 1 }, { KS_SHEEN }, { KS_SHEENR }, { KS_SHEENT, 1 }, { KS_EMIT, 1 }, { KS_EMITS } };
+    Expr N = ex3(g, n, KS_NORMAL, "c.N"), e[COUNT(a)];
+    int cl = NOT(KS_ALPHA, 1), gl = NOT(KS_TRANS, 0), co = NOT(KS_COAT, 0), sh = NOT(KS_SHEEN, 0);
+    g->lobes += 2 + NOT(KS_METAL, 0) + cl + gl + co + sh;
+    g->uses |= (cl ? G_CLEAR : 0) | (gl ? G_GLASS : 0) | (co ? G_COAT : 0) | (sh ? G_SHEEN : 0);
+    FOR(i, (int)COUNT(a)) e[i] = a[i].col ? ex4(g, n, a[i].k) : ex1(g, n, a[i].k);
+    buf_fmt(o, "  principled(c, w%d, toward(c, %s)", w, N.s);
+    FOR(i, (int)COUNT(a)) buf_fmt(o, a[i].col ? ", max(%s.xyz, 0.)" : ", %s", e[i].s);
+    buf_str(o, ");\n");
+    return;
+  }
+  default: buf_fmt(o, "  em += w%d * max(v%d.xyz, 0.);\n", w, gen_nd(g, k, 0));
+  }
+#undef NOT
+}
+#undef E4
+#undef E1
+#undef E3
+#undef V
+#undef ALL
+static uint16_t half_(float f) {
+  uint32_t u, s;
+  int e;
+  memcpy(&u, &f, 4), s = u >> 16 & 0x8000, e = (int)(u >> 23 & 255) - 112, u &= 0x7FFFFF;
+  if (e >= 31) return (uint16_t)(s | 0x7BFF);                /* the brightest there is */
+  if (e < -10) return (uint16_t)s;
+  if (e <= 0) return (uint16_t)(s + ((u | 0x800000) >> (14 - e)) + ((u | 0x800000) >> (13 - e) & 1));
+  s |= (uint32_t)e << 10 | u >> 13;
+  return (uint16_t)MIN(s + (u >> 12 & 1), (s & 0x8000) | 0x7BFFu);
+}
+typedef struct { char *src; Tab d; float *t, *x; uint16_t *pix; size_t npix; uint64_t key; } GScene;       /* what the card gets */
+static void gscene_free(GScene *g) {
+  free(g->src), free(g->d.p), free(g->t), free(g->x), free(g->pix);
+  memset(g, 0, sizeof *g);
+}
+static void gpu_scene(const Render *r, GScene *g) {
+  static const struct { int f; const char *w; } use[] = { { G_CLEAR, "CLEAR" }, { G_GLASS, "GLASS" }, { G_COAT, "COAT" }, { G_SHEEN, "SHEEN" }, { G_BACK, "BACK" } };
+  const Scene *s = r->s;
+  Tab d = {0}, mat = {0}, par = {0};
+  Buf fn = {0}, sw = {0}, o = {0}, *body = xalloc(sizeof *body * (size_t)(s->nm + 2));
+  int nb = 0, uses = 0, most = 2, col = 0, at[8], nt = r->b.nt;
+  char *img = xalloc((size_t)s->nim + 1);
+  memset(g, 0, sizeof *g);
+  for (int i = -2; i < s->nm; i++) if (i == -1) tab_i(&mat, 0), tab_i(&mat, 0);
+    else {                                                   /* a function for each kind of material */
+      Gen q = { .s = s, .m = i < 0 ? &s->world : &s->m[i], .img = img, .sky = i < 0 && r->sky.t ? &r->sky : NULL };
+      Buf b = {0};
+      int k = 0;
+      q.memo = xalloc(sizeof *q.memo * (size_t)(q.m->nn + 1));
+      gen_sh(&q, out_node(q.m, i < 0 ? N_WOUTPUT : N_OUTPUT), 0, 0);
+      buf_fmt(&b, "%svoid m@(in Cx c, int q) {\n  vec3 w0 = vec3(1.);\n%s}\n", q.fn.p ? q.fn.p : "", q.code.p ? q.code.p : "");
+      while (k < nb && (!k || strcmp(body[k].p, b.p))) k++;
+      if (k == nb) body[nb++] = b;
+      else free(b.p);
+      tab_i(&mat, (uint32_t)k + 1), tab_i(&mat, (uint32_t)par.n);
+      FOR(z, q.par.n) tab_i(&par, q.par.p[z]);
+      if (i >= 0) uses |= q.uses, most = MAX(most, q.lobes);
+      free(q.memo), free(q.fn.p), free(q.code.p), free(q.par.p);
+    }
+  FOR(k, nb) {                                               /* the first one is the world */
+    for (const char *p = body[k].p; *p; p++) if (*p == '@') buf_fmt(&fn, "%d", k + 1);
+      else buf_add(&fn, p, 1);
+    if (k) buf_fmt(&sw, "  case %d: m%d(c, q); break;\n", k + 1, k + 1);
+    free(body[k].p);
+  }
+  buf_fmt(&o, "#version 430\n#define NL %d\n#define DEEP %d\n", MIN(most, NLOBE), (MAX(r->b.deep2, 1) + 9) & ~7);
+  FOR(i, (int)COUNT(use)) if (uses & use[i].f) buf_fmt(&o, "#define %s\n", use[i].w);
+  if (r->ne) buf_str(&o, "#define LTRI\n");
+  if (r->envk) buf_str(&o, "#define ENVK\n");
+  buf_str(&o, trace_head), buf_str(&o, "#define P(i) F(q + (i))\n#define P4(i) vec4(F3(q + (i)), F(q + (i) + 3))\n#define PI_(i) H(q + (i))\n"), buf_str(&o, trace_nodes), buf_str(&o, fn.p ? fn.p : "");
+  buf_str(&o, "#define mat_world m1\n");
+  buf_fmt(&o, "void mat_eval(in Cx c, int k, int q) {\n  switch (k) {\n  case 0: lobe(0, vec3(1. - spec_lobe(c, vec3(1.), vec3(.04), 1., .5, c.N)), vec3(.8), c.N); break;\n%s  }\n}\n", sw.p ? sw.p : "");
+  buf_str(&o, trace_main);
+  g->src = o.p;
+  free(fn.p), free(sw.p), free(body);
+  /* the numbers: G_IMAGES of them are the head, see H() in trace.h */
+  FOR(i, G_IMAGES + s->nim * 3) tab_i(&d, 0);
+  at[0] = d.n;                                               /* objects, 40 each */
+  FOR(i, s->no) {
+    const Obj *b = &s->o[i];
+    tab_m(&d, &r->inv[i]), tab_v(&d, r->lo[i]), tab_v(&d, r->span[i]);
+    FOR(k, 4) tab_f(&d, b->color[k]);
+    tab_i(&d, (uint32_t)b->id), tab_i(&d, 0), tab_m(&d, &b->world);
+    FOR(k, 4) tab_i(&d, 0);
+  }
+  at[1] = d.n;                                               /* lamps, 24 each */
+  FOR(i, r->nl) {
+    const Lamp *l = &r->l[i];
+    tab_i(&d, (uint32_t)l->k), tab_i(&d, (uint32_t)l->disc), tab_i(&d, (uint32_t)l->seen), tab_v(&d, l->p), tab_v(&d, l->x), tab_v(&d, l->y), tab_v(&d, l->n);
+    FOR(k, 3) tab_f(&d, l->c[k]);
+    tab_f(&d, l->area), tab_f(&d, l->r), tab_f(&d, 2 * sq_(sin(l->r / 2))), tab_f(&d, l->cs), tab_f(&d, l->bl), tab_f(&d, l->pw);
+  }
+  at[2] = d.n;                                               /* glowing triangles */
+  FOR(i, r->ne) tab_f(&d, r->et[i].a), tab_i(&d, (uint32_t)r->et[i].t);
+  at[3] = d.n;                                               /* the surroundings: where it is bright */
+  if (r->ec) FOR(i, EH * (EW + 1)) tab_f(&d, r->ec[i]);
+  at[4] = d.n;
+  if (r->er) FOR(i, EH + 1) tab_f(&d, r->er[i]);
+  at[5] = d.n;                                               /* materials: function, numbers */
+  FOR(i, mat.n / 2) tab_i(&d, mat.p[i * 2]), tab_i(&d, mat.p[i * 2 + 1] + (uint32_t)(at[5] + mat.n));
+  FOR(i, par.n) tab_i(&d, par.p[i]);
+  at[6] = d.n;
+  if (r->sky.t) FOR(i, 3 * SKYW * SKYH) tab_f(&d, r->sky.t[i]);
+  at[7] = d.n;
+  FOR(i, 128) tab_i(&d, sobol2[i / 16][i % 16]);
+  FOR(i, nt) col |= s->o[r->x[r->b.t[i].id].o].ev->col != NULL;
+  if (col) {                                                 /* where the corners of the face of each triangle are, 7 each: place, colour */
+    int c0 = col = d.n, *seen = xalloc(sizeof(int) * (size_t)(s->no + 1)), tot = 0;
+    FOR(i, s->no) if (s->o[i].ev && s->o[i].ev->col) seen[i] = tot, tot += s->o[i].ev->nc;
+    FOR(i, nt) {
+      const TX *x = &r->x[r->b.t[i].id];
+      const PMesh *m = s->o[x->o].ev;
+      tab_i(&d, m->col ? (uint32_t)(c0 + nt * 2 + (seen[x->o] + m->fo[x->f]) * 7) : 0), tab_i(&d, m->col ? (uint32_t)FN(m, x->f) : 0);
+    }
+    FOR(i, s->no) if (s->o[i].ev && s->o[i].ev->col) FOR(c, s->o[i].ev->nc) {
+      tab_v(&d, s->o[i].ev->v[s->o[i].ev->c[c]]);
+      FOR(k, 4) tab_f(&d, s->o[i].ev->col[c * 4 + k]);
+    }
+    free(seen);
+  }
+  {
+    const View *v = &r->v;
+    Tab h = {0};
+    const int head[] = { r->w, r->h, r->tx, r->samples, r->lit, s->set.bounces, r->turn, r->nl, r->ne, r->envk, s->set.transparent, r->albl ? 20 : 12, at[0], at[1], at[2], at[3], at[4], at[5], col, at[6] };
+    FOR(i, (int)COUNT(head)) tab_i(&h, (uint32_t)head[i]);
+    tab_f(&h, v->tx), tab_f(&h, v->ty), tab_i(&h, (uint32_t)at[7]), tab_f(&h, v->ox), tab_f(&h, v->oy), tab_i(&h, v->ortho != 0), tab_f(&h, v->lensr), tab_f(&h, v->focus), tab_m(&h, &v->eye);
+    tab_f(&h, r->ne ? r->epw : 0), tab_f(&h, r->envk ? r->esum : 0), tab_i(&h, r->sky.t != NULL), tab_v(&h, r->sky.sun), tab_i(&h, r->albl != NULL), tab_f(&h, v->near_), tab_f(&h, r->ne ? r->et[r->ne - 1].a : 1);
+    memcpy(d.p, h.p, 4 * (size_t)h.n), free(h.p);
+  }
+  g->key = 1;                                                /* pictures as half floats */
+  FOR(i, s->nim) if (img[i]) {
+    const Img *m = s->im[i];
+    size_t n = (size_t)m->w * (size_t)m->h * 4;
+    const uint32_t *p = (const uint32_t *)(const void *)m->px;
+    d.p[G_IMAGES + i * 3] = (uint32_t)(g->npix / 4), d.p[G_IMAGES + i * 3 + 1] = (uint32_t)m->w, d.p[G_IMAGES + i * 3 + 2] = (uint32_t)m->h;
+    g->pix = xrealloc(g->pix, 2 * (g->npix + n));
+    for (size_t k = 0; k < n; k++) g->key = (g->key ^ p[k]) * 0x9E3779B97F4A7C15ull, g->key ^= g->key >> 29, g->pix[g->npix + k] = half_(m->px[k]);
+    g->npix += n;
+  }
+  g->d = d;
+  g->t = xalloc(48 * (size_t)(nt + 1)), g->x = xalloc(64 * (size_t)(nt + 1));
+  FOR(i, nt) {
+    const RT *q = &r->b.t[i];
+    const TX *x = &r->x[q->id];
+    float *t = g->t + i * 12, *y = g->x + i * 16;
+    int k[3] = { (r->b.op[i] ? 1 : 0) | (r->te[i] >= 0 ? 2 : 0), x->o, x->m };
+    FOR(z, 3) t[z] = q->p[z], t[4 + z] = q->a[z], t[8 + z] = q->b[z], memcpy(t + z * 4 + 3, &k[z], 4);
+    memcpy(y, x->n, 36), memcpy(y + 9, x->uv, 24), y[15] = x->isl;
+  }
+  free(mat.p), free(par.p), free(img);
+}
 static int gpu_on(Gpu *g);
 static void gpu_off(Gpu *g);
-static int gpu_prog(Gpu *g, void *(*get)(const char *)) {
-  int ok = 0;
-  unsigned sh;
-  const char *p = gpu_src;
+static int gpu_make(Gpu *g, void *(*get)(const char *)) {
 #define F(r, n, a) if (!(*(void **)&gl_##n = get(!strcmp(#n, "MemoryBarrier_") ? "glMemoryBarrier" : "gl" #n))) return 0;
   GL_FNS(F)
 #undef F
   snprintf(g->name, sizeof g->name, "%s", (const char *)gl_GetString(0x1F01));
   if (strstr(g->name, "llvmpipe") || strstr(g->name, "softpipe") || strstr(g->name, "SwiftShader") || strstr(g->name, "GDI Generic")) return 0;      /* no card at all */
-  sh = gl_CreateShader(0x91B9), gl_ShaderSource(sh, 1, &p, NULL), gl_CompileShader(sh);
-  g->prog = gl_CreateProgram(), gl_AttachShader(g->prog, sh), gl_LinkProgram(g->prog), gl_GetProgramiv(g->prog, 0x8B82, &ok);
-  if (!ok) return 0;
-  gl_GenBuffers(2 + 2 * WB, g->buf);
-  FOR(b, WB) {
-    gl_BindBuffer(SSBO, g->buf[2 + b * 2]), gl_BufferData(SSBO, WN * 64, NULL, 0x88E0);
-    gl_BindBuffer(SSBO, g->buf[3 + b * 2]), gl_BufferData(SSBO, WN * 32, NULL, 0x88E1);
-  }
+  gl_GenBuffers(6, g->buf);
   return !gl_GetError();
+}
+static int gpu_prog(Gpu *g, const char *src) {               /* the program for these materials, kept for the next picture */
+  int ok = 0;
+  unsigned sh;
+  if (g->src && !strcmp(g->src, src)) return 1;
+  if (g->prog) gl_DeleteProgram(g->prog);
+  sh = gl_CreateShader(0x91B9), gl_ShaderSource(sh, 1, &src, NULL), gl_CompileShader(sh);
+  g->prog = gl_CreateProgram(), gl_AttachShader(g->prog, sh), gl_LinkProgram(g->prog), gl_GetProgramiv(g->prog, 0x8B82, &ok);
+  if (!ok && getenv("B3D_LOG")) {
+    char t[2000] = "";
+    gl_GetShaderInfoLog(sh, sizeof t, NULL, t);
+    fprintf(stderr, "b3D: %s\n%s\n", g->name, t);
+  }
+  gl_DeleteShader(sh);
+  free(g->src), g->src = NULL;
+  if (ok) g->src = strcpy(xalloc(strlen(src) + 1), src);
+  return ok;
 }
 #ifndef _WIN32
 static struct { void *(*addr)(const char *); unsigned (*current)(void *, void *, void *, void *); unsigned (*api)(unsigned); } egl;
@@ -9245,7 +10029,7 @@ static void gpu_find(void) {
     Gpu *g = &g_gpu[g_ngpu];
     memset(g, 0, sizeof *g);
     if (!(g->dpy = disp(0x313F, dev[i], NULL)) || !init(g->dpy, NULL, NULL) || !egl.api(0x30A2) || !(g->ctx = make(g->dpy, NULL, NULL, at)) || !gpu_on(g)) continue;
-    if (gpu_prog(g, egl.addr)) g_ngpu++;
+    if (gpu_make(g, egl.addr)) g_ngpu++;
     gpu_off(g);
   }
 }
@@ -9271,222 +10055,150 @@ static void gpu_find(void) {                                 /* the card of the 
   g->ctx = make ? make(g->dpy, NULL, at) : NULL;
   wglMakeCurrent(NULL, NULL), wglDeleteContext(a);
   if (!g->ctx || !gpu_on(g)) return;
-  if (gpu_prog(g, wgl_addr)) g_ngpu++;
+  if (gpu_make(g, wgl_addr)) g_ngpu++;
   gpu_off(g);
 }
 #endif
-typedef struct { Path *p; signed char *st; float *ray; Hit *hit; int left; } Batch;      /* st: 0 free, 1 under way, 2 only waits for its light; left: pieces to be shaded */
 typedef struct Wave {
-  Batch b[GPU_MAX * WB];
-  int nb, *order, quit, bad, up;
-  long sent, ready, seq;                                     /* batches in the order of their turns: sent to a card, back from it; the one being shaded */
-  int slot;                                                  /* and where in it */
-  atomic_long next, done;
-  long total, have[64], end[64];                             /* paths each thread has put aside for itself */
-  atomic_int id;
-  atomic_flag *lock;                                         /* for each tile */
+  GScene g;
   Render *r;
-  pthread_mutex_t mu;
-  pthread_cond_t go, back;
+  atomic_int bad;
+  int what;                                             /* what: 0 give the scene to the cards, 1 trace, 2 fetch the picture */
+  atomic_int id, ready;
+  pthread_t th;                                              /* for the first of it: a new program takes seconds, and the window has to go on */
+  pthread_mutex_t mx;
 } Wave;
-static void wave_shade(Wave *w, Th *h, Batch *b, int s0, long *have, long *end) {
-  Render *r = w->r;
-  long area = (long)r->w * r->h;
-  for (int s = s0; s < s0 + WC; s++) {
-      Path *P = &b->p[s];
-      float *q = b->ray + s * 16;
-#ifdef __GNUC__
-      if (s + 12 < WN) {                                     /* what the next ones will need is far away in memory: it is sent for early */
-        int i1 = b->hit[(s + 12) * 2].i, i2 = b->hit[(s + 5) * 2].i;
-        if (i1 >= 0) __builtin_prefetch(&r->b.t[i1]);
-        if (i2 >= 0) __builtin_prefetch(&r->x[r->b.t[i2].id]), __builtin_prefetch((char *)&r->x[r->b.t[i2].id] + 64);
-      }
-#endif
-      if (b->st[s]) {
-        const Hit *k = &b->hit[s * 2];
-        if (P->sh) {
-          double tr[3] = { 1, 1, 1 };
-          if (seen_through(h, P->so, P->sd, P->st, tr, &k[1])) path_light(P, tr);
-          P->sh = 0;
-        }
-        if (b->st[s] == 1 && !path_step(h, P, k->i, k->i < 0 ? 1e30 : k->t, k->u, k->v)) b->st[s] = P->sh ? 2 : 0;
-        else if (b->st[s] == 2) b->st[s] = 0;
-        if (!b->st[s]) {
-          int t = P->y / TILE * r->tx + P->x / TILE;
-          while (atomic_flag_test_and_set_explicit(&w->lock[t], memory_order_acquire)) {}
-          path_done(r, P), r->cnt[t]++;
-          atomic_flag_clear_explicit(&w->lock[t], memory_order_release);
-          atomic_fetch_add(&w->done, 1);
-        }
-      }
-      if (!b->st[s]) {
-        if (*have >= *end) *have = atomic_fetch_add(&w->next, 64), *end = MIN(*have + 64, w->total);
-        if (*have < *end) {
-          int at = w->order[*have % area];
-          path_new(r, P, at % r->w, at / r->w, (int)(*have / area)), P->sh = 0, b->st[s] = 1, ++*have;
-        }
-      }
-      q[7] = q[15] = -1;
-      if (b->st[s] == 1) SET3(q, P->o), q[3] = (float)P->tmin, SET3(q + 4, P->d), q[7] = 1e30f;
-      if (b->st[s] && P->sh) SET3(q + 8, P->so), q[11] = -1, SET3(q + 12, P->sd), q[15] = (float)P->st;
-    }
+static int gpu_load(Gpu *g, Wave *w) {                       /* the scene, to a card */
+  const Render *r = w->r;
+  const struct { const void *p; size_t n; } b[] = { { r->b.n, 32 * (size_t)r->b.nn }, { w->g.t, 48 * (size_t)r->b.nt }, { w->g.x, 64 * (size_t)r->b.nt }, { w->g.d.p, 4 * (size_t)w->g.d.n }, { w->g.pix, 2 * w->g.npix }, { NULL, (size_t)r->w * (size_t)r->h * (r->albl ? 80 : 48) } };
+  int64_t cap = 0;
+  if (!gpu_prog(g, w->g.src)) return 0;
+  gl_GetInteger64v(0x90DE, &cap);
+  FOR(i, 6) {
+    if (i == 4 && g->pix == w->g.key) continue;
+    if ((int64_t)b[i].n > cap) return 0;
+    gl_BindBuffer(SSBO, g->buf[i]), gl_BufferData(SSBO, (ptrdiff_t)MAX(b[i].n, 16), b[i].n ? b[i].p : NULL, i == 5 ? 0x88EA : 0x88E4);
+  }
+  g->pix = w->g.key;
+  gl_ClearBufferData(SSBO, 0x8236, 0x8D94, 0x1405, &(uint32_t) { 0 });      /* the last one bound: the picture */
+  return !gl_GetError();
 }
-static void *wave_worker(void *p) {
+static void gpu_trace(Gpu *g, Render *r) {                   /* until the time is over, in pieces, so that the screen does not wait */
+  int nt = r->tx * r->ty, all = nt * r->samples, j, k;
+  gl_UseProgram(g->prog);
+  FOR(i, 6) gl_BindBufferBase(SSBO, (unsigned)i, g->buf[i]);
+  while (clock_s() < r->until && (j = atomic_fetch_add(&r->job, k = g->per > 0 ? (int)CLAMP(.03 / g->per, 1, MIN(nt, 4000)) : MIN(nt, 8))) < all) {
+    double t = clock_s();
+    gl_Uniform1i(0, j), gl_DispatchCompute((unsigned)k * 16, 1, 1), gl_MemoryBarrier_(0x2000), gl_Finish();
+    t = (clock_s() - t) / k;
+    g->per = g->per > 0 ? g->per * .7 + t * .3 : t;
+    for (int i = j; i < MIN(j + k, all); i++) atomic_fetch_add((atomic_int *)(void *)&r->cnt[i % nt], tile_n(r, i % nt));
+  }
+}
+static void gpu_read(Gpu *g, Render *r, pthread_mutex_t *mx) {      /* what a card found is added to the picture, some rows at a time */
+  int st = r->albl ? 20 : 12;
+  size_t row = (size_t)r->w * (size_t)st;
+  float *o = xalloc(4 * row * TILE);
+  gl_BindBuffer(SSBO, g->buf[5]);
+  for (int y = 0; y < r->h; y += TILE) {
+    int m = MIN(TILE, r->h - y);
+    gl_GetBufferSubData(SSBO, (ptrdiff_t)(4 * row * (size_t)y), (ptrdiff_t)(4 * row * (size_t)m), o);
+    pthread_mutex_lock(mx);
+    FOR(i, m * r->w) {
+      const float *p = o + i * st;
+      size_t at = (size_t)y * (size_t)r->w + (size_t)i;
+      int id[2];
+      FOR(k, 4) r->acc[at * 4 + (size_t)k] += p[k];
+      FOR(k, 3) r->alb[at * 3 + (size_t)k] += p[4 + k], r->nor[at * 3 + (size_t)k] += p[8 + k];
+      memcpy(id, p + 7, 4), memcpy(id + 1, p + 11, 4);
+      if (id[0]) r->ids[at] = id[0] < 0 ? -1 : id[0] - 1;    /* 0: another one has the first pass */
+      if (r->albl) FOR(k, 3) r->albl[at * 3 + (size_t)k] += p[12 + k];
+      if (r->gi && id[1]) r->gi[at] = id[1] < 0 ? -1 : id[1] - 1, memcpy(r->gp + at * 3, p + 16, 12);
+    }
+    pthread_mutex_unlock(mx);
+  }
+  gl_ClearBufferData(SSBO, 0x8236, 0x8D94, 0x1405, &(uint32_t) { 0 });
+  free(o);
+}
+static void *gpu_work(void *p) {                             /* a thread for each card, so that the contexts of the window are left alone */
   Wave *w = p;
-  Th h = th_new(w->r);
-  int me = atomic_fetch_add(&w->id, 1);
-  pthread_mutex_lock(&w->mu);
-  while (!w->quit) {
-    Batch *b = &w->b[w->seq % MAX(w->nb, 1)];
-    int s = w->slot;
-    if (w->seq >= w->ready) {
-      pthread_cond_wait(&w->go, &w->mu);
-      continue;
-    }
-    if ((w->slot += WC) >= WN) w->slot = 0, w->seq++;
-    pthread_mutex_unlock(&w->mu);
-    wave_shade(w, &h, b, s, &w->have[me], &w->end[me]);
-    pthread_mutex_lock(&w->mu);
-    if (!--b->left) pthread_cond_signal(&w->back);
+  int i = atomic_fetch_add(&w->id, 1);
+  Gpu *g = &g_gpu[i];
+  if (!gpu_on(g)) {
+    w->bad = 1;
+    return NULL;
   }
-  pthread_mutex_unlock(&w->mu);
-  free(h.mm), free(h.ch);
+  if (!w->what) w->bad = w->bad || !gpu_load(g, w);
+  else if (w->what == 1) gpu_trace(g, w->r);
+  else gpu_read(g, w->r, &w->mx);
+  if (gl_GetError()) w->bad = 1;
+  gpu_off(g);
   return NULL;
 }
-static void wave_free(Render *r) {
-  Wave *w = r->wv;
-  if (!w) return;
-  FOR(i, GPU_MAX * WB) free(w->b[i].p), free(w->b[i].st), free(w->b[i].ray), free(w->b[i].hit);
-  free(w->order), free(w->lock), free(w);
-  r->wv = NULL;
-}
-static int wave_send(Render *r) {                            /* the tree and the triangles, to each card */
-  size_t nn = (size_t)r->b.nn, nt = (size_t)r->b.nt;
-  float *t = xalloc(48 * nt);
-  int ok = 1;
-  FOR(i, (int)nt) {
-    const RT *q = &r->b.t[i];
-    float *o = t + i * 12;
-    FOR(k, 3) o[k] = q->p[k], o[4 + k] = q->a[k], o[8 + k] = q->b[k];
-    o[3] = r->b.op[i] ? 1 : 0;
-  }
-  FOR(i, g_ngpu) {
-    int64_t cap = 0;
-    if (!gpu_on(&g_gpu[i])) {
-      ok = 0;
-      break;
-    }
-    gl_GetInteger64v(0x90DE, &cap);
-    if ((int64_t)(48 * nt) > cap || (int64_t)(32 * nn) > cap) ok = 0;
-    else {
-      gl_BindBuffer(SSBO, g_gpu[i].buf[0]), gl_BufferData(SSBO, (ptrdiff_t)(32 * nn), r->b.n, 0x88E4);
-      gl_BindBuffer(SSBO, g_gpu[i].buf[1]), gl_BufferData(SSBO, (ptrdiff_t)(48 * nt), t, 0x88E4);
-      ok &= !gl_GetError();
-    }
-    gpu_off(&g_gpu[i]);
-  }
-  free(t);
-  return ok;
-}
-static void *wave_main(void *p) {                            /* a thread of its own, so that the contexts of the window are left alone */
-  Render *r = p;
-  Wave *w = r->wv;
-  pthread_t t[64];
-  int n = 0, on = -1;
+static void *gpu_look(void *p) {
   if (g_ngpu < 0) g_ngpu = 0, gpu_find();
-  if (!g_ngpu || (!w->up && !wave_send(r))) return w->bad = 1, NULL;
-  if (!w->up) {
-    if (getenv("B3D_LOG")) FOR(i, g_ngpu) fprintf(stderr, "b3D: rays on %s\n", g_gpu[i].name);
-    w->up = 1, w->nb = g_ngpu * WB;
-    FOR(i, w->nb) w->b[i] = (Batch) { xalloc(sizeof(Path) * WN), xalloc(WN), xalloc(64 * WN), xalloc(32 * WN), WN / WC };
-    w->ready = w->nb;
-  }
-  pthread_mutex_init(&w->mu, NULL), pthread_cond_init(&w->go, NULL), pthread_cond_init(&w->back, NULL);
-  w->quit = 0, atomic_store(&w->id, 0);
-  FOR(i, r->nth) if (!pthread_create(&t[n], NULL, wave_worker, w)) n++;
-  while (n && !w->bad && atomic_load(&w->done) < w->total && clock_s() < r->until) {
-    FOR(half, 2) {                                           /* the next that is shaded goes to its card, and the oldest there comes back: each card has one */
-      long q = half ? w->sent - g_ngpu : w->sent;
-      int k = (int)(q % w->nb) % g_ngpu, s = (int)(q % w->nb) / g_ngpu;
-      Batch *b = &w->b[MAX(q, 0) % w->nb];
-      if (q < 0) break;
-      if (!half) {
-        pthread_mutex_lock(&w->mu);
-        while (b->left) pthread_cond_wait(&w->back, &w->mu);
-        pthread_mutex_unlock(&w->mu);
-      }
-      if (on != k) {
-        if (on >= 0) gpu_off(&g_gpu[on]);
-        on = k;
-        if (!gpu_on(&g_gpu[k])) w->bad = 1;
-      }
-      if (w->bad) break;
-      if (!half) {
-        Gpu *g = &g_gpu[k];
-        gl_BindBuffer(SSBO, g->buf[2 + s * 2]), gl_BufferSubData(SSBO, 0, 64 * WN, b->ray);
-        gl_UseProgram(g->prog);
-        gl_BindBufferBase(SSBO, 0, g->buf[0]), gl_BindBufferBase(SSBO, 1, g->buf[1]), gl_BindBufferBase(SSBO, 2, g->buf[2 + s * 2]), gl_BindBufferBase(SSBO, 3, g->buf[3 + s * 2]);
-        gl_DispatchCompute(WN * 2 / 64, 1, 1), gl_MemoryBarrier_(0x200), gl_Flush();
-        w->sent++;
-      }
-      else {
-        gl_BindBuffer(SSBO, g_gpu[k].buf[3 + s * 2]), gl_GetBufferSubData(SSBO, 0, 32 * WN, b->hit);
-        if (gl_GetError()) w->bad = 1;
-        pthread_mutex_lock(&w->mu);
-        b->left = WN / WC, w->ready++;
-        pthread_cond_broadcast(&w->go);
-        pthread_mutex_unlock(&w->mu);
-      }
-    }
-  }
-  if (on >= 0) gpu_off(&g_gpu[on]);
-  pthread_mutex_lock(&w->mu);
-  w->quit = 1, pthread_cond_broadcast(&w->go);
-  pthread_mutex_unlock(&w->mu);
-  FOR(i, n) pthread_join(t[i], NULL);
-  pthread_mutex_destroy(&w->mu), pthread_cond_destroy(&w->go), pthread_cond_destroy(&w->back);
-  if (!n) w->bad = 1;
-  return NULL;
+  if (getenv("B3D_LOG")) FOR(i, g_ngpu) fprintf(stderr, "b3D: %s\n", g_gpu[i].name);
+  return p;
 }
-static int wave_step(Render *r) {                            /* 0: not with a card */
-  Wave *w = r->wv;
-  pthread_t t;
-  size_t n = (size_t)r->w * (size_t)r->h;
-  if (!r->gpu) {
-    r->gpu = -1;
-    if (r->style != ST_RENDER || r->b.nt < 2000 || (double)n * r->samples < 4e5 || g_device == 1 || g_ngpu == 0 || r->b.deep2 > 38) return 0;
-    if (atomic_flag_test_and_set(&g_gpu_busy)) return 0;
-    r->gpu = 1;
-    w = r->wv = xalloc(sizeof *w);
-    memset(w, 0, sizeof *w);
-    w->r = r, w->total = (long)n * r->samples, w->order = xalloc(4 * n), w->lock = xalloc(sizeof(atomic_flag) * (size_t)(r->tx * r->ty));
-    FOR(i, r->tx * r->ty) atomic_flag_clear(&w->lock[i]);
-    n = 0;
-    FOR(k, r->tx * r->ty) for (int y = k / r->tx * TILE; y < MIN((k / r->tx + 1) * TILE, r->h); y++) for (int x = k % r->tx * TILE; x < MIN((k % r->tx + 1) * TILE, r->w); x++) w->order[n++] = y * r->w + x;
-  }
-  if (r->gpu < 0) return 0;
-  if (pthread_create(&t, NULL, wave_main, r)) w->bad = 1;
-  else pthread_join(t, NULL);
-  if (w->bad) {                                              /* once more from the start, without it */
-    size_t m = (size_t)r->w * (size_t)r->h;
-    wave_free(r), r->gpu = -1, g_ngpu = 0, atomic_flag_clear(&g_gpu_busy);
-    memset(r->acc, 0, 16 * m), memset(r->alb, 0, 12 * m), memset(r->nor, 0, 12 * m), memset(r->cnt, 0, 4 * (size_t)(r->tx * r->ty));
-    return 0;
-  }
-  {
-    int all = r->tx * r->ty * r->samples;
-    long d = atomic_load(&w->done);
-    atomic_store(&r->job, d >= w->total ? all : MIN((int)((double)d / (double)w->total * all), all - 1));
-    if (d >= w->total) wave_free(r), r->gpu = -1, atomic_flag_clear(&g_gpu_busy);      /* free for the next picture */
-  }
-  return 1;
+static void wave_run(Wave *w, int what) {
+  w->what = what, atomic_store(&w->id, 0);
+  run_all(gpu_work, w, g_ngpu);
+}
+static void *wave_load(void *p) {
+  Wave *w = p;
+  wave_run(w, 0);
+  gscene_free(&w->g);
+  atomic_store(&w->ready, 1);
+  return NULL;
 }
 static void wave_end(Render *r) {
-  if (r->gpu > 0) wave_free(r), r->gpu = -1, atomic_flag_clear(&g_gpu_busy);
+  if (!r->wv) return;
+  pthread_join(r->wv->th, NULL), pthread_mutex_destroy(&r->wv->mx);
+  free(r->wv);
+  r->wv = NULL, r->gpu = -1, atomic_flag_clear(&g_gpu_busy);
+}
+static void wave_sync(Render *r) {                           /* the picture as far as it is */
+  if (r->wv && atomic_load(&r->wv->ready) && !r->wv->bad) wave_run(r->wv, 2);
+}
+static int wave_step(Render *r) {                            /* 0: not with a card */
+  size_t n = (size_t)r->w * (size_t)r->h;
+  int all = r->tx * r->ty * r->samples;
+  Wave *w = r->wv;
+  if (!r->gpu) {
+    r->gpu = -1;
+    if (r->style != ST_RENDER || !r->b.nt || (double)n * r->samples < g_gpu_least || g_device == 1 || g_ngpu == 0 || r->b.deep2 > 38 || atomic_flag_test_and_set(&g_gpu_busy)) return 0;
+    if (g_ngpu < 0) run_all(gpu_look, NULL, 1);
+    if (!g_ngpu) return atomic_flag_clear(&g_gpu_busy), 0;
+    w = xalloc(sizeof *w);
+    w->r = r, gpu_scene(r, &w->g), pthread_mutex_init(&w->mx, NULL);
+    if (pthread_create(&w->th, NULL, wave_load, w)) return gscene_free(&w->g), free(w), atomic_flag_clear(&g_gpu_busy), 0;
+    r->gpu = 1, r->wv = w;
+  }
+  if (r->gpu < 0) return 0;
+  while (!atomic_load(&w->ready)) {
+    if (clock_s() >= r->until) return 1;
+#ifdef _WIN32
+    Sleep(2);
+#else
+    usleep(2000);
+#endif
+  }
+  if (!w->bad) wave_run(w, 1);
+  if (!w->bad && atomic_load(&r->job) >= all) wave_sync(r);
+  if (w->bad) {                                              /* once more from the start, without it */
+    wave_end(r);
+    memset(r->acc, 0, 16 * n), memset(r->alb, 0, 12 * n), memset(r->nor, 0, 12 * n), memset(r->cnt, 0, 4 * (size_t)(r->tx * r->ty));
+    if (r->albl) memset(r->albl, 0, 12 * n);
+    atomic_store(&r->job, 0);
+    return 0;
+  }
+  if (atomic_load(&r->job) >= all) atomic_store(&r->job, all), g_gpu_done++, wave_end(r);      /* free for the next picture */
+  return 1;
 }
 #else
 static int wave_step(Render *r) { return (void)r, (void)g_device, 0; }
 static void wave_end(Render *r) { (void)r; }
+static void wave_sync(Render *r) { (void)r; }
 #endif
 void view_camera(Scene *s, const Obj *cam, int w, int h, View *v) {
   const Data *d = cam ? data_get(s, cam->data) : NULL;
@@ -9530,7 +10242,7 @@ Render *render_new(Scene *s0, const View *v, int w, int h, int style, int sample
   r->tx = (w + TILE - 1) / TILE, r->ty = (h + TILE - 1) / TILE;
   r->acc = xalloc(16 * (size_t)w * (size_t)h), r->ids = xalloc(4 * (size_t)w * (size_t)h), r->cnt = xalloc(4 * (size_t)(r->tx * r->ty));
   if (style == ST_RENDER) r->alb = xalloc(12 * (size_t)w * (size_t)h), r->nor = xalloc(12 * (size_t)w * (size_t)h);
-  r->inv = xalloc(sizeof(Mat) * (size_t)(s->no + 1)), r->lo = xalloc(sizeof(V3) * (size_t)(s->no + 1)), r->hi = xalloc(sizeof(V3) * (size_t)(s->no + 1));
+  r->inv = xalloc(sizeof(Mat) * (size_t)(s->no + 1)), r->lo = xalloc(sizeof(V3) * (size_t)(s->no + 1)), r->span = xalloc(sizeof(V3) * (size_t)(s->no + 1));
   r->clear = xalloc((size_t)s->nm + 1);
   slot0 = xalloc(sizeof(int) * (size_t)(s->no + 1));
   em = xalloc(sizeof(double) * (size_t)(s->nm + 1));
@@ -9555,13 +10267,14 @@ Render *render_new(Scene *s0, const View *v, int w, int h, int style, int sample
     int (*t)[4], n;
     float *nr;
     Mat it;
-    V3 c[3];
+    V3 c[3], e;
     int *u;
     if (!o->ev || !o->ev->nf || !obj_shown(s, o, style == ST_RENDER)) continue;
     if (o->display == 2 && style != ST_RENDER) continue;
     mat_inv(&o->world, &r->inv[i]);
     it = r->inv[i];
-    pm_bounds(o->ev, &r->lo[i], &r->hi[i]);
+    pm_bounds(o->ev, &r->lo[i], &e), e = vsub(e, r->lo[i]);
+    r->span[i] = v3(e.x > 0 ? 1 / e.x : 0, e.y > 0 ? 1 / e.y : 0, e.z > 0 ? 1 / e.z : 0);
     n = pm_tris(o->ev, &t), nr = pm_shade(o->ev);
     r->b.t = xrealloc(r->b.t, sizeof(RT) * (size_t)(nt + n + 1)), r->x = xrealloc(r->x, sizeof(TX) * (size_t)(nt + n + 1));
     u = uf_new(o->ev->nv);
@@ -9695,18 +10408,7 @@ Render *render_new(Scene *s0, const View *v, int w, int h, int style, int sample
     }
   }
   free(em);
-#ifdef _WIN32
-  {
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    r->nth = (int)si.dwNumberOfProcessors;
-  }
-#elif defined __EMSCRIPTEN__
-  r->nth = 1;
-#else
-  r->nth = (int)sysconf(_SC_NPROCESSORS_ONLN);
-#endif
-  r->nth = CLAMP(r->nth, 1, 64);
+  r->nth = g_threads ? g_threads : cores(0);
   return r;
 }
 int render_step(Render *r, double seconds) {
@@ -9714,17 +10416,7 @@ int render_step(Render *r, double seconds) {
   if (atomic_load(&r->job) >= all) return 1;
   r->until = seconds > 0 ? clock_s() + seconds : 1e300;
   if ((seconds <= 0 || seconds > .05 || r->gpu > 0) && wave_step(r)) return atomic_load(&r->job) >= all;
-#ifndef __EMSCRIPTEN__
-  {
-    pthread_t t[64];
-    int n = 0;
-    FOR(i, r->nth - 1) if (!pthread_create(&t[n], NULL, worker, r)) n++;
-    worker(r);
-    FOR(i, n) pthread_join(t[i], NULL);
-  }
-#else
-  worker(r);
-#endif
+  run_all(worker, r, r->nth);
   if (atomic_load(&r->job) > all) atomic_store(&r->job, all);
   return atomic_load(&r->job) >= all;
 }
@@ -9734,10 +10426,11 @@ void render_size(const Render *r, int *w, int *h) {
 double render_part(const Render *r) {
   return (double)atomic_load(&((Render *)r)->job) / (r->tx * r->ty * r->samples);
 }
-typedef struct { const Render *r; float *a, *b, *g, *var; int pass, h; atomic_int row; float *k; Mat eye, *to; } Dn;
+typedef struct { const Render *r; float *c, *a, *b, *g, *var, *k; int pass; Mat eye, *to; unsigned char *o; const Set *set; } Dn;      /* c: the picture, a: its light alone, b: what a becomes, g: colour of the surface, var: noise, k: pictures that a stands for */
 #define LU(p) (.2126f * (p)[0] + .7152f * (p)[1] + .0722f * (p)[2])
 /* a film: light that was found for the picture before is used once more where the same thing is still seen */
-static void past_row(const Dn *d, int y) {
+static void past_row(void *p_, int y) {
+  const Dn *d = p_;
   const Render *r = d->r;
   const Past *p = *r->past;
   FOR(x, r->w) {
@@ -9802,6 +10495,7 @@ static void past_free(Past *p) {
 }
 void render_follow(Render *r, Past **past, int turn) {       /* before it starts: it is one picture of a film */
   size_t n = (size_t)r->w * (size_t)r->h;
+  if (!g_threads) r->nth = cores(1);                         /* three pictures are under way at a time: leave some for the others */
   if (r->style != ST_RENDER || r->v.ortho || !r->s->set.denoise || r->samples < 4) return;
   r->past = past, r->turn = turn;
   if (turn) r->lit = (r->samples + 2) / 3;
@@ -9810,7 +10504,8 @@ void render_follow(Render *r, Past **past, int turn) {       /* before it starts
 void render_forget(Past **past) {
   past_free(*past), *past = NULL;
 }
-static void dn_row(const Dn *d, int y) {
+static void dn_row(void *p, int y) {
+  const Dn *d = p;
   static const float ker[3] = { .375f, .25f, .0625f };
   const Render *r = d->r;
   const float *a = d->a, *g = d->g;
@@ -9844,42 +10539,64 @@ static void dn_row(const Dn *d, int y) {
     FOR(z, 3) d->b[i * 3 + (size_t)z] = w > 0 ? sum[z] / w : a[i * 3 + (size_t)z];
   }
 }
-static void *dn_work(void *p) {
-  Dn *d = p;
-  int y;
-  while ((y = atomic_fetch_add(&d->row, 1)) < d->h) if (d->pass < 0) past_row(d, y);
-    else dn_row(d, y);
-  return NULL;
-}
-static void dn_all(Dn *d, int pass) {                         /* one step of it, by all threads; the result is in a */
-  float *t;
-  d->pass = pass;
-  atomic_store(&d->row, 0);
-#ifndef __EMSCRIPTEN__
-  {
-    pthread_t th[64];
-    int m = 0;
-    FOR(i, d->r->nth - 1) if (!pthread_create(&th[m], NULL, dn_work, d)) m++;
-    dn_work(d);
-    FOR(i, m) pthread_join(th[i], NULL);
+static void light_row(void *p, int y) {                      /* the light alone: the pattern of the surface stays out of it */
+  const Dn *d = p;
+  const Render *r = d->r;
+  float low = r->past ? .004f : .02f;                        /* black has no light to be divided by */
+  FOR(x, r->w) {
+    int i = y * r->w + x;
+    float k = tile_k(r, y / TILE * r->tx + x / TILE);
+    FOR(z, 3) {
+      d->g[i * 3 + z] = fmaxf(r->alb[i * 3 + z] * k, low);
+      d->a[i * 3 + z] = d->c[i * 4 + z] / (r->albl ? fmaxf(r->albl[i * 3 + z] / (float)r->lit, low) : d->g[i * 3 + z]);
+    }
   }
-#else
-  dn_work(d);
-#endif
+}
+static void var_row(void *p, int y) {                        /* how noisy it is around here */
+  const Dn *d = p;
+  const Render *r = d->r;
+  FOR(x, r->w) {
+    float s = 0, q = 0;
+    int m = 0;
+    for (int j = MAX(y - 2, 0); j <= MIN(y + 2, r->h - 1); j++) for (int i = MAX(x - 2, 0); i <= MIN(x + 2, r->w - 1); i++) {
+        float l = LU(d->a + (j * r->w + i) * 3);
+        s += l, q += l * l, m++;
+      }
+    d->var[y * r->w + x] = sqrtf(fmaxf(q / (float)m - s * s / (float)(m * m), 0));
+  }
+}
+static void colour_row(void *p, int y) {
+  const Dn *d = p;
+  for (int i = y * d->r->w * 3; i < (y + 1) * d->r->w * 3; i++) d->a[i] *= d->g[i];
+}
+static void dots_row(void *p, int y) {                       /* single dots that are left: no pixel stands out from all around it but one */
+  const Dn *d = p;
+  const Render *r = d->r;
+  FOR(x, r->w) FOR(z, 3) {
+    size_t i = (size_t)y * (size_t)r->w + (size_t)x;
+    float v = d->a[i * 3 + (size_t)z], a[2] = { 1e30f, 1e30f }, b[2] = { -1, -1 };
+    if (x && y && x < r->w - 1 && y < r->h - 1) {
+      FOR(k, 9) if (k != 4) {
+          float q = d->a[((size_t)(y + k / 3 - 1) * (size_t)r->w + (size_t)(x + k % 3 - 1)) * 3 + (size_t)z];
+          if (q < a[0]) a[1] = a[0], a[0] = q;
+          else if (q < a[1]) a[1] = q;
+          if (q > b[0]) b[1] = b[0], b[0] = q;
+          else if (q > b[1]) b[1] = q;
+        }
+      v = CLAMP(v, a[1], b[1]);
+    }
+    d->c[i * 4 + (size_t)z] = v;
+  }
+}
+static void dn_all(Dn *d, void (*f)(void *, int)) {          /* one step of it; the result is in a */
+  float *t;
+  rows(d->r, f, d);
   t = d->a, d->a = d->b, d->b = t;
 }
 static void denoise(const Render *r, float *c) {             /* a filter with growing holes that stops at edges of shape and colour */
   size_t n = (size_t)r->w * (size_t)r->h;
-  float low = r->past ? .004f : .02f;                        /* black has no light to be divided by */
-  Dn d = { r, xalloc(12 * n), xalloc(12 * n), xalloc(12 * n), xalloc(4 * n), 0, r->h, 0 };
-  FOR(i, (int)n) {
-    int t = i / r->w / TILE * r->tx + i % r->w / TILE;
-    float k = tile_k(r, t);
-    FOR(z, 3) {
-      d.g[i * 3 + z] = fmaxf(r->alb[i * 3 + z] * k, low);
-      d.a[i * 3 + z] = c[i * 4 + z] / (r->albl ? fmaxf(r->albl[i * 3 + z] / (float)r->lit, low) : d.g[i * 3 + z]);      /* the pattern of the surface stays out of it */
-    }
-  }
+  Dn d = { .r = r, .c = c, .a = xalloc(12 * n), .b = xalloc(12 * n), .g = xalloc(12 * n), .var = xalloc(4 * n) };
+  rows(r, light_row, &d);
   if (r->past) {
     Past *p = xalloc(sizeof *p);
     int no = r->s->no;
@@ -9888,39 +10605,16 @@ static void denoise(const Render *r, float *c) {             /* a filter with gr
       mat_inv(&(*r->past)->v.eye, &d.eye);
       FOR(i, MIN(no, (*r->past)->no)) d.to[i] = mat_mul(&(*r->past)->at[i], &r->inv[i]);
     }
-    dn_all(&d, -1);
+    dn_all(&d, past_row);
     *p = (Past) { .v = r->v, .w = r->w, .h = r->h, .no = no, .gi = r->gi, .gp = r->gp, .n = xalloc(12 * n), .a = xalloc(12 * n), .k = d.k, .id = xalloc(4 * (size_t)(no + 1)), .at = xalloc(sizeof(Mat) * (size_t)(no + 1)) };
     memcpy(p->n, r->nor, 12 * n), memcpy(p->a, d.a, 12 * n);
     FOR(i, no) p->id[i] = r->s->o[i].id, p->at[i] = r->s->o[i].world;
     free(d.to), past_free(*r->past), *r->past = p;
     ((Render *)r)->gi = NULL, ((Render *)r)->gp = NULL;
   }
-  FOR(y, r->h) FOR(x, r->w) {                                /* how noisy it is around here */
-    float s = 0, q = 0;
-    int m = 0;
-    for (int j = MAX(y - 2, 0); j <= MIN(y + 2, r->h - 1); j++) for (int i = MAX(x - 2, 0); i <= MIN(x + 2, r->w - 1); i++) {
-        float l = LU(d.a + (j * r->w + i) * 3);
-        s += l, q += l * l, m++;
-      }
-    d.var[y * r->w + x] = sqrtf(fmaxf(q / (float)m - s * s / (float)(m * m), 0));
-  }
-  FOR(pass, 5) dn_all(&d, pass);
-  FOR(i, (int)n) FOR(z, 3) d.a[i * 3 + z] *= d.g[i * 3 + z];
-  FOR(y, r->h) FOR(x, r->w) FOR(z, 3) {                      /* single dots that are left: no pixel stands out from all around it but one */
-        size_t i = (size_t)y * (size_t)r->w + (size_t)x;
-        float v = d.a[i * 3 + (size_t)z], a[2] = { 1e30f, 1e30f }, b[2] = { -1, -1 };
-        if (x && y && x < r->w - 1 && y < r->h - 1) {
-          FOR(k, 9) if (k != 4) {
-              float q = d.a[((size_t)(y + k / 3 - 1) * (size_t)r->w + (size_t)(x + k % 3 - 1)) * 3 + (size_t)z];
-              if (q < a[0]) a[1] = a[0], a[0] = q;
-              else if (q < a[1]) a[1] = q;
-              if (q > b[0]) b[1] = b[0], b[0] = q;
-              else if (q > b[1]) b[1] = q;
-            }
-          v = CLAMP(v, a[1], b[1]);
-        }
-        c[i * 4 + (size_t)z] = v;
-      }
+  rows(r, var_row, &d);
+  for (; d.pass < 5; d.pass++) dn_all(&d, dn_row);
+  rows(r, colour_row, &d), rows(r, dots_row, &d);
   free(d.a), free(d.b), free(d.g), free(d.var);
 }
 #undef LU
@@ -9937,32 +10631,42 @@ static void tone(const Set *s, const float *c, float *o) {
       t[k] = 15.5f * x4 * x2 - 40.14f * x4 * x + 31.96f * x4 - 6.868f * x2 * x + .4298f * x2 + .1191f * x - .00232f;
     }
     FOR(k, 3) v[k] = s->view == 1 ? ou[k][0] * t[0] + ou[k][1] * t[1] + ou[k][2] * t[2] : t[k];
-    FOR(k, 3) o[k] = powf(CLAMP(v[k], 0, 1), ga);
+    FOR(k, 3) o[k] = ga == 1 ? CLAMP(v[k], 0, 1) : powf(CLAMP(v[k], 0, 1), ga);
     return;
   }
   FOR(k, 3) o[k] = powf(to_srgb(CLAMP(v[k], 0, 1)), ga);
+}
+static void sum_row(void *p, int y) {                        /* from the sums to the mean */
+  const Dn *d = p;
+  const Render *r = d->r;
+  FOR(x, r->w) {
+    int i = (y * r->w + x) * 4;
+    float k = tile_k(r, y / TILE * r->tx + x / TILE) * (float)r->samples / (float)r->lit;
+    FOR(z, 4) d->c[i + z] = r->acc[i + z] * k;
+  }
+}
+static void tone_row(void *p, int y) {
+  const Dn *d = p;
+  int real = d->r->style == ST_RENDER, clear = d->set->transparent;
+  FOR(x, d->r->w) {
+    const float *c = d->c + (y * d->r->w + x) * 4;
+    unsigned char *o = d->o + (y * d->r->w + x) * 4;
+    float t[3], a = CLAMP(c[3], 0, 1), q[3];
+    FOR(z, 3) q[z] = a > 0 && real && clear ? c[z] / a : c[z];
+    tone(d->set, q, t);
+    FOR(z, 3) o[z] = (unsigned char)(CLAMP(t[z], 0, 1) * 255 + .5f);
+    o[3] = real && !clear ? 255 : (unsigned char)(a * 255 + .5f);
+  }
 }
 unsigned char *render_rgba(Render *r, int final) {
   size_t n = (size_t)r->w * (size_t)r->h;
   float *c = xalloc(16 * n);
   unsigned char *o = xalloc(4 * n + 1);
-  Set plain_ = {0};
-  const Set *set = r->style == ST_RENDER ? &r->s->set : &plain_;
-  plain_.gamma = 1;
-  FOR(i, (int)n) {
-    int t = i / r->w / TILE * r->tx + i % r->w / TILE;
-    float k = tile_k(r, t);
-    FOR(z, 4) c[i * 4 + z] = r->acc[i * 4 + z] * k * (float)r->samples / (float)r->lit;
-  }
+  Dn d = { .r = r, .c = c, .o = o, .set = r->style == ST_RENDER ? &r->s->set : &(Set) { .gamma = 1 } };
+  wave_sync(r);
+  rows(r, sum_row, &d);
   if (final && r->style == ST_RENDER && r->s->set.denoise) denoise(r, c);
-  FOR(i, (int)n) {
-    float t[3], a = CLAMP(c[i * 4 + 3], 0, 1), q[3];
-    FOR(z, 3) q[z] = a > 0 && r->style == ST_RENDER && set->transparent ? c[i * 4 + z] / a : c[i * 4 + z];
-    tone(set, q, t);
-    FOR(z, 3) o[i * 4 + z] = (unsigned char)(CLAMP(t[z], 0, 1) * 255 + .5f);
-    o[i * 4 + 3] = (unsigned char)(a * 255 + .5f);
-    if (r->style == ST_RENDER && !set->transparent) o[i * 4 + 3] = 255;
-  }
+  rows(r, tone_row, &d);
   if (r->overlay && r->style != ST_RENDER) {                 /* a line around what is selected */
     FOR(y, r->h) FOR(x, r->w) {
       int id = r->ids[y * r->w + x], hit = -1;
@@ -9990,7 +10694,7 @@ void render_free(Render *r) {
   if (!r) return;
   wave_end(r);
   scene_free(r->s);
-  free(r->b.t), free(r->b.n), free(r->b.q), free(r->b.op), free(r->x), free(r->inv), free(r->lo), free(r->hi), free(r->mat), free(r->l), free(r->et), free(r->te), free(r->ec), free(r->er), free(r->sky.t), free(r->clear);
+  free(r->b.t), free(r->b.n), free(r->b.q), free(r->b.op), free(r->x), free(r->inv), free(r->lo), free(r->span), free(r->mat), free(r->l), free(r->et), free(r->te), free(r->ec), free(r->er), free(r->sky.t), free(r->clear);
   free(r->acc), free(r->alb), free(r->nor), free(r->ids), free(r->cnt), free(r->albl), free(r->gp), free(r->gi);
   free(r);
 }
@@ -11290,17 +11994,7 @@ static int op_human(Scene *s, const J *g, char *err, size_t cap) {
       m->n[p].in[0].from = r, m->n[p].in[KS_EMIT].from = r;
       m->n[q].x = -900, m->n[z].x = -720, m->n[x].x = -540, m->n[r].x = -320;
     }
-    if (i == HM_OUTLINE) {                                   /* seen by the camera only, and only from inside */
-      int d = node_add(m, N_DIFFUSE), t = node_add(m, N_TRANSPARENT), g_ = node_add(m, N_GEOMETRY), p = node_add(m, N_PATH), x = node_add(m, N_MATH), y = node_add(m, N_MIXSH);
-      m->n[x].v[0] = 2;
-      m->n[x].in[0].from = g_, m->n[x].in[0].out = 6;
-      m->n[x].in[1].from = p, m->n[x].in[1].out = 0;
-      m->n[y].in[0].from = x, m->n[y].in[1].from = t, m->n[y].in[2].from = d;
-      FOR(k, 3) m->n[d].in[0].v[k] = (float)c[k];
-      FOR(k, m->nn) if (m->n[k].type == N_OUTPUT) m->n[k].in[0].from = y;
-      m->n[d].x = -300, m->n[d].y = -300, m->n[t].x = -300, m->n[t].y = -120, m->n[g_].x = -700, m->n[g_].y = 200, m->n[p].x = -700, m->n[p].y = -100, m->n[x].x = -500, m->n[x].y = 120, m->n[y].x = -60;
-      m->view[3] = 0;
-    }
+    if (i == HM_OUTLINE) line_mat(m, c, 0, 0);
     h->mat[i] = m->id;
   }
   FOR(i, s->no) s->o[i].sel = 0;
@@ -11805,7 +12499,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     scene_update(s);
     return 1;
   }
-  if (IS("import") || IS("export")) return op[0] == 'i' ? scene_import(s, j_str(g, "path", ""), err, cap) && (scene_update(s), 1) : scene_export(s, j_str(g, "path", ""), (int)j_num(g, "selected", 0), err, cap);
+  if (IS("import") || IS("export")) return op[0] == 'i' ? scene_import_as(s, j_str(g, "path", ""), g, err, cap) && (scene_update(s), 1) : scene_export(s, j_str(g, "path", ""), (int)j_num(g, "selected", 0), err, cap);
   if (IS("save")) return scene_save(s, j_str(g, "path", s->path), err, cap);
   if (IS("mesh_get")) {                                      /* of data, or with modifiers of an object */
     const Data *d = data_get(s, (int)j_num(g, "data", 0));

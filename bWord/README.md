@@ -51,6 +51,10 @@ The interface is in Japanese; the labels you need are given in parentheses.
 - Markdown (.md): headings, emphasis, strikethrough, code, links, images, tables, checklists, numbered and bulleted lists, quotes, footnotes.
   HTML tags, front matter, code language names and images that cannot be loaded stay as written. Line breaks and similar source formatting are normalized.
   Newly added images are embedded in the file (data URI)
+- Word 97–2003 import (.doc, .dot): body text, styles, list marks, tables, images, text boxes and shapes, footnotes, headers, character grid.
+  Files are saved as .docx. WMF / EMF pictures, comments and encrypted files are not read
+- Layout: Japanese punctuation, line grid, line heights and page breaks are set the way Word documents expect. When a font of the document
+  is missing, its letter widths are still used, so lines and pages break in nearly the same places
 - Apple Pages import (.pages, the format used since 2013): body text, styles, lists, tables, images, links, footnotes, headers, page setup.
   Files are saved in Word format (which Pages can open). Text boxes and freely placed graphics are collected after the body text.
   The format is not public, so some elements may not be read. The `.pages` file itself is never changed
@@ -68,5 +72,5 @@ the app tells you before overwriting it.
 ## Command line
 
     bWord [FILE]
-    bWord --convert IN OUT        # docx, rtf, html, md, txt; also pages as input and pdf as output
+    bWord --convert IN OUT        # docx, rtf, html, md, txt; also doc and pages as input and pdf as output
     bWord --shot OUT.png [FILE]   # save a picture of the window and quit

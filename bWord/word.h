@@ -22,7 +22,7 @@
 /* ── character and paragraph formats ───────────────────────────────── */
 enum { U_NONE, U_SINGLE, U_DOUBLE, U_DOTTED };
 enum { VA_BASE, VA_SUPER, VA_SUB };
-enum { K_TEXT, K_IMAGE, K_NOTE };       /* K_IMAGE / K_NOTE: the character is U+FFFC, obj says which */
+enum { K_TEXT, K_IMAGE, K_NOTE, K_SHAPE };       /* others than K_TEXT: the character is U+FFFC, obj says which */
 typedef struct CharFmt {
   uint32_t color, hilite;
   uint16_t font;                      /* interned name, str_id() */
@@ -31,11 +31,13 @@ typedef struct CharFmt {
   uint16_t obj;
   uint8_t b, i, u, s, va, kind;
   uint16_t cmt;                       /* interned comment, "author\x1f" "date\x1f" "text"; 0 = none */
-  uint16_t chg, zero;                 /* tracked change, "I" or "D" "\x1f" "author\x1f" "date"; 0 = none.
-                                           "B": an insertion that someone else deleted, with "\x1f" "author\x1f" "date" of the insertion behind it. zero pads: formats are compared as bytes */
+  uint16_t chg;                 /* tracked change, "I" or "D" "\x1f" "author\x1f" "date"; 0 = none.
+                                           "B": an insertion that someone else deleted, with "\x1f" "author\x1f" "date" of the insertion behind it */
+  int16_t sp;                         /* letter spacing, twips */
+  uint16_t sc, kern;                  /* width of the letters in percent, 0 = 100; pairs are kerned from this size on, half points, 0 = never */
 } CharFmt;
-enum { CF_B = 1, CF_I = 2, CF_U = 4, CF_S = 8, CF_VA = 16, CF_FONT = 32, CF_SIZE = 64, CF_COLOR = 128, CF_HILITE = 256, CF_LINK = 512, CF_CMT = 1024,
-       CF_LOOK = 511
+enum { CF_B = 1, CF_I = 2, CF_U = 4, CF_S = 8, CF_VA = 16, CF_FONT = 32, CF_SIZE = 64, CF_COLOR = 128, CF_HILITE = 256, CF_LINK = 512, CF_CMT = 1024, CF_SP = 2048, CF_SC = 4096, CF_KERN = 8192,
+       CF_LOOK = 511 | CF_SP | CF_SC | CF_KERN
      };                 /* everything a style defines */
 
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
@@ -50,7 +52,8 @@ typedef struct ParaFmt {
   int32_t left, first, right, before, after;
   int32_t line;                       /* LINE_AUTO: 1/240 of single spacing, else twips */
   uint16_t num;                       /* list instance: paragraphs sharing it count together */
-  uint8_t style, align, list, lvl, pgbrk, keep, ntab, rule, ctx, pad[3];   /* ctx: no space between paragraphs of the same style */
+  uint16_t lab;                       /* interned look of the number, see label_make(); 0 = the built-in one */
+  uint8_t style, align, list, lvl, pgbrk, keep, ntab, rule, ctx, nosnap, noauto, split;   /* split: one line of the paragraph may stand alone on a page; ctx: no space between paragraphs of the same style; nosnap: not on the line grid; noauto: no space between Japanese and Latin */
   TabStop tab[MAX_TABS];
 } ParaFmt;
 enum { LINE_AUTO, LINE_LEAST, LINE_EXACT };
@@ -95,6 +98,20 @@ typedef struct Note {
 } Note;
 int note_add(const char *utf8);
 Note *note_get(int id);
+/* A text box, picture or line that stands at a place of the page. It belongs to the character it is anchored at. */
+enum { SH_RECT, SH_ROUND, SH_OVAL, SH_LINE, SH_PLAIN };                 /* SH_PLAIN: only what is in it */
+enum { REL_MARGIN, REL_PAGE, REL_TEXT };                /* to the text area, the sheet, or the column and paragraph */
+typedef struct Shape {
+  float x, y, w, h;                   /* points */
+  uint8_t kind, hrel, vrel, hal, val, below, valign, up;                 /* hal, val: 0 at x, y; 1 2 3 at the start, middle, end */
+                 /* below: behind the text; valign: 0 top 1 middle 2 bottom; up: the line rises */
+  uint32_t fill, line;                /* NO_COLOR: none */
+  float lw, in[4];                    /* line width; margins of the text: left top right bottom */
+  int image, z;                       /* z: drawn in this order */
+  struct Doc *text;                   /* NULL: none */
+} Shape;
+int shape_add(const Shape *s);        /* takes over s->text */
+Shape *shape_get(int id);
 
 /* ── paragraphs and tables ─────────────────────────────────────────── */
 typedef struct {
@@ -122,6 +139,7 @@ typedef struct Table {
   int ref, id, rows, cols;
   int colw[MAX_TCOLS];
   uint8_t borders, header;
+  int16_t pad[4], ind;                /* space inside the cells: top, left, bottom, right; shift of the whole table */
   Cell *c;
 } Table;
 #define CELL(t, r, k) ((t)->c[(r) * (t)->cols + (k)])
@@ -131,8 +149,9 @@ typedef struct {
 } Pos;       /* paragraph, offset */
 #define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 typedef struct {
-  int w, h, l, r, t, b, cols, gap, sep, grid, outdent;
-} PageSetup;   /* twips; columns, space and line between them; pitch of the line grid (0 = none); tables stick out by the cell margin (before Word 2013) */
+  int w, h, l, r, t, b, cols, gap, sep, grid, outdent, cspace, tab, hd, fd, press, bal, addsp, hh, first;
+  uint8_t noea;                  /* no font is given for Japanese text: such letters do not make lines higher */
+} PageSetup;   /* twips; columns, space and line between them; pitch of the line grid (0 = none); tables stick out by the cell margin (before Word 2013); cspace: 1/4096 pt added to each letter by the character grid; tab: distance of the default tab stops, 0 = 720; hd, fd: header and footer from the edge, 0 = 720; press: punctuation may be squeezed to fill a line; bal: a space next to Japanese text is half an em wide; addsp: the space after a paragraph and before the next are added up, otherwise the larger one counts; hh: height of the header, it pushes the text down where the margin is too small; first: the first page has neither header nor footer */
 int page_colw(const PageSetup *g);                    /* width of the text or of one column */
 typedef struct State {
   Para **p;
@@ -143,6 +162,7 @@ typedef struct State {
   PageSetup pg;
   int title, hdr, ftr;                /* interned; {page} {pages} {title} {date} in hdr / ftr */
   uint8_t hal, fal;
+  uint32_t hfmt, ffmt;                /* fmt_id() + 1 of header and footer as the file has them, 0 = the usual small grey */
   Pos car, anc;
   unsigned rev;
 } State;
@@ -284,13 +304,16 @@ typedef struct PLine {
   float x, w, avail;                  /* start from the text margin, natural width, room */
   float asc, h;                       /* baseline from the top, height */
   int gaps;                           /* places that take the justification space */
+  float add, gap, wide, sqz;          /* space at each of them; factors for the space between scripts and for U+3000 or Latin spaces; squeeze of a punctuation mark, 1 = all of its half */
+  int half;                           /* or this many marks, from the start, lose their half */
   uint8_t brk;                        /* 1 end of paragraph or line break, 2 page break */
 } PLine;
 struct PLay {
   float w;
   int nl;
   PLine *l;
-  float label, grid;
+  float label, grid, cspace, tab;
+  int press;
 };
 typedef struct VLine {
   int p, li, page;
@@ -307,7 +330,13 @@ typedef struct VNote {
   int page, id, no;
   float x, y, h;
 } VNote;
+typedef struct VShape {
+  int page, id;
+  float x, y;
+} VShape;
 struct Layout {
+  VShape *sh;
+  int nsh, csh;
   VLine *v;
   int nv, cv;
   VBox *b;
@@ -316,12 +345,17 @@ struct Layout {
   int nnt, cnt;
   int npages;
   int *pv;                            /* first line of each page, npages + 1 entries */
-  char (*label)[16];
+  char (*label)[48];
   int nlabel;      /* list label of each paragraph */
   float pw, ph, ml, mt, tw, th;       /* page, margins, text area */
+  float mt0;                          /* top of the text on the first page */
   int cols;
   float cw, gap;            /* columns: width and space */
 };
+/* Text, format, size and place of a header or footer (foot) on a page; 0: none there. */
+int hf_place(Doc *d, const Layout *L, int foot, int page, char *s, size_t cap, CharFmt *f, float *pt, float *x, float *y);
+CharFmt label_fmt(const Para *p);                    /* of the number or bullet in front of the paragraph */
+float shape_top(const Shape *s);                       /* where the text of a box begins, from its upper edge; after doc_layout() */
 Layout *doc_layout(Doc *d);                            /* up to date layout, owned by the document */
 void  layout_free(Layout *L);
 void  plan_free(PLay *l);
@@ -341,10 +375,12 @@ typedef struct {
   int glyph;
   float adv;
   uint8_t sb, si;
+  float sx, dx;                       /* width of the glyph as a factor and its shift in em, where it stands in for a missing font */
 } GRef;  /* adv in em; synthetic bold / italic */
 extern unsigned char *(*font_resource)(const char *path, size_t *n);        /* set by the UI: bundled files */
 extern unsigned char *(*font_role)(int role, size_t *n);                    /* system face by LUNA_FONT_* role */
 GRef  font_glyph(int font, int b, int i, uint32_t cp);
+float font_kern(const GRef *a, const GRef *b);         /* em */
 void  font_metrics(int font, int b, int i, float *asc, float *height);      /* em */
 int   font_serif(const char *name);
 typedef struct {
@@ -362,6 +398,7 @@ float text_width(const char *utf8, int font, float pt);
 Doc *doc_open(const char *path, char *err, size_t cap);                     /* by extension and content */
 int  doc_save(Doc *d, const char *path, char *err, size_t cap);             /* docx rtf html txt pdf, by extension */
 Doc *docx_read(const unsigned char *p, size_t n);
+Doc *doc97_read(const unsigned char *data, size_t size, char *err, size_t ecap);      /* Word 97-2003 */
 void docx_write(const Doc *d, Buf *out);
 Doc *rtf_read(const unsigned char *p, size_t n);
 void rtf_write(const Doc *d, Buf *out);

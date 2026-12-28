@@ -124,6 +124,9 @@ void fmt_merge(CharFmt *d, const CharFmt *s, int m) {
   if (m & CF_HILITE) d->hilite = s->hilite;
   if (m & CF_LINK) d->link = s->link;
   if (m & CF_CMT) d->cmt = s->cmt;
+  if (m & CF_SP) d->sp = s->sp;
+  if (m & CF_SC) d->sc = s->sc;
+  if (m & CF_KERN) d->kern = s->kern;
 }
 
 /* ── pictures, footnotes ───────────────────────────────────────────── */
@@ -203,6 +206,19 @@ int note_add(const char *s) {
   g_note = xrealloc(g_note, sizeof *g_note * (size_t)(g_nnote + 1));
   g_note[g_nnote] = n;
   return ++g_nnote;
+}
+static Shape **g_shape;
+static int g_nshape;
+Shape *shape_get(int id) {
+  return id > 0 && id <= g_nshape ? g_shape[id - 1] : NULL;
+}
+int shape_add(const Shape *s) {
+  if (g_nshape >= 65535) return 0;
+  Shape *n = xalloc(sizeof *n);
+  *n = *s;
+  g_shape = xrealloc(g_shape, sizeof *g_shape * (size_t)(g_nshape + 1));
+  g_shape[g_nshape] = n;
+  return ++g_nshape;
 }
 
 /* ── paragraphs ────────────────────────────────────────────────────── */
@@ -300,6 +316,7 @@ static void default_styles(State *s) {
     memset(t, 0, sizeof *t);
     t->cf.font = (uint16_t)(i == ST_CODE ? code : (i >= ST_H1 && i <= ST_SUBTITLE) || i == ST_CAPTION ? head : body);
     t->cf.hps = (uint16_t)D[i].hps;
+    t->cf.kern = 2;
     t->cf.b = (uint8_t)D[i].b;
     t->cf.i = (uint8_t)D[i].i;
     t->cf.color = D[i].col;
@@ -317,7 +334,7 @@ Doc *doc_new(void) {
   Doc *d = xalloc(sizeof *d);
   default_styles(&d->s);
   d->s.pg = (PageSetup) {
-    11906, 16838, 1701, 1701, 1701, 1701, 1, 425, 0, 0, 0
+    .w = 11906, .h = 16838, .l = 1701, .r = 1701, .t = 1701, .b = 1701, .cols = 1, .gap = 425
   };      /* A4, 30 mm */
   d->s.hal = AL_RIGHT;
   d->s.fal = AL_CENTER;
@@ -530,6 +547,7 @@ Table *tbl_new(Doc *d, int rows, int cols, int width) {
   t->borders = 1;
   t->c = xalloc(sizeof(Cell) * (size_t)(rows * cols));
   for (i = 0; i < cols; i++) t->colw[i] = width / cols;
+  t->pad[1] = t->pad[3] = 108;
   for (i = 0; i < rows * cols; i++) t->c[i] = (Cell) {
     1, 1, NO_COLOR
   };
@@ -2199,6 +2217,7 @@ const char *const font_list[] = { "游明朝", "游ゴシック", "ＭＳ 明朝
 
 #include "../common/hint.h"
 #define WORD_METRICS
+#define FONT_ADVANCES
 #include "../common/fonts.h"
 int face_id(const Face *f) {
   return f->id;
@@ -2222,17 +2241,17 @@ int glyph_outline(const GRef *g, Seg **out) {
   if (!g->face || !g->face->ok) return 0;
   n = stbtt_GetGlyphShape(&g->face->f, g->glyph, &v);
   s = g->face->em;
-  float k = g->si ? .21f : 0;
+  float k = g->si ? .21f : 0, u = g->sx > 0 ? s * g->sx : s;
   *out = xalloc(sizeof(Seg) * (size_t)(n + 1));
   for (i = 0; i < n; i++) {
     Seg *q = &(*out)[i];
     q->op = v[i].type == STBTT_vmove ? 'M' : v[i].type == STBTT_vline ? 'L' : v[i].type == STBTT_vcurve ? 'Q' : 'C';
     q->y = (float)v[i].y * s;
-    q->x = (float)v[i].x * s + q->y * k;
+    q->x = (float)v[i].x * u + q->y * k;
     q->cy = (float)v[i].cy * s;
-    q->cx = (float)v[i].cx * s + q->cy * k;
+    q->cx = (float)v[i].cx * u + q->cy * k;
     q->cy1 = (float)v[i].cy1 * s;
-    q->cx1 = (float)v[i].cx1 * s + q->cy1 * k;
+    q->cx1 = (float)v[i].cx1 * u + q->cy1 * k;
   }
   stbtt_FreeShape(&g->face->f, v);
   return n;
@@ -2247,6 +2266,11 @@ unsigned char *glyph_bitmap(const GRef *g, float px, float subx, int *w, int *h,
   n = stbtt_GetGlyphShape(&g->face->f, g->glyph, &v);
   if (!n) return NULL;
   hint_outline(&g->face->f, v, n, s);
+  if (g->sx > 0 && g->sx != 1) for (i = 0; i < n; i++) {
+      v[i].x = (stbtt_vertex_type)((float)v[i].x * g->sx);
+      v[i].cx = (stbtt_vertex_type)((float)v[i].cx * g->sx);
+      v[i].cx1 = (stbtt_vertex_type)((float)v[i].cx1 * g->sx);
+    }
   if (g->si) for (i = 0; i < n; i++) {
       v[i].x = (stbtt_vertex_type)(v[i].x + v[i].y * .21f);
       v[i].cx = (stbtt_vertex_type)(v[i].cx + v[i].cy * .21f);
@@ -2327,15 +2351,14 @@ static int in_set(uint32_t c, const uint16_t *s) {
   for (; *s; s++) if (*s == c) return 1;
   return 0;
 }
-static int no_start(uint32_t c) {                      /* gyoto kinsoku */
-  static const uint16_t s[] = { 0x3001, 0x3002, 0xFF0C, 0xFF0E, 0x30FB, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF01, 0x309B, 0x309C, 0x30FD, 0x30FE, 0x309D, 0x309E, 0x3005, 0x30FC, 0x2019, 0x201D,
-                                0xFF09, 0x3015, 0xFF3D, 0xFF5D, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0x2026, 0x2025, 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E,
-                                0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6, 0x301C, 0xFF5E, 0xFF05, ',', '.', ':', ';', '?', '!', ')', ']', '}', '%', 0
-                              };
+static int no_start(uint32_t c) {                      /* gyoto kinsoku, at the standard level: small kana and the long vowel may begin a line */
+  static const uint16_t s[] = { 0x3001, 0x3002, 0xFF0C, 0xFF0E, 0x30FB, 0xFF1A, 0xFF1B, 0xFF1F, 0xFF01, 0x309B, 0x309C, 0x30FD, 0x30FE, 0x309D, 0x309E, 0x3005, 0x2019, 0x201D, 0xFF09,
+                                0x3015, 0xFF3D, 0xFF5D, 0x3009, 0x300B, 0x300D, 0x300F, 0x3011, 0xFF05, 0x00B0, 0x2030, 0x2032, 0x2033, 0x2103, 0xFF61, 0xFF63, ',', '.', ':', ';',
+                                '?', '!', ')', ']', '}', '%', 0 };
   return in_set(c, s);
 }
 static int no_end(uint32_t c) {                        /* gyomatsu kinsoku */
-  static const uint16_t s[] = { 0x2018, 0x201C, 0xFF08, 0x3014, 0xFF3B, 0xFF5B, 0x3008, 0x300A, 0x300C, 0x300E, 0x3010, 0xFFE5, 0xFF04, '(', '[', '{', 0 };
+  static const uint16_t s[] = { 0x2018, 0x201C, 0xFF08, 0x3014, 0xFF3B, 0xFF5B, 0x3008, 0x300A, 0x300C, 0x300E, 0x3010, 0xFFE5, 0xFF04, 0xFF62, 0x2030, '$', '(', '[', '\\', '{', 0 };
   return in_set(c, s);
 }
 static int is_space(uint32_t c) {
@@ -2349,7 +2372,30 @@ static int can_break(uint32_t a, uint32_t b) {
   if (is_cjk(a) || is_cjk(b)) return b != 0xFFFC;
   return a == '-' || a == 0x2014 || a == 0x2013 || a == '/';
 }
-static float ch_width(const Ch *t, float avail) {
+static float g_cspace, g_tab = 36;                       /* of the document being laid out: added to every letter; default tab stops */
+static int g_press;                                      /* bit 0: punctuation may be squeezed; bit 1: spaces next to Japanese text are half an em wide */
+static int jp_space(const Para *p, int i) {              /* a space, or one of several, with Japanese text at one end */
+  int a = i, b = i + 1;
+  if ((i && p->t[i - 1].c == ' ') || (b < p->n && p->t[b].c == ' ')) return 1;
+  while (a > 0 && p->t[a - 1].c == ' ') a--;
+  while (b < p->n && p->t[b].c == ' ') b++;
+  return (a > 0 && is_cjk(p->t[a - 1].c)) || (b < p->n && is_cjk(p->t[b].c));
+}
+/* How much of the character grid's extra space a character gets: Latin fonts stay as they are except for Century, the usual one. */
+static float cell_part(uint32_t c, int font, float w) {
+  static int id[5];
+  int i;
+  if (!id[0]) {
+    static const char *const n[5] = { "Century", "ＭＳ 明朝", "ＭＳ ゴシック", "MS Mincho", "MS Gothic" };
+    for (i = 0; i < 5; i++) id[i] = str_id(n[i]);
+  }
+  if (is_cjk(c)) return 1;
+  if (font == id[0]) return (c >= 0x2460 && c < 0x2500) || c == 0x21D2 || c == 0x21D4 ? 0 : g_press & 2 ? .5f : 1;
+  for (i = 1; i < 5; i++) if (font == id[i]) return w < .75f ? .5f : 1;
+  return 0;
+}
+static float ch_width(const Para *p, int i, float avail) {
+  const Ch *t = &p->t[i];
   const CharFmt *f = fmt_get(t->f);
   float pt = (float)f->hps / 2;
   if (t->c == 0xFFFC) {
@@ -2368,20 +2414,54 @@ static float ch_width(const Ch *t, float avail) {
   }
   if (t->c < 32) return 0;
   if (f->va) pt *= .62f;
-  return font_glyph(f->font, f->b, f->i, t->c).adv * pt;
+  float w = t->c == ' ' && g_press & 2 && jp_space(p, i) ? .5f : font_glyph(f->font, f->b, f->i, t->c).adv;
+  return w * pt * (f->sc ? (float)f->sc / 100 : 1) + TW(f->sp) + (g_cspace != 0 && !p->pf.nosnap ? g_cspace * cell_part(t->c, f->font, w) : 0);
 }
 /* A quarter of an em between Japanese and Latin letters or digits */
 static int is_kana_kanji(uint32_t c) {
-  return (c >= 0x3041 && c <= 0x30FF && c != 0x30FB) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x3FFFF) || c == 0x3005 || c == 0x3006;
+  return (c >= 0x3041 && c <= 0x30FF && c != 0x30FB) || (c >= 0x3300 && c < 0x3400) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x3FFFF) || c == 0x3005 || c == 0x3006;
 }
 static int is_latin(uint32_t c) {
-  return (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || (c >= 0xC0 && c < 0x250) || (c >= 0x370 && c < 0x530);
+  return (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || (c >= 0xC0 && c < 0x250 && c != 0xD7 && c != 0xF7) || (c >= 0x370 && c < 0x530);
 }
-static float auto_gap(const Para *p, int i, int end) {             /* after character i of a line */
+/* 、。，． may stand in the margin at the end of a line. */
+static int hangs(uint32_t c) {
+  return c == 0x3001 || c == 0x3002 || c == 0xFF0C || c == 0xFF0E;
+}
+/* These may stand in the margin at the end of a line. */
+static int hangs_out(uint32_t c) {
+  static const uint16_t s[] = { ',', '.', 0x2019, 0x201D, 0x3001, 0x3002, 0x300D, 0x300F, 0x3011, 0xFF09, 0xFF0C, 0xFF0E, 0xFF3D, 0xFF5D, 0xFF61, 0 };
+  return in_set(c, s);
+}
+/* 1: opening, 2: closing, 3: in the middle */
+static int punct(uint32_t c) {
+  if (hangs(c) || c == 0xFF09 || c == 0xFF3D || c == 0xFF5D) return 2;
+  if (c == 0xFF08 || c == 0xFF3B || c == 0xFF5B) return 1;
+  if (c >= 0x3008 && c <= 0x3017 && c != 0x3012 && c != 0x3013) return 1 + (int)(c & 1);
+  return c == 0x30FB || c == 0xFF1A || c == 0xFF1B ? 3 : 0;
+}
+static float auto_gap(const Para *p, int i, int end) {             /* after character i of a line: kerning, or the space to another script */
   if (i + 1 >= end) return 0;
   uint32_t a = p->t[i].c, b = p->t[i + 1].c;
+  if (a > 32 && b > 32 && a < 0x250 && b < 0x250) {
+    const CharFmt *f = fmt_get(p->t[i].f), *g = fmt_get(p->t[i + 1].f);
+    if (f->font != g->font || f->hps != g->hps || f->b != g->b || f->i != g->i || f->va != g->va || f->kind || g->kind) return 0;
+    if (!f->kern || f->hps < f->kern) return 0;
+    GRef x = font_glyph(f->font, f->b, f->i, a), y = font_glyph(f->font, f->b, f->i, b);
+    return font_kern(&x, &y) * (float)f->hps / (f->va ? 3.2f : 2);
+  }
+  if (a > 0x2000) {                                    /* punctuation gives half of its box to the punctuation after it */
+    int ka = punct(a), kb = punct(b);
+    const CharFmt *f = fmt_get(p->t[i].f);
+    if (ka && kb && (ka == 2 || kb == 1) && (p->pf.nosnap || fabsf(g_cspace) < .001f) && f->kern && f->hps >= f->kern) {
+      float w = font_glyph(f->font, f->b, f->i, a).adv, to = w > .99f ? .5f : hangs(a) ? .664f : .5f;
+      return w > to ? (to - w) * (float)f->hps / 2 : 0;
+    }
+  }
+  if (p->pf.noauto) return 0;
   if (!((is_kana_kanji(a) && is_latin(b)) || (is_latin(a) && is_kana_kanji(b)))) return 0;
-  return (float)fmt_get(p->t[i].f)->hps / 8;
+  const CharFmt *f = fmt_get(p->t[i].f);
+  return (is_latin(a) ? font_gap(f->font) : .25f) * (float)f->hps / 2;
 }
 /* Width of a tab at x (from the text margin); *stop gets its kind. */
 static float tab_width(const Para *p, float x, float limit, int i, int end, uint8_t *leader) {
@@ -2394,25 +2474,78 @@ static float tab_width(const Para *p, float x, float limit, int i, int end, uint
     if (s <= x + .5f) continue;
     if (s > limit + 1) s = limit;
     if (leader) *leader = p->pf.tab[k].leader;
-    if (kind != TAB_LEFT) for (i++; i < end && p->t[i].c != '\t' && p->t[i].c != '\n' && p->t[i].c != '\f'; i++) follow += ch_width(&p->t[i], 1e9f);
+    if (kind != TAB_LEFT) for (i++; i < end && p->t[i].c != '\t' && p->t[i].c != '\n' && p->t[i].c != '\f'; i++) follow += ch_width(p, i, 1e9f);
     s -= kind == TAB_RIGHT ? follow : kind == TAB_CENTER ? follow / 2 : 0;
     return s > x ? s - x : 0;
   }
   if (p->pf.first < 0 && x < TW(p->pf.left) - .5f) return TW(p->pf.left) - x;
-  return (floorf(x / 36.f + .01f) + 1) * 36.f - x;
+  return (floorf(x / g_tab + .01f) + 1) * g_tab - x;
+}
+/* The look of a list level. It is kept as one string; what is not set follows the end mark of the paragraph. In the text
+ * "\1".."\11" and the style of the number + 32 as a code point stand for the number of that level. */
+typedef struct {
+  int start, follow;                  /* first number; what follows: 0 tab, 1 space, 2 nothing */
+  int hps, b, i, color;               /* 0, -1, -1, -1: not set */
+  char font[96];                      /* "": not set */
+  const char *text;
+} Label;
+static int label_make(const Label *l) {
+  Buf b = {0};
+  buf_fmt(&b, "%d %d %d %d %d %d \x1f%s\x1f%s", l->start, l->follow, l->hps, l->b, l->i, l->color, l->font, l->text);
+  int id = str_id(b.p);
+  free(b.p);
+  return id;
+}
+static void label_get(int id, Label *l) {
+  const char *s = str_get(id), *a = strchr(s, 0x1f), *t = a ? strchr(a + 1, 0x1f) : NULL;
+  memset(l, 0, sizeof *l);
+  l->b = l->i = l->color = -1;
+  l->text = "";
+  if (!t || sscanf(s, "%d %d %d %d %d %d", &l->start, &l->follow, &l->hps, &l->b, &l->i, &l->color) != 6) return;
+  snprintf(l->font, sizeof l->font, "%.*s", (int)CLAMP(t - a - 1, 0, 95), a + 1);
+  l->text = t + 1;
+}
+CharFmt label_fmt(const Para *p) {
+  CharFmt f = *fmt_get(p->n && !p->pf.lab ? p->t[0].f : p->ef);
+  if (p->pf.lab) {
+    Label l;
+    label_get(p->pf.lab, &l);
+    if (l.hps > 0) f.hps = (uint16_t)l.hps;
+    if (l.b >= 0) f.b = l.b != 0;
+    if (l.i >= 0) f.i = l.i != 0;
+    if (l.color >= 0) f.color = (uint32_t)l.color;
+    if (*l.font) f.font = (uint16_t)str_id(l.font);
+    f.hilite = NO_COLOR;
+    f.va = 0;
+  }
+  f.kind = 0;
+  f.obj = f.link = f.cmt = f.chg = 0;
+  f.u = f.s = 0;
+  return f;
 }
 static float label_width(const Para *p, const char *label) {
-  const CharFmt *f = fmt_get(p->n ? p->t[0].f : p->ef);
-  return *label ? text_width(label, f->font, (float)f->hps / 2) : 0;
+  if (!*label) return 0;
+  CharFmt f = label_fmt(p);
+  return text_width(label, f.font, (float)f.hps / 2);
 }
 static float g_grid;                                     /* pitch of the line grid of the document being laid out; 0 = none */
 static void line_metrics(const Para *p, PLine *l, float avail) {
   float asc = 0, desc = 0, img = 0;
   int i;
   uint32_t last = 0xFFFFFFFFu;
+  int jp = -1;
+  float tall = 0, high = 0, ms = 0;                       /* the largest font by height and its factor; size of a font like MS Mincho */
   for (i = l->a; i < l->b || i == l->a; i++) {
     uint32_t id = i < p->n && l->b > l->a ? p->t[i].f : p->ef;
+    if (i < l->b && p->t[i].c == '\f') {                    /* a page break counts like the paragraph mark, and only when alone */
+      if (l->b - l->a > 1) continue;
+      id = p->ef;
+    }
     const CharFmt *f;
+    if (id != p->ef && p->t[i].c == 0xFFFC && fmt_get(id)->kind == K_SHAPE) {              /* takes no room */
+      if (i + 1 < l->b || asc > 0) continue;
+      id = p->ef;
+    }
     float a, h, pt;
     if (i < p->n && l->b > l->a && p->t[i].c == 0xFFFC && (f = fmt_get(id))->kind == K_IMAGE) {
       const Image *im = image_get(f->obj);
@@ -2423,20 +2556,38 @@ static void line_metrics(const Para *p, PLine *l, float avail) {
       if (l->b - l->a == 1 && asc == 0) break;
       continue;
     }
-    if (id == last) continue;
+    int cjk = i < l->b && is_cjk(p->t[i].c);
+    if (id == last && (cjk <= jp)) continue;
+    jp = id == last ? cjk | jp : cjk;
     last = id;
     f = fmt_get(id);
     pt = (float)f->hps / 2;
-    word_metrics(f->font, f->b, f->i, &a, &h);
+    if (word_metrics(f->font, f->b, f->i, &a, &h)) {
+      if (h < 1.4f) ms = pt;
+    } else if (cjk && !(g_press & 16)) {                 /* Japanese text in a Latin font: MS Mincho steps in */
+      a = 1.0078f;
+      h = 1.2969f;
+    }
+    if (h * pt > tall) {
+      tall = h * pt;
+      high = h;
+    }
     if (a * pt > asc) asc = a * pt;
     if ((h - a) * pt > desc) desc = (h - a) * pt;
   }
-  if (p->pf.list == LS_BULLET && l->a == 0) {                      /* the bullet is a character of the Symbol font */
-    float pt = (float)fmt_get(p->n ? p->t[0].f : p->ef)->hps / 2;
-    if (1.005f * pt > asc) asc = 1.005f * pt;
-    if (.22f * pt > desc) desc = .22f * pt;
+  if (p->pf.list && p->pf.lab && l->a == 0 && g_press & 4) {        /* labels only count in the older documents */
+    CharFmt q = label_fmt(p);
+    float pt = (float)q.hps / 2, a, h;
+    if (q.hps > fmt_get(p->ef)->hps && .9864f * pt > asc) asc = .9864f * pt;
+    if (word_metrics(q.font, q.b, q.i, &a, &h) && h < 1.4f) ms = pt;
   }
-  float h = asc + desc, v = (float)(p->pf.line > 0 ? p->pf.line : 240) / (p->pf.rule ? 20.f : 240.f);
+  int snap = g_grid > 0 && !p->pf.nosnap && !(p->pf.rule == LINE_LEAST && p->pf.line <= 0);        /* "at least 0" leaves the grid */
+  if (ms > 0 && !snap && (p->pf.rule == LINE_LEAST ? high > 1.6f : !p->pf.rule && high > 1.4f && high < 1.6f && fabsf(tall - high * ms) < .01f)) {
+    float lead = high > 1.6f ? .15f / 1.3f * tall : .1526f * ms;       /* the space above goes below where these fonts are mixed */
+    asc -= lead;
+    desc += lead;
+  }
+  float h = asc + desc, v = (float)(p->pf.line > 0 || p->pf.rule == LINE_LEAST ? p->pf.line : 240) / (p->pf.rule ? 20.f : 240.f);
   l->asc = asc;
   l->h = h;
   if (p->pf.rule == LINE_EXACT) {
@@ -2444,17 +2595,15 @@ static void line_metrics(const Para *p, PLine *l, float avail) {
     l->asc = .8f * v;
     return;
   }
-  if (p->pf.rule == LINE_LEAST && v > h) {
-    l->h = v;
-    l->asc += v - h;
-  }
-  if (g_grid > 0) {
-    float need = l->h, w = p->pf.rule || v < 1 ? g_grid : g_grid * v;
-    if (w < need - .01f) w = ceilf(need / g_grid - .001f) * g_grid;
-    l->asc += (w - need) / 2;
-    if (p->pf.rule == LINE_LEAST && v > h && v > g_grid) l->asc = asc + (w - v + (h < g_grid ? g_grid - h : 0)) / 2;
+  if (p->pf.rule == LINE_LEAST && v > h) l->h = v;
+  if (snap) {                                              /* in the middle of as many rows as it needs */
+    float w = ceilf(l->h / g_grid - .001f) * g_grid;
+    if (!p->pf.rule && g_grid * v > w) w = g_grid * v;
+    if (l->h > g_grid && h < g_grid) l->asc += w * .5018f + .08f * v - .695f * h - .06f;      /* measured */
+    else l->asc += (w - h) / 2;
     l->h = w;
   }
+  else if (p->pf.rule) l->asc += l->h - h;
   else if (!p->pf.rule) {
     l->h = h * v;
     if (v < 1) l->asc = asc * v;
@@ -2464,26 +2613,133 @@ static void line_metrics(const Para *p, PLine *l, float avail) {
     l->asc = img + 2;
   }
 }
-/* 、。，． may stand in the margin at the end of a line. */
-static int hangs(uint32_t c) {
-  return c == 0x3001 || c == 0x3002 || c == 0xFF0C || c == 0xFF0E;
+/* What can give way in a line, or take more space. */
+typedef struct {
+  float mark, ideo, gap, lat;                            /* halves of punctuation, U+3000, space between the scripts, Latin spaces */
+  int nmark, njp, nlat;
+} Give;
+/* The free half of a punctuation mark in points, in a line that ends before character end; 0 where another mark took it already. */
+static float half_box(const Para *p, int i, int first, int end) {
+  uint32_t c = p->t[i].c;
+  if (c < 0x3001 || !punct(c)) return 0;
+  const CharFmt *f = fmt_get(p->t[i].f);
+  float w = font_glyph(f->font, f->b, f->i, c).adv, pt = (float)f->hps / 2;
+  int k = punct(c);
+  if (w < .99f || f->kind || (k == 1 && i == first && (i || !p->pf.list))) return 0;       /* at the start of a line, but not after a label */
+  if (k != 1 && auto_gap(p, i, end) < 0) return 0;
+  return (pt + (p->pf.nosnap ? 0 : g_cspace)) / 2;
+}
+static void give(Give *g, const Para *p, int i, int first, float w, float gap) {
+  uint32_t c = p->t[i].c;
+  float h = half_box(p, i, first, p->n);
+  if (h > 0) {
+    g->mark += h;
+    g->nmark++;
+  }
+  if (c == 0x3000) g->ideo += w / 2;
+  else if (c == ' ') {
+    g->lat += w;
+    g->nlat++;
+  }
+  else if (is_cjk(c)) g->njp++;
+  if (gap > 0 && (is_cjk(c) || (i + 1 < p->n && is_cjk(p->t[i + 1].c)))) g->gap += gap;
+}
+#define SHRINK .2f                                       /* a Latin space gives up to this part of its width */
+static float can_give(const Give *g, int justify, float pt, float spare) {
+  float v = 0;
+  (void)pt;
+  if (g_press & 1) v = g->ideo > 0 || g->mark > 0 ? g->ideo + g->mark : justify ? g->gap / 2 : 0;
+  if (v > spare) v = spare;                              /* squeezing has to be less work than stretching the line without the word */
+  if (v < 0) v = 0;
+  if ((justify || g_press & 1) && !g->njp && g->lat * SHRINK > v) v = g->lat * SHRINK;
+  return v;
+}
+static int takes(const Para *p, int i, int latin) {      /* does justification space go after this character? */
+  uint32_t c = p->t[i].c;
+  return is_space(c) || (!latin && (is_cjk(c) || is_cjk(p->t[i + 1].c)));
+}
+/* Sets a line that begins at l->x and ends before character e (without the spaces at its end). */
+static void fit(const Para *p, PLine *l, int e, float lim) {
+  Give g;
+  float w = 0, gap, cw, need, last = 0, lh = 0;
+  int q, tabs = l->a, just = p->pf.align == AL_JUSTIFY, latin;
+  memset(&g, 0, sizeof g);
+  for (q = l->a; q < e; q++) {
+    if (p->t[q].c == '\t') {
+      w += tab_width(p, l->x + w, lim, q, p->n, NULL);
+      tabs = q + 1;
+      memset(&g, 0, sizeof g);
+      continue;
+    }
+    cw = ch_width(p, q, l->avail);
+    gap = auto_gap(p, q, e);
+    if (q + 1 == e && (hangs_out(p->t[q].c) || punct(p->t[q].c) == 2)) {
+      last = hangs_out(p->t[q].c) ? cw : 0;
+      lh = half_box(p, q, l->a, e);
+    } else give(&g, p, q, l->a, cw, gap);
+    w += cw + gap;
+  }
+  l->w = w;
+  need = w - l->avail;
+  if (need > .05f) {
+    float room = g.ideo + g.mark;
+    if (!(g_press & 1)) need -= last;
+    else if (lh > 0 && need <= lh + .05f) need -= lh;
+    else if (room > 0 && need <= room + .05f) {}
+    else if (room > 0 && lh > 0 && need - lh <= room + .05f) need -= lh;
+    else need -= last;
+    if (need > .05f) {
+      if ((just || g_press & 1) && g.lat > 0 && !g.njp && need <= g.lat * SHRINK + .06f) l->wide = -need / g.lat;
+      else if (g_press & 1 && !just) {
+        for (q = l->a; q < e && need > .05f; q++) if ((cw = half_box(p, q, l->a, e)) > 0) {
+            need -= cw;
+            l->w -= cw;
+            l->half++;
+          }
+      } else if (g_press & 1 && room > 0) {                /* the wide spaces first, then the marks */
+        float a = need < g.ideo ? need : g.ideo;
+        if (g.ideo > 0) l->wide = -a / (2 * g.ideo);
+        if (g.mark > 0) l->sqz = (need - a) / g.mark;
+      }
+      else if (just && g.gap > 0 && g.njp) l->gap = -need / g.gap;
+      else if (just && g.lat > 0) l->wide = -need / g.lat;
+      if (l->gap < -1) l->gap = -1;
+      if (l->sqz > 1) l->sqz = 1;
+      if (l->wide < -.5f) l->wide = -.5f;
+    }
+  }
+  if (!just || l->brk) return;
+  latin = g.nlat > g.njp;
+  for (q = tabs; q + 1 < e; q++) l->gaps += takes(p, q, latin);
+  if (need >= 0 || !l->gaps) return;
+  if (g.gap > 0) {
+    l->gap = -need / g.gap;
+    if (l->gap > 1) l->gap = 1;
+    need += l->gap * g.gap;
+  }
+  if (need < 0) l->add = -need / (float)l->gaps;
 }
 static PLay *plan(Para *p, float width, const char *label) {
   float lw = label_width(p, label), left = TW(p->pf.left), right = TW(p->pf.right);
-  int i = 0, cap = 0;
-  if (p->lay && fabsf(p->lay->w - width) < .01f && fabsf(p->lay->label - lw) < .01f && p->lay->grid == g_grid) return p->lay;
+  int i = 0, cap = 0, just = p->pf.align == AL_JUSTIFY;
+  if (p->lay && fabsf(p->lay->w - width) < .01f && fabsf(p->lay->label - lw) < .01f && p->lay->grid == g_grid && p->lay->cspace == g_cspace && p->lay->tab == g_tab && p->lay->press == g_press) return p->lay;
   plan_free(p->lay);
   PLay *L = p->lay = xalloc(sizeof *L);
   L->w = width;
   L->label = lw;
   L->grid = g_grid;
+  L->cspace = g_cspace;
+  L->tab = g_tab;
+  L->press = g_press;
   if (left > width - 30) left = width > 30 ? width - 30 : 0;
   if (left + right > width - 30) right = 0;
   do {
     PLine l;
-    float x, x0, lim = width - right;
+    Give g;
+    float x, x0, xb, xe, lim = width - right;        /* xb: end of the line if it is broken at brk */
     int brk = -1, k;
     memset(&l, 0, sizeof l);
+    memset(&g, 0, sizeof g);
     l.a = i;
     x0 = left + (L->nl ? 0 : TW(p->pf.first));
     if (x0 < 0) x0 = 0;
@@ -2491,41 +2747,46 @@ static PLay *plan(Para *p, float width, const char *label) {
       float e = x0 + lw;
       x0 = e > left ? e : left;
     }
-    x = x0;
+    x = xb = xe = x0;
     for (k = i; k < p->n; k++) {
       uint32_t c = p->t[k].c;
-      float w;
-      if (k > i && can_break(p->t[k - 1].c, c)) brk = k;
+      float w, gap, over;
+      if (k > i && can_break(p->t[k - 1].c, c)) {
+        brk = k;
+        xb = xe;
+      }
       if (c == '\n' || c == '\f') {
         k++;
         l.brk = c == '\f' ? 2 : 1;
         break;
       }
-      w = c == '\t' ? tab_width(p, x, lim, k, p->n, NULL) : ch_width(&p->t[k], lim - x0);
-      if (x + w > lim + .05f && k > i && !is_space(c) && !(hangs(c) && x <= lim + .05f && (k + 1 >= p->n || !hangs(p->t[k + 1].c)))) {
-        k = brk > i ? brk : k;
-        break;
+      w = c == '\t' ? tab_width(p, x, lim, k, p->n, NULL) : ch_width(p, k, lim - x0);
+      over = x + w - lim;
+      if (over > .05f && k > i && !is_space(c)) {
+        float pt = (float)fmt_get(p->t[k].f)->hps / 2;
+        Give t = g;
+        if (!hangs_out(c)) give(&t, p, k, i, w, 0);
+        /* a mark that closes stands in the margin where the text before it fits */
+        if ((hangs_out(c) ? over - w : over) > can_give(&t, just, pt, lim - xb) + .05f || (hangs_out(c) && k + 1 < p->n && no_start(p->t[k + 1].c))) {
+          k = brk > i ? brk : k;
+          break;
+        }
       }
-      x += w + auto_gap(p, k, p->n);
+      gap = auto_gap(p, k, p->n);
+      give(&g, p, k, i, w, gap);
+      if (c == '\t') memset(&g, 0, sizeof g);
+      if (!is_space(c)) xe = x + w;
+      x += w + gap;
     }
     l.b = k;
     if (k >= p->n && !l.brk) l.brk = 1;
-    int e = l.b, tabs = l.a, q;
-    float w = 0;
+    int e = l.b;
     while (e > l.a && (is_space(p->t[e - 1].c) || p->t[e - 1].c < 32) && p->t[e - 1].c != '\t') e--;
-    for (q = l.a; q < e; q++) {
-      if (p->t[q].c == '\t') {
-        w += tab_width(p, x0 + w, lim, q, p->n, NULL);
-        tabs = q + 1;
-      }
-      else w += ch_width(&p->t[q], lim - x0) + auto_gap(p, q, e);
-    }
-    l.w = w;
     l.avail = lim - x0;
     l.x = x0;
-    if (p->pf.align == AL_CENTER) l.x += (l.avail - w) / 2;
-    else if (p->pf.align == AL_RIGHT) l.x += l.avail - w;
-    else if (p->pf.align == AL_JUSTIFY && !l.brk) for (q = tabs; q + 1 < e; q++) if (is_space(p->t[q].c) || is_cjk(p->t[q].c) || is_cjk(p->t[q + 1].c)) l.gaps++;
+    fit(p, &l, e, lim);
+    if (p->pf.align == AL_CENTER) l.x += (l.avail - l.w) / 2;
+    else if (p->pf.align == AL_RIGHT) l.x += l.avail - l.w;
     if (l.x < 0) l.x = 0;
     line_metrics(p, &l, lim - x0);
     if (L->nl == cap) {
@@ -2535,8 +2796,8 @@ static PLay *plan(Para *p, float width, const char *label) {
     L->l[L->nl++] = l;
     i = l.b;
   } while (i < p->n);
-  if (p->n && p->t[p->n - 1].c == '\n') {            /* the empty line after a final line break */
-    PLine l = { p->n, p->n, left, 0, width - right - left, 0, 0, 0, 1 };
+  if (p->n && (p->t[p->n - 1].c == '\n' || (g_press & 8 && p->t[p->n - 1].c == '\f'))) {    /* the empty line after a final line break, in older documents a page break too */
+    PLine l = { .a = p->n, .b = p->n, .x = left, .avail = width - right - left, .brk = 1 };
     line_metrics(p, &l, l.avail);
     L->l = xrealloc(L->l, sizeof(PLine) * (size_t)(L->nl + 1));
     L->l[L->nl++] = l;
@@ -2546,19 +2807,50 @@ static PLay *plan(Para *p, float width, const char *label) {
 float *line_xs(const Para *p, const PLine *l) {
   static float *xs;
   static int cap;
-  int n = l->b - l->a, i, tabs = l->a, e = l->b;
-  float x = l->x, add = l->gaps ? (l->avail - l->w) / (float)l->gaps : 0;
+  int n = l->b - l->a, i, tabs = l->a, e = l->b, half = l->half, jp = 0, lat = 0, ideo = 0, latin;
+  float x = l->x;
   if (n + 2 > cap) {
     cap = n * 2 + 64;
     xs = xrealloc(xs, sizeof *xs * (size_t)cap);
   }
-  if (add < 0) add = 0;
-  for (i = l->a; i < l->b; i++) if (p->t[i].c == '\t') tabs = i + 1;
   while (e > l->a && is_space(p->t[e - 1].c)) e--;
+  for (i = l->a; i < e; i++) {
+    if (p->t[i].c == '\t') {
+      tabs = i + 1;
+      jp = lat = ideo = 0;
+    }
+    else if (p->t[i].c == ' ') lat++;
+    else if (p->t[i].c == 0x3000) ideo = 1;
+    else if (is_cjk(p->t[i].c)) jp++;
+  }
+  latin = lat > jp;
   for (i = l->a; i < l->b; i++) {
+    uint32_t c = p->t[i].c;
+    float w, gap, h = 0, after = 0;
+    if (c == '\t') {
+      xs[i - l->a] = x;
+      x += tab_width(p, x, l->x + l->avail, i, p->n, NULL);
+      continue;
+    }
+    w = ch_width(p, i, l->avail);
+    gap = auto_gap(p, i, e);
+    if (i >= tabs && i < e) {
+      if ((l->sqz > 0 || half) && (h = half_box(p, i, l->a, e)) > 0 && (i + 1 < e || punct(c) != 2)) {
+        if (l->sqz > 0) h *= l->sqz;
+        else half--;
+        if (punct(c) == 2) after = h;
+        else if (punct(c) == 1) x -= h;
+        else {
+          x -= h / 2;
+          after = h / 2;
+        }
+      }
+      if (c == (ideo ? 0x3000 : ' ') && l->wide < 0) w += w * l->wide;
+      if (gap > 0 && l->gap != 0 && (is_cjk(c) || (i + 1 < e && is_cjk(p->t[i + 1].c)))) gap += gap * l->gap;
+      if (l->add > 0 && i + 1 < e && takes(p, i, latin)) w += l->add;
+    }
     xs[i - l->a] = x;
-    x += p->t[i].c == '\t' ? tab_width(p, x, l->x + l->avail, i, p->n, NULL) : ch_width(&p->t[i], l->avail) + auto_gap(p, i, e);
-    if (add > 0 && i >= tabs && i + 1 < e && (is_space(p->t[i].c) || is_cjk(p->t[i].c) || is_cjk(p->t[i + 1].c))) x += add;
+    x += w + gap - after;
   }
   xs[n] = x;
   return xs;
@@ -2580,6 +2872,7 @@ void layout_free(Layout *L) {
   free(L->nt);
   free(L->pv);
   free(L->label);
+  free(L->sh);
   free(L);
 }
 const PLine *vline(const Doc *d, const VLine *v) {
@@ -2596,10 +2889,30 @@ static float *noteh(Flow *f, int page) {
   return &f->noteh[page];
 }
 #define UNIT .12f                                       /* Word places lines on a grid of 1/600 inch */
+static float page_top(const Layout *L, int page) {
+  return page < L->cols ? L->mt0 : L->mt;
+}
 static void add_line(Flow *f, int p, int li, int page, float x, float y, int rep) {
   Layout *L = f->L;
+  const Para *q = f->d->s.p[p];
+  if (!li && !rep) for (int i = 0; i < q->n; i++) if (q->t[i].c == 0xFFFC && fmt_get(q->t[i].f)->kind == K_SHAPE) {      /* what is anchored here */
+        const Shape *s = shape_get(fmt_get(q->t[i].f)->obj);
+        if (!s) continue;
+        if (L->nsh == L->csh) {
+          L->csh = L->csh * 2 + 16;
+          L->sh = xrealloc(L->sh, sizeof *L->sh * (size_t)L->csh);
+        }
+        float bx = s->hrel == REL_PAGE ? 0 : s->hrel == REL_MARGIN ? L->ml : x, by = s->vrel == REL_PAGE ? 0 : s->vrel == REL_MARGIN ? page_top(L, page) : y;
+        if (s->hal) bx += ((s->hrel == REL_PAGE ? L->pw : s->hrel == REL_MARGIN ? L->tw : L->cw) - s->w) * (float)(s->hal - 1) / 2;
+        else bx += s->x;
+        if (s->val && s->vrel != REL_TEXT) by += ((s->vrel == REL_PAGE ? L->ph : L->th) - s->h) * (float)(s->val - 1) / 2;
+        else by += s->y;
+        L->sh[L->nsh++] = (VShape) {
+          page, fmt_get(q->t[i].f)->obj, bx, by
+        };
+      }
   float asc = f->d->s.p[p]->lay->l[li].asc;
-  y = (ceilf(y / UNIT - .15f) + floorf(asc / UNIT + .5f)) * UNIT - asc;
+  y = ceilf((y + asc) / UNIT - .5f) * UNIT - asc;
   if (L->nv == L->cv) {
     L->cv = L->cv * 2 + 256;
     L->v = xrealloc(L->v, sizeof *L->v * (size_t)L->cv);
@@ -2679,7 +2992,7 @@ static float bottom(Flow *f, float extra) {
 }
 static void next_page(Flow *f) {
   f->page++;
-  f->y = f->L->mt;
+  f->y = page_top(f->L, f->page);
   if (f->page >= f->L->npages) f->L->npages = f->page + 1;
 }
 
@@ -2696,34 +3009,44 @@ static int same_kind(const Doc *d, int i, int j) {
   const Para *a = d->s.p[i], *b = d->s.p[j];
   return a->pf.style == b->pf.style && a->pf.list == b->pf.list && a->pf.num == b->pf.num && a->tbl == b->tbl && a->row == b->row && a->col == b->col;
 }
-static float space_before(const Doc *d, int i) {
-  return d->s.p[i]->pf.ctx && same_kind(d, i - 1, i) ? 0 : TW(d->s.p[i]->pf.before);
-}
 static float space_after(const Doc *d, int i) {
   return d->s.p[i]->pf.ctx && same_kind(d, i, i + 1) ? 0 : TW(d->s.p[i]->pf.after);
+}
+static float space_before(const Doc *d, int i) {
+  const Para *p = d->s.p[i], *q = i ? d->s.p[i - 1] : NULL;
+  float b = p->pf.ctx && same_kind(d, i - 1, i) ? 0 : TW(p->pf.before), a;
+  if (d->s.pg.addsp || !q || q->tbl != p->tbl || (p->tbl && (q->row != p->row || q->col != p->col))) return b;
+  a = space_after(d, i - 1);
+  return b > a ? b - a : 0;
+}
+/* A character grid leaves room for whole cells only. */
+static float line_room(const Doc *d, const Para *p, float w) {
+  float c = (float)d->s.st[ST_NORMAL].cf.hps / 2 + g_cspace;
+  return g_cspace != 0 && !p->pf.nosnap && c > 1 && c < w ? floorf(w / c + .001f) * c : w;
 }
 static void flow_para(Flow *f, int i) {
   Doc *d = f->d;
   Para *p = d->s.p[i];
   Layout *L = f->L;
   int k, n;
-  PLay *q = plan(p, L->tw, L->label[i]);
+  float w = line_room(d, p, L->tw);
+  PLay *q = plan(p, w, L->label[i]);
   n = q->nl;
-  if (p->pf.pgbrk && (f->y > L->mt || f->page % L->cols || (L->nv && L->v[L->nv - 1].page == f->page))) new_sheet(f);
-  if (f->y > L->mt || !i || p->pf.pgbrk) f->y += space_before(d, i);
-  if (p->pf.keep && f->y > L->mt && i + 1 < d->s.n) {               /* a heading stays with what follows */
+  if (p->pf.pgbrk && (f->y > page_top(L, f->page) || f->page % L->cols || (L->nv && L->v[L->nv - 1].page == f->page))) new_sheet(f);
+  if (f->y > page_top(L, f->page) || !i || p->pf.pgbrk) f->y += space_before(d, i);
+  if (p->pf.keep && f->y > page_top(L, f->page) && i + 1 < d->s.n) {               /* a heading stays with what follows */
     float need = 0;
     const Para *nx = d->s.p[i + 1];
     for (k = 0; k < n; k++) need += q->l[k].h;
-    need += space_after(d, i) + (nx->tbl ? 20 : space_before(d, i + 1) + plan(d->s.p[i + 1], L->tw, L->label[i + 1])->l[0].h * (nx->tbl ? 1 : 2));
+    need += space_after(d, i) + (nx->tbl ? 20 : space_before(d, i + 1) + plan(d->s.p[i + 1], line_room(d, nx, L->tw), L->label[i + 1])->l[0].h * (nx->tbl ? 1 : 2));
     if (f->y + need > bottom(f, 0) && need < L->th * .6f) next_page(f);
   }
   for (k = 0; k < n; k++) {
     const PLine *l = &q->l[k];
     float nh = line_notes(f, p, l);
-    if (f->y > L->mt) {
+    if (f->y > page_top(L, f->page)) {
       int over = f->y + l->h > bottom(f, nh) + .01f;
-      if (!over && n > 1 && (k == 0 || k == n - 2) && !l->brk) {    /* no widows, no orphans */
+      if (!over && !p->pf.split && n > 1 && (k == 0 || k == n - 2) && !l->brk) {    /* no widows, no orphans */
         const PLine *m = &q->l[k + 1];
         if (f->y + l->h + m->h > bottom(f, nh + line_notes(f, p, m)) + .01f) over = k == 0 || n > 3;
       }
@@ -2739,41 +3062,44 @@ static void flow_para(Flow *f, int i) {
 
 #define PADX 5.4f
 #define RULE .48f                                       /* a table border takes this much of the height */
-static float cell_plan(Flow *f, int *i, int row, int col, int id, float w, float rule) {
+static float cell_plan(Flow *f, int *i, int row, int col, const Table *t, float w, float rule) {
   Doc *d = f->d;
-  float h = rule;
+  w -= TW(t->pad[1] + t->pad[3]);
+  float h = rule + TW(t->pad[0] + t->pad[2]);
   int k;
   for (; *i < d->s.n; (*i)++) {
     Para *p = d->s.p[*i];
-    if (p->tbl != id || p->row != row || p->col != col) break;
-    PLay *q = plan(p, w - 2 * PADX > 12 ? w - 2 * PADX : 12, f->L->label[*i]);
+    if (p->tbl != t->id || p->row != row || p->col != col) break;
+    PLay *q = plan(p, w > 12 ? w : 12, f->L->label[*i]);
     h += space_before(d, *i) + space_after(d, *i);
     for (k = 0; k < q->nl; k++) h += q->l[k].h;
   }
   return h;
 }
 /* Sets the paragraphs of one cell from (page, y); lines that do not fit go on to the next page. */
-static void cell_put(Flow *f, int i, float x, int *page, float *y, int split, int rep, float rule) {
+static void cell_put(Flow *f, int i, const Table *t, float x, int *page, float *y, int split, int rep, float rule) {
   Doc *d = f->d;
   const Para *c = d->s.p[i];
   int k, id = c->tbl, row = c->row, col = c->col;
-  float end = f->L->mt + f->L->th;
+  float end = f->L->mt + f->L->th - TW(t->pad[2]);
+  rule += TW(t->pad[0]);
   *y += rule;
   for (; i < d->s.n && d->s.p[i]->tbl == id && d->s.p[i]->row == row && d->s.p[i]->col == col; i++) {
     const Para *p = d->s.p[i];
     *y += space_before(d, i);
     for (k = 0; k < p->lay->nl; k++) {
       const PLine *l = &p->lay->l[k];
-      if (split && *y + l->h > end && *y > f->L->mt + rule) {
+      if (split && *y + l->h > end && *y > page_top(f->L, *page) + rule) {
         ++*page;
-        *y = f->L->mt + rule;
+        *y = page_top(f->L, *page) + rule;
       }
-      add_line(f, i, k, *page, x + PADX, *y, rep);
+      add_line(f, i, k, *page, x + TW(t->pad[1]), *y, rep);
       if (!rep) place_notes(f, p, l, *page);
       *y += l->h;
     }
     *y += space_after(d, i);
   }
+  *y += TW(t->pad[2]);
 }
 static int flow_table(Flow *f, int i0) {
   Doc *d = f->d;
@@ -2787,10 +3113,10 @@ static int flow_table(Flow *f, int i0) {
   }
   R = t->rows;
   C = t->cols;
-  float rule = t->borders ? RULE : 0;
+  float rule = t->borders && t->pad[0] < 10 ? RULE : 0;               /* the line takes its height from the space inside */
   for (c = 0; c < C; c++) sum += TW(t->colw[c]);
   if (sum > L->tw + PADX * 2) scale = L->tw / sum;
-  for (x[0] = L->ml - (d->s.pg.outdent ? PADX : 0), c = 0; c < C; c++) x[c + 1] = x[c] + TW(t->colw[c]) * scale;
+  for (x[0] = L->ml + TW(t->ind - (d->s.pg.outdent ? t->pad[1] : 0)), c = 0; c < C; c++) x[c + 1] = x[c] + TW(t->colw[c]) * scale;
   float *h = xalloc(sizeof(float) * (size_t)R);
   int *at = xalloc(sizeof(int) * (size_t)(R * C));
   float *ch = xalloc(sizeof(float) * (size_t)(R * C));
@@ -2798,7 +3124,7 @@ static int flow_table(Flow *f, int i0) {
       const Cell *e = &CELL(t, r, c);
       at[r * C + c] = i;
       if (!e->cs) continue;
-      ch[r * C + c] = cell_plan(f, &i, r, c, id, x[c + e->cs] - x[c], rule);
+      ch[r * C + c] = cell_plan(f, &i, r, c, t, x[c + e->cs] - x[c], rule);
       if (e->rs == 1 && ch[r * C + c] > h[r]) h[r] = ch[r * C + c];
     }
   for (r = 0; r < R; r++) for (c = 0; c < C; c++) {                 /* merged cells stretch their last row */
@@ -2818,7 +3144,7 @@ static int flow_table(Flow *f, int i0) {
       for (q = 0; q < d->s.p[k]->lay->nl; q++) notes += line_notes(f, d->s.p[k], &d->s.p[k]->lay->l[q]);
     }
     int tall = gh > L->th - (t->header && r ? h[0] : 0);
-    if (f->y > L->mt && f->y + (tall ? h[r] < 60 ? h[r] : 60 : gh) > bottom(f, notes)) {
+    if (f->y > page_top(L, f->page) && f->y + (tall ? h[r] < 60 ? h[r] : 60 : gh) > bottom(f, notes)) {
       next_page(f);
       if (t->header && r > 0 && h[0] < L->th / 3) {                /* repeat the header row */
         int ok = 1;
@@ -2830,7 +3156,7 @@ static int flow_table(Flow *f, int i0) {
               add_box(f, (VBox) {
                 pg, id, -1, c, x[c], y, x[c + CELL(t, 0, c).cs] - x[c], h[0], CELL(t, 0, c).shade, t->borders
               });
-              cell_put(f, at[c], x[c], &pg, &y, 0, 1, rule);
+              cell_put(f, at[c], t, x[c], &pg, &y, 0, 1, rule);
             }
           f->y += h[0];
         }
@@ -2848,7 +3174,7 @@ static int flow_table(Flow *f, int i0) {
           add_box(f, (VBox) {
             f->page, id, k, c, x[c], f->y, x[c + e->cs] - x[c], s, e->shade, t->borders
           });
-          cell_put(f, at[k * C + c], x[c], &pg, &y, g > r + 1 && tall, 0, rule);
+          cell_put(f, at[k * C + c], t, x[c], &pg, &y, g > r + 1 && tall, 0, rule);
         }
         f->y += h[k];
         if (f->y > L->mt + L->th && k + 1 < g) next_page(f);
@@ -2859,14 +3185,14 @@ static int flow_table(Flow *f, int i0) {
       for (c = 0; c < C; c++) if (CELL(t, r, c).cs) {
           int pg = from;
           float y = y0;
-          cell_put(f, at[r * C + c], x[c], &pg, &y, 1, 0, rule);
+          cell_put(f, at[r * C + c], t, x[c], &pg, &y, 1, 0, rule);
           if (pg > last || (pg == last && y > yend)) {
             last = pg;
             yend = y;
           }
         }
       for (k = from; k <= last; k++) for (c = 0; c < C; c++) if (CELL(t, r, c).cs) {
-            float a = k == from ? y0 : L->mt, b = k == last ? yend : L->mt + L->th;
+            float a = k == from ? y0 : page_top(L, k), b = k == last ? yend : L->mt + L->th;
             add_box(f, (VBox) {
               k, id, r, c, x[c], a, x[c + CELL(t, r, c).cs] - x[c], b - a, CELL(t, r, c).shade, t->borders
             });
@@ -2900,6 +3226,63 @@ static void roman(int n, char *o) {
       n -= T[i].v;
     }
 }
+/* The number n in a style of Word's list: 0 decimal, 1/2 roman, 3/4 letters ... */
+static void number_text(Buf *b, int n, int nfc) {
+  static const char *const digit[] = { "〇", "一", "二", "三", "四", "五", "六", "七", "八", "九" };
+  static const char *const iroha = "イロハニホヘトチリヌルヲワカヨタレソツネナラムウヰノオクヤマケフコエテアサキユメミシヱヒモセスン";
+  static const char *const aiueo = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン";
+  char r[40];
+  int i;
+  switch (nfc) {
+    case 1: case 2:
+      roman(n, r);
+      for (i = 0; nfc == 1 && r[i]; i++) if (r[i] >= 'a') r[i] -= 32;
+      buf_str(b, r);
+      return;
+    case 3: case 4:
+      for (i = 0; i <= (n - 1) / 26 && i < 8 && n > 0; i++) buf_fmt(b, "%c", (nfc == 3 ? 'A' : 'a') + (n - 1) % 26);
+      return;
+    case 10: case 11: case 16: case 17:                             /* Japanese numbers up to 99, or digit by digit */
+      if (n > 0 && n < 100 && nfc != 10) {
+        if (n >= 20) buf_str(b, digit[n / 10]);
+        if (n >= 10) buf_str(b, "十");
+        if (n % 10) buf_str(b, digit[n % 10]);
+        return;
+      }
+      snprintf(r, sizeof r, "%d", n);
+      for (i = 0; r[i]; i++) buf_str(b, r[i] >= '0' ? digit[r[i] - '0'] : "−");
+      return;
+    case 12: case 13: case 20: case 21: {
+      const char *s = nfc == 12 || nfc == 20 ? aiueo : iroha;
+      if (n > 0 && n <= (int)strlen(s) / 3) {
+        int c = 0;
+        for (i = 0; i < n; i++) c = u8_get(&s);
+        if (nfc == 12 || nfc == 13) {                                /* the half-width letters */
+          static const char *const h = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+          const char *q = h;
+          int k = 0, x;
+          while ((x = u8_get(&q)) && x != c) k++;
+          if (x) c = k == 43 ? 0xFF9C : k == 44 ? 0xFF9D : k < 35 ? 0xFF71 + k : k < 38 ? 0xFF94 + k - 35 : 0xFF97 + k - 38;
+        }
+        buf_u8(b, (uint32_t)c);
+        return;
+      }
+      break;
+    }
+    case 14: case 19:
+      snprintf(r, sizeof r, "%d", n);
+      for (i = 0; r[i]; i++) buf_u8(b, r[i] >= '0' ? 0xFF10u + (uint32_t)(r[i] - '0') : 0xFF0D);
+      return;
+    case 18: if (n > 0 && n <= 20) {
+        buf_u8(b, 0x2460u + (uint32_t)n - 1);
+        return;
+      }
+      break;
+    case 22: buf_fmt(b, "%02d", n); return;
+    case 255: case 23: return;
+  }
+  buf_fmt(b, "%d", n);
+}
 static void labels(Doc *d, Layout *L) {
   static int (*cnt)[9];
   static int cap;
@@ -2916,6 +3299,27 @@ static void labels(Doc *d, Layout *L) {
     const ParaFmt *f = &d->s.p[i]->pf;
     int n, lv = f->lvl > 8 ? 8 : f->lvl;
     char r[32];
+    if (f->list && f->lab) {
+      Buf b = {0};
+      int st, c;
+      Label lb;
+      label_get(f->lab, &lb);
+      const char *s = lb.text;
+      st = lb.start;
+      if (f->list == LS_NUMBER) {
+        int *q = cnt[f->num];
+        q[lv] = q[lv] ? q[lv] + 1 : st + 1;                            /* kept one higher, 0 = not counted yet */
+        for (k = lv + 1; k < 9; k++) q[k] = 0;
+      }
+      buf_str(&b, "");
+      while ((c = u8_get(&s))) if (c < 10) {
+          int nfc = u8_get(&s) - 32;
+          number_text(&b, cnt[f->num][c - 1] > 1 ? cnt[f->num][c - 1] - 1 : 1, nfc);
+        } else buf_u8(&b, (uint32_t)c);
+      snprintf(L->label[i], sizeof *L->label, "%s", b.n < sizeof *L->label ? b.p : "…");
+      free(b.p);
+      continue;
+    }
     if (f->list == LS_BULLET) strcpy(L->label[i], lv % 3 == 0 ? "•" : lv % 3 == 1 ? "◦" : "▪");
     if (f->list != LS_NUMBER) continue;
     n = ++cnt[f->num][lv];
@@ -2942,9 +3346,10 @@ Layout *doc_layout(Doc *d) {
   L->pw = TW(g->w);
   L->ph = TW(g->h);
   L->ml = TW(g->l);
-  L->mt = floorf(TW(g->t) / UNIT + .01f) * UNIT;
+  L->mt = TW(CLAMP(g->hh ? (g->hd ? g->hd : 720) + g->hh : 0, g->t, g->h / 2 > g->t ? g->h / 2 : g->t));
   L->tw = TW(g->w - g->l - g->r);
-  L->th = TW(g->h - g->t - g->b);
+  L->th = TW(g->h - g->b) - L->mt;
+  L->mt0 = g->first ? TW(g->t) : L->mt;
   L->npages = 1;
   L->cols = g->cols > 1 ? g->cols : 1;
   L->gap = TW(g->gap);
@@ -2964,10 +3369,13 @@ Layout *doc_layout(Doc *d) {
   }
   labels(d, L);
   g_grid = TW(g->grid);
+  g_cspace = (float)g->cspace / 4096;
+  g_tab = g->tab > 0 ? TW(g->tab) : 36;
+  g_press = (g->press != 0) | (g->bal != 0) << 1 | (g->addsp != 0) << 2 | (g->outdent != 0) << 3 | (g->noea != 0) << 4;
   memset(&f, 0, sizeof f);
   f.d = d;
   f.L = L;
-  f.y = L->mt;
+  f.y = L->mt0;
   for (i = 0; i < d->s.n;) if (d->s.p[i]->tbl) i = flow_table(&f, i);
     else flow_para(&f, i++);
   for (i = 0; i < L->nnt; i++) L->nt[i].y += L->mt + L->th - *noteh(&f, L->nt[i].page);
@@ -2985,6 +3393,11 @@ Layout *doc_layout(Doc *d) {
       b->x += dx * (float)(b->page % k);
       b->page /= k;
     }
+    for (i = 0; i < L->nsh; i++) {
+      VShape *b = &L->sh[i];
+      if (shape_get(b->id)->hrel == REL_TEXT) b->x += dx * (float)(b->page % k);
+      b->page /= k;
+    }
     for (i = 0; i < L->nnt; i++) {
       VNote *t = &L->nt[i];
       t->x += dx * (float)(t->page % k);
@@ -2999,7 +3412,55 @@ Layout *doc_layout(Doc *d) {
   for (i = L->nv - 1; i >= 0; i--) L->pv[L->v[i].page] = i;
   for (i = L->npages - 1; i >= 0; i--) if (L->pv[i] > L->pv[i + 1]) L->pv[i] = L->pv[i + 1];
   d->lrev = d->s.rev;
+  for (i = 1; i < L->nsh; i++) {
+    VShape v = L->sh[i];
+    for (k = i; k && shape_get(L->sh[k - 1].id)->z > shape_get(v.id)->z; k--) L->sh[k] = L->sh[k - 1];
+    L->sh[k] = v;
+  }
+  for (i = 0; i < L->nsh; i++) {                                       /* the texts of the boxes, set like the document */
+    const Shape *s = shape_get(L->sh[i].id);
+    if (!s->text) continue;
+    PageSetup q = *g;
+    q.cols = 1;
+    q.w = (int)(s->w * 20);
+    q.l = (int)(s->in[0] * 20);
+    q.r = (int)(s->in[2] * 20);
+    q.t = q.b = 0;
+    q.h = 31680;
+    if (memcmp(&q, &s->text->s.pg, sizeof q)) {
+      s->text->s.pg = q;
+      s->text->lrev = s->text->s.rev - 1;
+    }
+    doc_layout(s->text);
+  }
   return L;
+}
+int hf_place(Doc *d, const Layout *L, int foot, int page, char *s, size_t cap, CharFmt *f, float *pt, float *x, float *y) {
+  const PageSetup *g = &d->s.pg;
+  int id = foot ? d->s.ftr : d->s.hdr, al = foot ? d->s.fal : d->s.hal;
+  uint32_t fm = foot ? d->s.ffmt : d->s.hfmt;
+  float w, tw = TW(g->w - g->l - g->r), asc, h;
+  if (!id || (!page && g->first)) return 0;
+  expand_tokens(d, str_get(id), page + 1, L->npages, s, cap);
+  *f = fm ? *fmt_get(fm - 1) : d->s.st[ST_NORMAL].cf;
+  *pt = fm ? (float)f->hps / 2 : 9;
+  w = text_width(s, f->font, *pt);
+  *x = al == AL_CENTER ? L->ml + (tw - w) / 2 : al == AL_RIGHT ? L->ml + tw - w : L->ml;
+  if (fm) {
+    if (!word_metrics(f->font, f->b, f->i, &asc, &h)) font_metrics(f->font, f->b, f->i, &asc, &h);
+    *y = foot ? L->ph - TW(g->fd ? g->fd : 720) - (h - asc) * *pt : TW(g->hd ? g->hd : 720) + asc * *pt;
+  } else {
+    f->color = 0x4B5563;
+    *y = foot ? L->ph - (L->ph - L->mt - L->th) * .45f : L->mt * .55f;
+  }
+  return 1;
+}
+/* Where the text of a box begins. */
+float shape_top(const Shape *s) {
+  const Layout *T = s->text->L;
+  float h = 0, room = s->h - s->in[1] - s->in[3];
+  if (T->nv) h = T->v[T->nv - 1].y + vline(s->text, &T->v[T->nv - 1])->h;
+  return s->in[1] + (s->valign && h < room ? (room - h) * (s->valign == 1 ? .5f : 1) : 0);
 }
 
 /* ── caret and mouse ───────────────────────────────────────────────── */
@@ -3332,9 +3793,14 @@ static void begin_doc(Doc *d) {
   d->s.n = 0;
 }
 static Doc *finish(Doc *d) {
+  PageSetup *g = &d->s.pg;
+  if (g->hd == 720) g->hd = 0;
+  if (g->fd == 720) g->fd = 0;
+  if ((g->hd ? g->hd : 720) + g->hh <= g->t) g->hh = 0;                  /* room enough */
   uint16_t *map = xalloc(65536 * sizeof *map);
   int i, n = 0;                   /* numbered lists count 1, 2, 3... whatever the file called them */
-  for (i = 0; i < d->s.n; i++) if (d->s.p[i]->pf.list == LS_NUMBER) {
+  for (i = 0; i < d->s.n; i++) if (d->s.p[i]->pf.list == LS_BULLET) d->s.p[i]->pf.num = 0;
+    else if (d->s.p[i]->pf.list == LS_NUMBER) {
       uint16_t *m = &map[d->s.p[i]->pf.num];
       if (!*m) *m = (uint16_t)++n;
       d->s.p[i]->pf.num = *m;
@@ -3371,6 +3837,7 @@ typedef struct {
   RRow *r;
   int n, borders, header, ngrid;
   int grid[MAX_TCOLS];
+  int margin, pad[4], ind;            /* pad counts when margin is set */
 } RTable;
 static void rt_row(RTable *t) {
   t->r = xrealloc(t->r, sizeof *t->r * (size_t)(t->n + 1));
@@ -3405,6 +3872,8 @@ static void rt_done(Doc *d, RTable *t, int *cap) {
     T = tbl_new(d, R, cols, page_colw(&d->s.pg));
     T->borders = (uint8_t)t->borders;
     T->header = (uint8_t)t->header;
+    T->ind = (int16_t)CLAMP(t->ind, -4000, 20000);
+    if (t->margin) for (k = 0; k < 4; k++) T->pad[k] = (int16_t)CLAMP(t->pad[k], 0, 1440);
     if (t->ngrid == cols) for (c = 0; c < cols; c++) if (t->grid[c] > 0) T->colw[c] = t->grid[c] > 31680 ? 31680 : t->grid[c];
     for (r = 0; r < R; r++) for (k = c = 0; k < t->r[r].n && c < cols; c += t->r[r].c[k++].span) {
         RCell *e = &t->r[r].c[k];
@@ -3637,7 +4106,7 @@ typedef struct {
   ParaFmt f;
   int set, left_set;
 } PPr;
-enum { PS_ALIGN = 1, PS_LEFT = 2, PS_FIRST = 4, PS_RIGHT = 8, PS_BEFORE = 16, PS_AFTER = 32, PS_LINE = 64, PS_LIST = 128, PS_KEEP = 256, PS_BRK = 512, PS_TABS = 1024, PS_CTX = 2048 };
+enum { PS_ALIGN = 1, PS_LEFT = 2, PS_FIRST = 4, PS_RIGHT = 8, PS_BEFORE = 16, PS_AFTER = 32, PS_LINE = 64, PS_LIST = 128, PS_KEEP = 256, PS_BRK = 512, PS_TABS = 1024, PS_CTX = 2048, PS_SNAP = 4096, PS_AUTO = 8192, PS_SPLIT = 16384 };
 #define R_EA 0x10000
 typedef struct {
   char id[64], based[64], name[64];
@@ -3646,7 +4115,7 @@ typedef struct {
   int chr, map;
 } DStyle;
 typedef struct {
-  int num, abs;
+  int num, abs, on, start[9];         /* on: a bit for each level that starts anew, at start[] */
 } NumMap;
 typedef struct {
   Doc *d;
@@ -3656,12 +4125,16 @@ typedef struct {
   int nst;
   RPr defr;
   PPr defp;
-  int defst;
+  int nofont;                                        /* the file does not say what normal text is */
+  int defst, margins;                                /* the default paragraph style; did a section give the margins? */
   char major[2][64], minor[2][64];
   struct {
     int id;
     uint8_t bullet[9], none[9], ind[9];
-    int left[9], first[9];
+    int left[9], first[9], start[9];
+    uint8_t nfc[9], follow[9], sym[9];
+    char text[9][64];
+    RPr look[9];
   } *abs;
   int nabs;
   NumMap *num;
@@ -3688,6 +4161,7 @@ typedef struct {
   int nbm;
   uint32_t next_bm;
   char hdr[64], ftr[64];
+  int nest;                           /* boxes within boxes */
 } Dx;
 
 static int on_val(const Xml *x) {
@@ -3759,6 +4233,19 @@ static void dx_rpr(Dx *D, const Xml *x, RPr *r) {
     r->f.hps = (uint16_t)(v < 2 ? 2 : v > 800 ? 800 : v);
     r->set |= CF_SIZE;
   }
+  else if (!strcmp(n, "w:spacing")) {
+    r->f.sp = (int16_t)CLAMP(xml_int(x, "w:val", 0), -400, 2000);
+    r->set |= CF_SP;
+  }
+  else if (!strcmp(n, "w:kern")) {
+    r->f.kern = (uint16_t)CLAMP(xml_int(x, "w:val", 0), 0, 3276);
+    r->set |= CF_KERN;
+  }
+  else if (!strcmp(n, "w:w")) {
+    int v = CLAMP(xml_int(x, "w:val", 100), 1, 600);
+    r->f.sc = (uint16_t)(v == 100 ? 0 : v);
+    r->set |= CF_SC;
+  }
   else if (!strcmp(n, "w:vertAlign")) {
     xml_attr(x, "w:val", t, sizeof t);
     r->f.va = !strcmp(t, "superscript") ? VA_SUPER : !strcmp(t, "subscript") ? VA_SUB : VA_BASE;
@@ -3789,7 +4276,7 @@ static void rpr_over(RPr *a, const RPr *b) {
 }
 static void set_line(ParaFmt *f, long v, int rule) {
   f->rule = (uint8_t)rule;
-  f->line = (int32_t)(rule ? CLAMP(v, 20, 31680) : CLAMP(v, 24, 2400));
+  f->line = (int32_t)(rule == LINE_LEAST ? CLAMP(v, 0, 31680) : rule ? CLAMP(v, 20, 31680) : CLAMP(v, 24, 2400));
 }
 static void dx_ppr(Dx *D, const Xml *x, PPr *p, int *numid) {
   const char *n = x->name;
@@ -3828,14 +4315,22 @@ static void dx_ppr(Dx *D, const Xml *x, PPr *p, int *numid) {
       f->after = v;
       p->set |= PS_AFTER;
     }
-    if ((v = xml_int(x, "w:line", -1)) > 0) {
-      xml_attr(x, "w:lineRule", t, sizeof t);
+    if ((v = xml_int(x, "w:line", -1)) >= 0 && (xml_attr(x, "w:lineRule", t, sizeof t), v > 0 || !strcmp(t, "atLeast"))) {
       set_line(f, v, !strcmp(t, "exact") ? LINE_EXACT : !strcmp(t, "atLeast") ? LINE_LEAST : LINE_AUTO);
       p->set |= PS_LINE;
     }
   } else if (!strcmp(n, "w:contextualSpacing")) {
     f->ctx = (uint8_t)on_val(x);
     p->set |= PS_CTX;
+  } else if (!strcmp(n, "w:snapToGrid")) {
+    f->nosnap = !on_val(x);
+    p->set |= PS_SNAP;
+  } else if (!strcmp(n, "w:autoSpaceDE")) {
+    f->noauto = !on_val(x);
+    p->set |= PS_AUTO;
+  } else if (!strcmp(n, "w:widowControl")) {
+    f->split = !on_val(x);
+    p->set |= PS_SPLIT;
   } else if (!strcmp(n, "w:keepNext")) {
     f->keep = (uint8_t)on_val(x);
     p->set |= PS_KEEP;
@@ -3882,11 +4377,15 @@ static void ppr_over(ParaFmt *a, const PPr *p) {
     a->rule = b->rule;
   }
   if (s & PS_CTX) a->ctx = b->ctx;
+  if (s & PS_SNAP) a->nosnap = b->nosnap;
+  if (s & PS_AUTO) a->noauto = b->noauto;
+  if (s & PS_SPLIT) a->split = b->split;
   if (s & PS_KEEP) a->keep = b->keep;
   if (s & PS_BRK) a->pgbrk = b->pgbrk;
   if (s & PS_LIST) {
     a->list = b->list;
     a->num = b->num;
+    a->lab = b->lab;
     a->lvl = b->lvl;
   }
   if (s & PS_TABS) {
@@ -3894,15 +4393,50 @@ static void ppr_over(ParaFmt *a, const PPr *p) {
     memcpy(a->tab, b->tab, sizeof a->tab);
   }
 }
+/* The names of the number styles, in the order Word counts them. */
+static const char *const nfc_name[] = { "decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter", "ordinal", "cardinalText", "ordinalText", "hex", "chicago", "ideographDigital", "japaneseCounting", "aiueo", "iroha", "decimalFullWidth", "decimalHalfWidth", "japaneseLegal", "japaneseDigitalTenThousand", "decimalEnclosedCircle", "decimalFullWidth2", "aiueoFullWidth", "irohaFullWidth", "decimalZero", "bullet" };
+enum { NFCS = sizeof nfc_name / sizeof *nfc_name };
+static uint32_t sym_char(const char *font, uint32_t c);
+static uint32_t sym_code(const char *font, uint32_t c);
+static int dx_label(const Dx *D, int num, int abs, int lv) {
+  static const char *const own[] = { "•", "◦", "▪" };
+  static const uint8_t style[] = { 0, 4, 2 };
+  const char *s = D->abs[abs].text[lv];
+  int start = D->num[num].on >> lv & 1 ? D->num[num].start[lv] : D->abs[abs].start[lv], c, id;
+  char std[8];
+  Buf b = {0};
+  snprintf(std, sizeof std, "%%%d.", lv + 1);
+  if (!D->abs[abs].follow[lv] && start == 1 && (D->abs[abs].bullet[lv] ? !strcmp(s, own[lv % 3]) : !strcmp(s, std) && D->abs[abs].nfc[lv] == style[lv % 3])) return 0;
+  buf_str(&b, "");
+  while ((c = u8_get(&s))) {
+    if (c == '%' && *s >= '1' && *s <= '9' && !D->abs[abs].bullet[lv]) {
+      int k = *s++ - '1';
+      buf_u8(&b, (uint32_t)k + 1);
+      buf_u8(&b, 32u + D->abs[abs].nfc[k]);
+    }
+    else if (c >= 32) buf_u8(&b, D->abs[abs].sym[lv] ? sym_char(D->abs[abs].sym[lv] == 1 ? "Symbol" : "Wingdings", (uint32_t)c) : (uint32_t)c);
+  }
+  const RPr *q = &D->abs[abs].look[lv];
+  Label l = { CLAMP(start, 0, 32000), D->abs[abs].follow[lv], q->set & CF_SIZE ? q->f.hps : 0, q->set & CF_B ? q->f.b : -1, q->set & CF_I ? q->f.i : -1, q->set & CF_COLOR && q->f.color != NO_COLOR ? (int)q->f.color : -1, "", b.p };
+  s = b.p;
+  c = u8_get(&s);
+  if (c >= 32 && is_cjk((uint32_t)c) && q->ea) snprintf(l.font, sizeof l.font, "%s", str_get(q->ea));
+  else if (q->set & CF_FONT) snprintf(l.font, sizeof l.font, "%s", str_get(q->f.font));
+  id = label_make(&l);
+  free(b.p);
+  return id;
+}
 static void dx_list(Dx *D, PPr *p, int numid) {
   int i, k;
   p->f.list = LS_NONE;
   p->f.num = 0;
+  p->f.lab = 0;
   if (numid <= 0) return;
   for (i = 0; i < D->nnum; i++) if (D->num[i].num == numid) for (k = 0; k < D->nabs; k++) if (D->abs[k].id == D->num[i].abs) {
           if (D->abs[k].none[p->f.lvl]) return;
           p->f.list = D->abs[k].bullet[p->f.lvl] ? LS_BULLET : LS_NUMBER;
-          p->f.num = (uint16_t)(numid > 60000 ? 60000 : numid);
+          p->f.num = (uint16_t)(D->num[i].on ? CLAMP(numid, 1, 29999) : 30000 + k % 30000);        /* lists of the same definition count on */
+          p->f.lab = (uint16_t)dx_label(D, i, k, p->f.lvl);
           if (!(p->set & PS_LEFT)) {
             p->f.left = D->abs[k].ind[p->f.lvl] ? D->abs[k].left[p->f.lvl] : 420 * (p->f.lvl + 1);
             p->f.first = D->abs[k].ind[p->f.lvl] ? D->abs[k].first[p->f.lvl] : -420;
@@ -3983,8 +4517,8 @@ static void dx_styles(Dx *D) {
   size_t k;
   DStyle *c = NULL;
   D->defst = -1;
-  if (!s) return;
-  while ((e = xml_next(&x))) {
+  if (s) D->defr.f.kern = 0;
+  while (s && (e = xml_next(&x))) {
     if (e == X_OPEN) {
       if (!strcmp(x.name, "w:rPrDefault")) dr = 1;
       else if (!strcmp(x.name, "w:pPrDefault")) dp = 1;
@@ -4026,7 +4560,18 @@ static void dx_styles(Dx *D) {
   free(s);
   uint8_t taken[ST_COUNT] = {0};
   for (i = 0; i < D->nst; i++) for (k = 0; k < sizeof M / sizeof *M; k++) if (!D->st[i].chr && !strcmp(D->st[i].name, M[k].n)) D->st[i].map = M[k].s;
-  if (D->defst >= 0) D->st[D->defst].map = ST_NORMAL;
+  for (i = 0; i < D->nst && D->defst < 0; i++) if (D->st[i].map == ST_NORMAL) D->defst = i;
+  if (D->defst < 0) {                                /* files of some programs do not say what normal text is: it has no look of its own */
+    D->st = xrealloc(D->st, sizeof *D->st * (size_t)(D->nst + 1));
+    memset(&D->st[D->nst], 0, sizeof *D->st);
+    strcpy(D->st[D->nst].id, "Normal");
+    strcpy(D->st[D->nst].name, "normal");
+    D->defst = D->nst++;
+    D->nofont = 1;
+    D->defp.f.split = 1;                             /* nor that single lines may not stand alone */
+    D->defp.set |= PS_SPLIT;
+  }
+  D->st[D->defst].map = ST_NORMAL;
   for (i = 0; i < D->nst; i++) if (D->st[i].map >= 0 && !taken[D->st[i].map]) {     /* the file's look replaces the built-in styles */
       Style *u = &D->d->s.st[D->st[i].map];
       RPr r = D->defr;
@@ -4051,14 +4596,20 @@ static void dx_styles(Dx *D) {
 static void dx_numbering(Dx *D) {
   Xml x;
   char *s = dx_part(D, "word/numbering.xml", &x), t[32];
-  int e, a = -1, lv = 0, n = -1;
+  int e, a = -1, lv = 0, n = -1, inr = 0;
   if (!s) return;
-  while ((e = xml_next(&x))) if (e == X_OPEN) {
-      if (!strcmp(x.name, "w:abstractNum")) {
+  while ((e = xml_next(&x))) if (e == X_CLOSE) {
+      if (!strcmp(x.name, "w:rPr")) inr = 0;
+    }
+    else if (e == X_OPEN) {
+      if (!strcmp(x.name, "w:rPr")) inr = 1;
+      else if (!strcmp(x.name, "w:abstractNum")) {
         D->abs = xrealloc(D->abs, sizeof *D->abs * (size_t)(D->nabs + 1));
         a = D->nabs++;
         memset(&D->abs[a], 0, sizeof *D->abs);
         D->abs[a].id = xml_int(&x, "w:abstractNumId", 0);
+        for (lv = 8; lv > 0; lv--) D->abs[a].start[lv] = 1;
+        D->abs[a].start[0] = 1;
       }
       else if (!strcmp(x.name, "w:lvl")) {
         lv = xml_int(&x, "w:ilvl", 0);
@@ -4068,6 +4619,26 @@ static void dx_numbering(Dx *D) {
         xml_attr(&x, "w:val", t, sizeof t);
         D->abs[a].bullet[lv] = !strcmp(t, "bullet");
         D->abs[a].none[lv] = !strcmp(t, "none");
+        for (e = NFCS - 1; e > 0 && strcmp(t, nfc_name[e]); e--) {}
+        D->abs[a].nfc[lv] = (uint8_t)e;
+      }
+      else if (!strcmp(x.name, "w:start") && a >= 0 && n < 0) D->abs[a].start[lv] = xml_int(&x, "w:val", 1);
+      else if (!strcmp(x.name, "w:lvlText") && a >= 0 && n < 0) xml_attr(&x, "w:val", D->abs[a].text[lv], sizeof D->abs[a].text[lv]);
+      else if (!strcmp(x.name, "w:suff") && a >= 0 && n < 0) {
+        xml_attr(&x, "w:val", t, sizeof t);
+        D->abs[a].follow[lv] = !strcmp(t, "space") ? 1 : !strcmp(t, "nothing") ? 2 : 0;
+      }
+      else if (a >= 0 && n < 0 && inr) dx_rpr(D, &x, &D->abs[a].look[lv]);
+      if (!strcmp(x.name, "w:rFonts") && a >= 0 && n < 0) {
+        xml_attr(&x, "w:ascii", t, sizeof t);
+        D->abs[a].sym[lv] = !strcmp(t, "Symbol") ? 1 : !strcmp(t, "Wingdings") ? 2 : 0;
+      }
+      else if (!strcmp(x.name, "w:lvlOverride") && D->nnum && n >= 0) {
+        lv = CLAMP(xml_int(&x, "w:ilvl", 0), 0, 8);
+      }
+      else if (!strcmp(x.name, "w:startOverride") && D->nnum && n >= 0) {
+        D->num[D->nnum - 1].on |= 1 << lv;
+        D->num[D->nnum - 1].start[lv] = xml_int(&x, "w:val", 1);
       }
       else if (!strcmp(x.name, "w:ind") && a >= 0 && n < 0) {
         int h = xml_int(&x, "w:hanging", -99999), v = xml_int(&x, "w:left", xml_int(&x, "w:start", 0));
@@ -4080,6 +4651,7 @@ static void dx_numbering(Dx *D) {
       }
       else if (!strcmp(x.name, "w:abstractNumId") && n >= 0) {
         D->num = xrealloc(D->num, sizeof *D->num * (size_t)(D->nnum + 1));
+        memset(&D->num[D->nnum], 0, sizeof *D->num);
         D->num[D->nnum].num = n;
         D->num[D->nnum++].abs = xml_int(&x, "w:val", 0);
       }
@@ -4098,10 +4670,12 @@ static void field_token(Buf *b, const char *in) {
   else if (!strncmp(in, "TITLE", 5)) buf_str(b, "{title}");
   else if (!strncmp(in, "DATE", 4)) buf_str(b, "{date}");
 }
-static char *dx_simple(Dx *D, const char *part, int *align) {
+static char *dx_simple(Dx *D, const char *part, int *align, int *height, uint32_t *look) {
   Xml x;
   char *s = dx_part(D, part, &x), t[128];
-  int e, in = 0, instr = 0, fld = 0, skip = 0, tok = 0, pars = 0;
+  int e, in = 0, instr = 0, fld = 0, skip = 0, tok = 0, pars = 0, exact = 0, inp = 0;
+  RPr rp = D->defr, rr = rp;
+  float sum = 0, asc, h;
   Buf b = {0}, c = {0};
   if (!s) return NULL;
   buf_str(&b, "");
@@ -4113,6 +4687,28 @@ static char *dx_simple(Dx *D, const char *part, int *align) {
       else if (!strcmp(x.name, "w:tab") && !skip) buf_str(&b, " ");
       else if (!strcmp(x.name, "w:p")) {
         if (pars++ && b.n && b.p[b.n - 1] != ' ') buf_str(&b, " ");
+        exact = 0;
+        rr = rp = D->defr;
+        if (D->defst >= 0) {
+          ParaFmt none = {0};
+          dx_resolve(D, &D->st[D->defst], &rp, &none, 0);
+          rr = rp;
+        }
+      }
+      else if (!strcmp(x.name, "w:pPr")) inp = 1;
+      else if (!strcmp(x.name, "w:pStyle")) {
+        ParaFmt none = {0};
+        const DStyle *q;
+        xml_attr(&x, "w:val", t, sizeof t);
+        rp = D->defr;
+        if ((q = dx_style(D, t))) dx_resolve(D, q, &rp, &none, 0);
+        rr = rp;
+      }
+      else if (!strcmp(x.name, "w:r")) rr = rp;
+      else if (!inp && x.name[0] == 'w') dx_rpr(D, &x, &rr);
+      if (!strcmp(x.name, "w:spacing") && xml_int(&x, "w:line", 0) > 0) {
+        xml_attr(&x, "w:lineRule", t, sizeof t);
+        exact = !strcmp(t, "exact") ? xml_int(&x, "w:line", 0) : 0;
       }
       else if (!strcmp(x.name, "w:jc") && align) {
         xml_attr(&x, "w:val", t, sizeof t);
@@ -4148,11 +4744,28 @@ static char *dx_simple(Dx *D, const char *part, int *align) {
       }
       else if (!strcmp(x.name, "w:drawing") || !strcmp(x.name, "w:pict") || !strcmp(x.name, "w:tbl")) lose(D->d, align ? "ヘッダー/フッターの図や表" : "脚注の図や表");
     } else if (e == X_CLOSE) {
+      if (!strcmp(x.name, "w:p") && height) {
+        const CharFmt *n = &rr.f;
+        if (!word_metrics(n->font, 0, 0, &asc, &h)) font_metrics(n->font, 0, 0, &asc, &h);
+        sum += exact ? (float)exact : h * 10 * (float)n->hps;
+      }
+      if (!strcmp(x.name, "w:pPr")) inp = 0;
       if (!strcmp(x.name, "w:t")) in = 0;
       else if (!strcmp(x.name, "w:instrText")) instr = 0;
       else if (!strcmp(x.name, "w:fldSimple")) skip = 0;
     }
-    else if (in && !skip) add_text(&b, &x);
+    else if (in) {
+      const char *q = x.ts;
+      if (look && !*look) {
+        CharFmt f = rr.f;
+        if (rr.ea && is_cjk((uint32_t)next_cp(&q, x.te))) f.font = rr.ea;
+        f.kind = 0;
+        f.obj = f.link = f.cmt = f.chg = 0;
+        f.va = f.u = f.s = 0;
+        *look = fmt_id(&f) + 1;
+      }
+      if (!skip) add_text(&b, &x);
+    }
     else if (instr) add_text(&c, &x);
   }
   free(c.p);
@@ -4160,6 +4773,7 @@ static char *dx_simple(Dx *D, const char *part, int *align) {
   size_t i = 0;
   while (b.p[i] == ' ') i++;
   memmove(b.p, b.p + i, b.n - i + 1);
+  if (height) *height = (int)CLAMP(sum + .5f, 0, 31680);
   return b.p;
 }
 static void dx_notes(Dx *D) {
@@ -4278,12 +4892,77 @@ static int on_str(const char *t) {
 static int is_chg(const char *n) {
   return !strcmp(n, "w:ins") || !strcmp(n, "w:del") || !strcmp(n, "w:moveFrom") || !strcmp(n, "w:moveTo");
 }
-Doc *docx_read(const unsigned char *data, size_t size) {
-  Dx D;
+/* A drawing that stands at a place of its own, while it is read. */
+typedef struct {
+  Shape s;
+  int on, axis, text, ln, sp;         /* text: 1 posOffset, 2 align */
+} DBox;
+static uint32_t dx_hex(Xml *x, uint32_t old) {
+  char t[32];
+  xml_attr(x, "val", t, sizeof t);
+  return strlen(t) == 6 ? (uint32_t)strtoul(t, NULL, 16) : old;
+}
+static int dx_shape(Dx *D, Xml *x, DBox *b) {              /* 1: the tag has been dealt with */
+  const char *n = x->name;
+  char t[64];
+  Shape *s = &b->s;
+  (void)D;
+  if (!strcmp(n, "wp:positionH") || !strcmp(n, "wp:positionV")) {
+    int k;
+    b->axis = n[11] == 'V';
+    xml_attr(x, "relativeFrom", t, sizeof t);
+    k = !strcmp(t, "page") ? REL_PAGE : !strcmp(t, "column") || !strcmp(t, "paragraph") || !strcmp(t, "character") || !strcmp(t, "line") ? REL_TEXT : REL_MARGIN;
+    if (b->axis) s->vrel = (uint8_t)k;
+    else s->hrel = (uint8_t)k;
+  }
+  else if (!strcmp(n, "wp:posOffset")) b->text = 1;
+  else if (!strcmp(n, "wp:align")) b->text = 2;
+  else if (!strcmp(n, "wp:extent")) {
+    xml_attr(x, "cx", t, sizeof t);
+    s->w = (float)CLAMP(atof(t) / 12700, 0, 5000);
+    xml_attr(x, "cy", t, sizeof t);
+    s->h = (float)CLAMP(atof(t) / 12700, 0, 5000);
+  }
+  else if (!strcmp(n, "wps:spPr") || !strcmp(n, "pic:spPr")) b->sp = 1;
+  else if (b->sp && !strcmp(n, "a:xfrm")) s->up = (uint8_t)((xml_int(x, "flipV", 0) != 0) != (xml_int(x, "flipH", 0) != 0));
+  else if (b->sp && !strcmp(n, "a:ln")) {
+    b->ln = 1;
+    s->line = 0;
+    s->lw = (float)CLAMP(xml_int(x, "w", 9525), 0, 1270000) / 12700;
+  }
+  else if (b->sp && !strcmp(n, "a:noFill")) *(b->ln ? &s->line : &s->fill) = NO_COLOR;
+  else if (b->sp && !strcmp(n, "a:srgbClr")) *(b->ln ? &s->line : &s->fill) = dx_hex(x, 0);
+  else if (b->sp && !strcmp(n, "a:prstGeom")) {
+    xml_attr(x, "prst", t, sizeof t);
+    s->kind = !strcmp(t, "rect") ? SH_RECT : !strcmp(t, "roundRect") ? SH_ROUND : !strcmp(t, "ellipse") ? SH_OVAL : !strcmp(t, "line") || !strcmp(t, "straightConnector1") ? SH_LINE : SH_PLAIN;
+  }
+  else if (!strcmp(n, "wps:bodyPr")) {
+    static const char *const e[] = { "lIns", "tIns", "rIns", "bIns" };
+    for (int i = 0; i < 4; i++) s->in[i] = (float)CLAMP(xml_int(x, e[i], i & 1 ? 45720 : 91440), 0, 12700000) / 12700;
+    xml_attr(x, "anchor", t, sizeof t);
+    s->valign = !strcmp(t, "ctr") ? 1 : !strcmp(t, "b") ? 2 : 0;
+  }
+  else return 0;
+  return 1;
+}
+static void dx_shape_end(DBox *b, const char *n) {
+  if (!strcmp(n, "wp:posOffset") || !strcmp(n, "wp:align")) b->text = 0;
+  else if (!strcmp(n, "a:ln")) b->ln = 0;
+  else if (!strcmp(n, "wps:spPr") || !strcmp(n, "pic:spPr")) b->sp = 0;
+}
+static void dx_shape_text(Xml *x, DBox *b) {
+  char t[32];
+  size_t n = (size_t)(x->te - x->ts);
+  if (n >= sizeof t) return;
+  memcpy(t, x->ts, n);
+  t[n] = 0;
+  if (b->text == 1) *(b->axis ? &b->s.y : &b->s.x) = (float)CLAMP(atof(t) / 12700, -5000, 5000);
+  else *(b->axis ? &b->s.val : &b->s.hal) = !strcmp(t, "left") || !strcmp(t, "top") || !strcmp(t, "inside") ? 1 : !strcmp(t, "center") ? 2 : 3;
+}
+static void dx_body(Dx *D, const char *s, const char *end) {
   Xml x;
-  char *s, t[512];
+  char t[512];
   int e, i, depth = 0, skip = 0, itext = 0, instr = 0, numid = 0, inr = 0, inp = 0, fld = 0;
-  size_t n;
   Para *p = NULL;
   RPr pr, rr, mark;
   PPr pp;
@@ -4295,28 +4974,13 @@ Doc *docx_read(const unsigned char *data, size_t size) {
   float iw = 0, ih = 0;
   uint32_t bm = 0, fcache_a = 0, fcache_e = 0;
   int fdirty = 1, tcpr = 0;
-  memset(&D, 0, sizeof D);
-  D.z.p = data;
-  D.z.n = size;
-  if (!(s = (char *)zip_get(&D.z, "word/document.xml", &n))) return NULL;
-  Doc *d = D.d = start();
-  D.defr.f.color = D.defr.f.hilite = NO_COLOR;
-  D.defr.f.hps = 20;
-  D.defr.f.font = (uint16_t)str_id("Times New Roman");
-  D.defr.ea = 0;
-  D.defp.f.line = 240;
-  D.defp.set = PS_LINE;
-  dx_themes(&D);
-  dx_numbering(&D);
-  dx_styles(&D);
-  dx_notes(&D);
-  dx_comments(&D);
-  dx_rels(&D, "word/_rels/document.xml.rels");
+  DBox box = {0};
+  Doc *d = D->d;
   begin_doc(d);
   memset(&tb, 0, sizeof tb);
   memset(&x, 0, sizeof x);
   x.p = s;
-  x.e = s + n;
+  x.e = end;
   memset(&pr, 0, sizeof pr);
   memset(&rr, 0, sizeof rr);
   memset(&mark, 0, sizeof mark);
@@ -4329,11 +4993,32 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       continue;
     }
     if (e == X_OPEN) {
-      if (!strcmp(nm, "mc:Fallback") || !strcmp(nm, "w:rPrChange") || !strcmp(nm, "w:pPrChange") || !strcmp(nm, "w:sectPrChange") || !strcmp(nm, "w:tblPrChange") || !strcmp(nm, "w:trPrChange") || !strcmp(nm, "w:tcPrChange") || !strcmp(nm, "w:tblGridChange") || !strcmp(nm, "w:tblPrExChange") || !strcmp(nm, "w:txbxContent") || !strcmp(nm, "m:oMath") || !strcmp(nm, "w:tblPrEx")) {
-        if (!strcmp(nm, "w:txbxContent")) lose(d, "テキストボックス");
-        else if (nm[0] == 'm' && nm[1] == ':') lose(d, "数式");
+      if (!strcmp(nm, "mc:Fallback") || !strcmp(nm, "w:rPrChange") || !strcmp(nm, "w:pPrChange") || !strcmp(nm, "w:sectPrChange") || !strcmp(nm, "w:tblPrChange") || !strcmp(nm, "w:trPrChange") || !strcmp(nm, "w:tcPrChange") || !strcmp(nm, "w:tblGridChange") || !strcmp(nm, "w:tblPrExChange") || !strcmp(nm, "m:oMath") || !strcmp(nm, "w:tblPrEx")) {
+        if (nm[0] == 'm' && nm[1] == ':') lose(d, "数式");
         else if (nm[0] == 'w' && strcmp(nm, "w:tblPrEx")) lose(d, "書式の変更履歴");
         skip = 1;
+        continue;
+      }
+      if (box.on && dx_shape(D, &x, &box)) continue;
+      if (!strcmp(nm, "w:txbxContent")) {
+        Xml y = x;
+        int deep = 1, k;
+        while (deep && (k = xml_next(&y))) if (!strcmp(y.name, nm)) deep += k == X_OPEN ? 1 : k == X_CLOSE ? -1 : 0;
+        if (box.on && !box.s.text && D->nest < 3) {
+          Doc *keep = D->d;
+          int cap = D->cap;
+          D->nest++;
+          D->d = start();
+          memcpy(D->d->s.st, d->s.st, sizeof d->s.st);
+          D->cap = 0;
+          dx_body(D, x.p, y.p);
+          box.s.text = finish(D->d);
+          D->d = keep;
+          D->cap = cap;
+          D->nest--;
+        }
+        else lose(d, "テキストボックス");
+        x = y;
         continue;
       }
       if (is_chg(nm)) {
@@ -4361,13 +5046,13 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         p = para_new(d, ST_NORMAL);
         memset(&pp, 0, sizeof pp);
         numid = 0;
-        ps = D.defst >= 0 ? &D.st[D.defst] : NULL;
-        pr = D.defr;
+        ps = D->defst >= 0 ? &D->st[D->defst] : NULL;
+        pr = D->defr;
         fdirty = 1;
         memset(&mark, 0, sizeof mark);
         if (ps) {
           ParaFmt dummy = p->pf;
-          dx_resolve(&D, ps, &pr, &dummy, 0);
+          dx_resolve(D, ps, &pr, &dummy, 0);
         }
         if (bm) {
           p->bm = bm;
@@ -4386,23 +5071,23 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       else if (inp && !strcmp(nm, "w:pStyle")) {
         DStyle *q;
         xml_attr(&x, "w:val", t, 64);
-        if ((q = dx_style(&D, t))) ps = q;
+        if ((q = dx_style(D, t))) ps = q;
       }
       else if (inp && !inr && strcmp(nm, "w:sectPr") && !strcmp(nm, "w:numPr")) pp.set |= PS_LIST;
       else if (inr && !strcmp(nm, "w:rStyle")) {
         DStyle *q;
         xml_attr(&x, "w:val", t, 64);
-        if (!inp && (q = dx_style(&D, t))) {
-          dx_resolve(&D, q, &rr, NULL, 0);
+        if (!inp && (q = dx_style(D, t))) {
+          dx_resolve(D, q, &rr, NULL, 0);
           fdirty = 1;
         }
       }
       else if (inr && !inp) {
-        dx_rpr(&D, &x, &rr);
+        dx_rpr(D, &x, &rr);
         fdirty = 1;
         if (!strcmp(nm, "w:vanish") && on_val(&x)) lose(d, "隠し文字の設定");
       }
-      else if (inr && inp) dx_rpr(&D, &x, &mark);
+      else if (inr && inp) dx_rpr(D, &x, &mark);
       else if (!strcmp(nm, "w:sectPr")) {
         if (inp) lose(d, "セクションごとのページ設定");
       }
@@ -4415,17 +5100,22 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         if (d->s.pg.h > 31680) d->s.pg.h = 31680;
       }
       else if (!strcmp(nm, "w:pgMar")) {
+        D->margins = 1;
         PageSetup *g = &d->s.pg;
         g->l = abs(xml_int(&x, "w:left", 1701));
         g->r = abs(xml_int(&x, "w:right", 1701));
         g->t = abs(xml_int(&x, "w:top", 1701));
         g->b = abs(xml_int(&x, "w:bottom", 1701));
+        g->hd = CLAMP(xml_int(&x, "w:header", 720), 0, 15000);
+        g->fd = CLAMP(xml_int(&x, "w:footer", 720), 0, 15000);
         if (g->l + g->r > g->w - 1000) g->l = g->r = (g->w - 1000) / 2;
         if (g->t + g->b > g->h - 1000) g->t = g->b = (g->h - 1000) / 2;
       }
       else if (!strcmp(nm, "w:docGrid")) {
         xml_attr(&x, "w:type", t, 64);
         d->s.pg.grid = *t && strcmp(t, "default") ? CLAMP(xml_int(&x, "w:linePitch", 0), 0, 31680) : 0;
+        d->s.pg.cspace = !strcmp(t, "linesAndChars") || !strcmp(t, "snapToChars") ? CLAMP(xml_int(&x, "w:charSpace", 0), -100000, 400000) : 0;
+        if (!d->s.pg.cspace && (!strcmp(t, "linesAndChars") || !strcmp(t, "snapToChars"))) d->s.pg.cspace = 1;
       }
       else if (!strcmp(nm, "w:cols")) {
         PageSetup *g = &d->s.pg;
@@ -4438,15 +5128,16 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         if (g->cols > 1 && *t && !on_str(t)) lose(d, "段ごとの幅");
         while (g->cols > 1 && page_colw(g) < 900) g->cols--;
       }
+      else if (!strcmp(nm, "w:titlePg")) d->s.pg.first = on_val(&x);
       else if (!strcmp(nm, "w:headerReference") || !strcmp(nm, "w:footerReference")) {
         char ty[32], id[64];
         const char *r;
         xml_attr(&x, "w:type", ty, 32);
         xml_attr(&x, "r:id", id, 64);
         if (strcmp(ty, "default")) lose(d, "先頭/偶数ページ別のヘッダー");
-        else if ((r = dx_rel(&D, id))) snprintf(nm[2] == 'h' ? D.hdr : D.ftr, 64, "%s", r);
+        else if ((r = dx_rel(D, id))) snprintf(nm[2] == 'h' ? D->hdr : D->ftr, 64, "%s", r);
       }
-      else if (inp) dx_ppr(&D, &x, &pp, &numid);
+      else if (inp) dx_ppr(D, &x, &pp, &numid);
       else if (!strcmp(nm, "w:r")) {
         rr = pr;
         fdirty = 1;
@@ -4469,16 +5160,16 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         const char *r;
         xml_attr(&x, "r:id", t, 64);
         link = 0;
-        if (*t && (r = dx_rel(&D, t))) link = (uint16_t)str_id(r);
-        else if (xml_attr(&x, "w:anchor", t, 80) && *t) link = dx_anchor(&D, t);
+        if (*t && (r = dx_rel(D, t))) link = (uint16_t)str_id(r);
+        else if (xml_attr(&x, "w:anchor", t, 80) && *t) link = dx_anchor(D, t);
       }
       else if (!strcmp(nm, "w:bookmarkStart")) {
         xml_attr(&x, "w:name", t, 80);
         if (*t && strcmp(t, "_GoBack")) {
-          uint32_t b = dx_bookmark(&D, t);
+          uint32_t b = dx_bookmark(D, t);
           if (p) {
             if (!p->bm) p->bm = b;
-            else for (i = 0; i < D.nbm; i++) if (D.bm[i].bm == b) D.bm[i].bm = p->bm;
+            else for (i = 0; i < D->nbm; i++) if (D->bm[i].bm == b) D->bm[i].bm = p->bm;
           }
           else bm = b;
         }
@@ -4495,50 +5186,50 @@ Doc *docx_read(const unsigned char *data, size_t size) {
           char *h = strstr(ins.p, "HYPERLINK"), *q, *z;
           if (h && (q = strchr(h, '"')) && (z = strchr(q + 1, '"'))) {
             *z = 0;
-            flink = strstr(h, "\\l") && strstr(h, "\\l") < q ? dx_anchor(&D, q + 1) : (uint16_t)str_id(q + 1);
+            flink = strstr(h, "\\l") && strstr(h, "\\l") < q ? dx_anchor(D, q + 1) : (uint16_t)str_id(q + 1);
           }
         } else if (!strcmp(t, "end")) {
           if (fld && !--fld) flink = 0;
         }
       } else if (!strcmp(nm, "w:footnoteReference") && p) {
         int id = xml_int(&x, "w:id", 0);
-        for (i = 0; i < D.nfn; i++) if (D.fn[i].id == id) {
+        for (i = 0; i < D->nfn; i++) if (D->fn[i].id == id) {
             CharFmt f = rr.f;
             f.cmt = cmt;
             f.chg = chg;
             f.kind = K_NOTE;
-            f.obj = (uint16_t)note_add(D.fn[i].text);
+            f.obj = (uint16_t)note_add(D->fn[i].text);
             f.va = VA_SUPER;
             Ch c = { 0xFFFC, fmt_id(&f) };
             para_put(p, p->n, &c, 1);
           }
       } else if (!strcmp(nm, "w:endnoteReference")) lose(d, "文末脚注");
       else if (!strcmp(nm, "w:commentRangeStart")) {
-        if (D.non < 8) D.on[D.non++] = xml_int(&x, "w:id", -1);
-        cmt = dx_open(&D);
+        if (D->non < 8) D->on[D->non++] = xml_int(&x, "w:id", -1);
+        cmt = dx_open(D);
         fdirty = 1;
-        for (i = 0; i < D.ncs && D.cs[i] != D.on[D.non - 1]; i++) {} if (i == D.ncs) {
-          D.cs = xrealloc(D.cs, sizeof(int) * (size_t)(i + 1));
-          D.cs[D.ncs++] = D.on[D.non - 1];
+        for (i = 0; i < D->ncs && D->cs[i] != D->on[D->non - 1]; i++) {} if (i == D->ncs) {
+          D->cs = xrealloc(D->cs, sizeof(int) * (size_t)(i + 1));
+          D->cs[D->ncs++] = D->on[D->non - 1];
         }
       }
       else if (!strcmp(nm, "w:commentRangeEnd")) {
         int id = xml_int(&x, "w:id", -1), k;
-        for (i = k = 0; i < D.non; i++) if (D.on[i] != id) D.on[k++] = D.on[i];
-        D.non = k;
-        cmt = dx_open(&D);
+        for (i = k = 0; i < D->non; i++) if (D->on[i] != id) D->on[k++] = D->on[i];
+        D->non = k;
+        cmt = dx_open(D);
         fdirty = 1;
       }
       else if (!strcmp(nm, "w:commentReference")) {                /* one without a range goes to the character before it */
         int id = xml_int(&x, "w:id", -1), k, was;
-        for (i = 0; i < D.ncs && D.cs[i] != id; i++) {}
-        for (k = 0; k < D.ncm && D.cm[k].id != id; k++) {}
-        if (i == D.ncs && k < D.ncm) {
+        for (i = 0; i < D->ncs && D->cs[i] != id; i++) {}
+        for (k = 0; k < D->ncm && D->cm[k].id != id; k++) {}
+        if (i == D->ncs && k < D->ncm) {
           was = p && p->n ? fmt_get(p->t[p->n - 1].f)->cmt : 1;
           if (was) lose(d, "文字に付いていないコメント");
           else {
             CharFmt f = *fmt_get(p->t[p->n - 1].f);
-            f.cmt = (uint16_t)D.cm[k].str;
+            f.cmt = (uint16_t)D->cm[k].str;
             p->t[p->n - 1].f = fmt_id(&f);
           }
         }
@@ -4553,7 +5244,17 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         ih = (float)(atof(v) / 12700);
         if (iw > 5000 || ih > 5000 || iw < 0 || ih < 0) iw = ih = 0;
       }
-      else if (!strcmp(nm, "wp:anchor")) lose(d, "図の回り込み配置");
+      else if (!strcmp(nm, "wp:anchor") && !box.on) {
+        memset(&box, 0, sizeof box);
+        box.on = 1;
+        box.s.fill = box.s.line = NO_COLOR;
+        box.s.lw = .75f;
+        box.s.kind = SH_PLAIN;
+        box.s.in[0] = box.s.in[2] = 7.2f;
+        box.s.in[1] = box.s.in[3] = 3.6f;
+        box.s.below = (uint8_t)(xml_int(&x, "behindDoc", 0) != 0);
+        box.s.z = xml_int(&x, "relativeHeight", 0);
+      }
       else if (!strcmp(nm, "c:chart") || !strcmp(nm, "dgm:relIds")) lose(d, "グラフ/SmartArt");
       else if (p && (!strcmp(nm, "a:blip") || !strcmp(nm, "v:imagedata"))) {
         const char *r;
@@ -4561,15 +5262,16 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         unsigned char *im;
         int id = 0;
         xml_attr(&x, nm[0] == 'a' ? "r:embed" : "r:id", t, 64);
-        if ((r = dx_rel(&D, t)) && strlen(r) < 200) {
+        if ((r = dx_rel(D, t)) && strlen(r) < 200) {
           char q[256];
           snprintf(q, sizeof q, r[0] == '/' ? "%s" : "word/%s", r[0] == '/' ? r + 1 : r);
-          if ((im = zip_get(&D.z, q, &len))) {
+          if ((im = zip_get(&D->z, q, &len))) {
             if (len < 0x7FFFFFFF) id = image_add(im, (int)len, iw, ih);
             free(im);
           }
         }
-        if (id) {
+        if (id && box.on) box.s.image = id;
+        else if (id) {
           CharFmt f = rr.f;
           f.cmt = cmt;
           f.chg = chg;
@@ -4597,6 +5299,18 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       }
       else if (depth == 1 && !strcmp(nm, "w:tc")) rt_cell(&tb);
       else if (!strcmp(nm, "w:tcPr")) tcpr = 1;
+      else if (depth == 1 && !strcmp(nm, "w:tblInd")) {
+        xml_attr(&x, "w:type", t, 64);
+        if (!strcmp(t, "dxa")) tb.ind = xml_int(&x, "w:w", 0);
+      }
+      else if (depth == 1 && !strcmp(nm, "w:tblCellMar")) {
+        tb.margin = 2;
+        tb.pad[1] = tb.pad[3] = 108;
+      }
+      else if (depth == 1 && tb.margin == 2 && !tcpr && strstr("w:top w:left w:start w:bottom w:right w:end", nm)) {
+        int k = nm[2] == 't' ? 0 : nm[2] == 'b' ? 2 : nm[2] == 'l' || nm[2] == 's' ? 1 : 3;
+        tb.pad[k] = xml_int(&x, "w:w", k & 1 ? 108 : 0);
+      }
       else if (depth == 1 && !strcmp(nm, "w:tblBorders")) {
         tb.borders = 2;
       }
@@ -4627,7 +5341,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         int m = ps ? ps->map : -1, up = 0;
         DStyle *q = ps;
         while (q && m < 0 && up++ < 12) {
-          q = *q->based ? dx_style(&D, q->based) : NULL;  /* an unknown style counts as its nearest known ancestor */
+          q = *q->based ? dx_style(D, q->based) : NULL;  /* an unknown style counts as its nearest known ancestor */
           m = q ? q->map : -1;
         }
         if (m < 0) m = ST_NORMAL;
@@ -4635,10 +5349,10 @@ Doc *docx_read(const unsigned char *data, size_t size) {
           0
         };
         base.line = 240;
-        ppr_over(&base, &D.defp);
-        pr = D.defr;
-        if (ps) dx_resolve(&D, ps, &pr, &base, 0);
-        if (pp.set & PS_LIST) dx_list(&D, &pp, numid);
+        ppr_over(&base, &D->defp);
+        pr = D->defr;
+        if (ps) dx_resolve(D, ps, &pr, &base, 0);
+        if (pp.set & PS_LIST) dx_list(D, &pp, numid);
         ppr_over(&base, &pp);
         base.style = (uint8_t)m;
         if (base.first < -base.left) base.first = -base.left;
@@ -4646,7 +5360,6 @@ Doc *docx_read(const unsigned char *data, size_t size) {
         RPr mk = pr;
         rpr_over(&mk, &mark);
         CharFmt f = mk.f;
-        if (mk.ea) f.font = mk.ea;
         p->ef = fmt_id(&f);
         rr = pr;
         fdirty = 1;
@@ -4660,25 +5373,40 @@ Doc *docx_read(const unsigned char *data, size_t size) {
           fdirty = 1;
         }
       }
+      else if (box.on && !strcmp(nm, "wp:anchor")) {
+        CharFmt f = rr.f;
+        int id;
+        f.kind = K_SHAPE;
+        f.va = 0;
+        f.link = 0;
+        f.cmt = cmt;
+        f.chg = chg;
+        if (!box.s.image && !box.s.text && box.s.kind == SH_PLAIN) lose(d, "一部の図形");
+        else if (p && (id = shape_add(&box.s))) {
+          f.obj = (uint16_t)id;
+          Ch c = { 0xFFFC, fmt_id(&f) };
+          para_put(p, p->n, &c, 1);
+          box.s.text = NULL;
+        }
+        doc_free(box.s.text);
+        box.on = 0;
+      }
+      else if (box.on) dx_shape_end(&box, nm);
       else if (!strcmp(nm, "w:instrText")) instr = 0;
       else if (!strcmp(nm, "w:hyperlink")) link = 0;
       else if (!strcmp(nm, "w:p") && p) {
-        if (p->n) {
-          CharFmt f = *fmt_get(p->t[p->n - 1].f);
-          if (f.kind || f.link) f.va = 0;
-          f.kind = 0;
-          f.obj = f.link = f.cmt = f.chg = 0;
-          p->ef = fmt_id(&f);
-        }
         p->mark = pmark;
         if (depth && tb.n && tb.r[tb.n - 1].n) rc_add(&tb.r[tb.n - 1].c[tb.r[tb.n - 1].n - 1], p);
-        else push_para(d, p, &D.cap);
+        else push_para(d, p, &D->cap);
         p = NULL;
       } else if (!strcmp(nm, "w:tcPr")) tcpr = 0;
+      else if (!strcmp(nm, "w:tblCellMar") && tb.margin) tb.margin = 1;
       else if (!strcmp(nm, "w:tbl") && depth && !--depth) {
         if (tb.borders == 2) tb.borders = 0;
-        rt_done(d, &tb, &D.cap);
+        rt_done(d, &tb, &D->cap);
       }
+    } else if (box.on && box.text) {
+      dx_shape_text(&x, &box);
     } else if (itext && p) {
       const char *q = x.ts;
       if (fdirty) {
@@ -4708,9 +5436,37 @@ Doc *docx_read(const unsigned char *data, size_t size) {
     } else if (instr) add_text(&ins, &x);
   }
   if (p) para_free(p);
-  if (depth) rt_done(d, &tb, &D.cap);
+  if (depth) rt_done(d, &tb, &D->cap);
   free(ins.p);
+  doc_free(box.s.text);
+}
+Doc *docx_read(const unsigned char *data, size_t size) {
+  Dx D;
+  char *s, t[512];
+  int e, i;
+  size_t n;
+  memset(&D, 0, sizeof D);
+  D.z.p = data;
+  D.z.n = size;
+  if (!(s = (char *)zip_get(&D.z, "word/document.xml", &n))) return NULL;
+  Doc *d = D.d = start();
+  D.defr.f.color = D.defr.f.hilite = NO_COLOR;
+  D.defr.f.hps = 20;
+  D.defr.f.kern = 2;
+  D.defr.f.font = (uint16_t)str_id("Times New Roman");
+  D.defr.ea = 0;
+  D.defp.f.line = 240;
+  D.defp.set = PS_LINE;
+  dx_themes(&D);
+  dx_numbering(&D);
+  dx_styles(&D);
+  dx_notes(&D);
+  dx_comments(&D);
+  dx_rels(&D, "word/_rels/document.xml.rels");
+  dx_body(&D, s, s + n);
   free(s);
+  d->s.pg.noea = !D.defr.ea && D.nofont;
+  if (!D.margins) d->s.pg.l = d->s.pg.r = d->s.pg.t = d->s.pg.b = 1440;
   {
     Xml c;
     char *q = dx_part(&D, "word/settings.xml", &c);
@@ -4718,6 +5474,16 @@ Doc *docx_read(const unsigned char *data, size_t size) {
     if (q) {
       while ((e = xml_next(&c))) if (e == X_OPEN) {
           if (!strcmp(c.name, "w:trackRevisions")) d->track = on_val(&c);
+          else if (!strcmp(c.name, "w:defaultTabStop")) {
+            d->s.pg.tab = CLAMP(xml_int(&c, "w:val", 720), 0, 31680);
+            if (d->s.pg.tab == 720) d->s.pg.tab = 0;                 /* the usual one */
+          }
+          else if (!strcmp(c.name, "w:balanceSingleByteDoubleByteWidth")) d->s.pg.bal = on_val(&c);
+          else if (!strcmp(c.name, "w:doNotUseHTMLParagraphAutoSpacing")) d->s.pg.addsp = on_val(&c);
+          else if (!strcmp(c.name, "w:characterSpacingControl")) {
+            xml_attr(&c, "w:val", t, 64);
+            d->s.pg.press = !strncmp(t, "compress", 8);
+          }
           else if (!strcmp(c.name, "w:compatSetting")) {
             xml_attr(&c, "w:name", t, 64);
             if (!strcmp(t, "compatibilityMode")) d->s.pg.outdent = xml_int(&c, "w:val", 12) < 15;
@@ -4732,7 +5498,7 @@ Doc *docx_read(const unsigned char *data, size_t size) {
       char nm[96];
       int al = AL_LEFT;
       snprintf(nm, sizeof nm, q[0] == '/' ? "%s" : "word/%s", q[0] == '/' ? q + 1 : q);
-      char *h = dx_simple(&D, nm, &al);
+      char *h = dx_simple(&D, nm, &al, i ? NULL : &d->s.pg.hh, i ? &d->s.ffmt : &d->s.hfmt);
       if (i) {
         d->s.ftr = str_id(h);
         d->s.fal = (uint8_t)al;
@@ -4781,6 +5547,11 @@ typedef struct {
   int *links, nlinks;
   Buf cmts;
   int cmt, ncmt, nchg;
+  int numoff, nummax;                 /* the lists of a text box get numbers of their own */
+  struct {
+    int num, lab[9], left[9], first[9];
+  } *lst;                             /* the lists with a look of their own */
+  int nlst;
 } Dw;
 static void w_rpr(Buf *b, const CharFmt *f, const CharFmt *base) {            /* base NULL: everything */
 #define DIFF(m) (!base || f->m != base->m)
@@ -4803,6 +5574,9 @@ static void w_rpr(Buf *b, const CharFmt *f, const CharFmt *base) {            /*
     if (f->color == NO_COLOR) buf_str(b, "<w:color w:val=\"auto\"/>");
     else buf_fmt(b, "<w:color w:val=\"%06X\"/>", f->color);
   }
+  if (DIFF(sp) && (base || f->sp)) buf_fmt(b, "<w:spacing w:val=\"%d\"/>", f->sp);
+  if (DIFF(sc) && (base || f->sc)) buf_fmt(b, "<w:w w:val=\"%d\"/>", f->sc ? f->sc : 100);
+  if (DIFF(kern) && (base || f->kern)) buf_fmt(b, "<w:kern w:val=\"%d\"/>", f->kern);
   if (DIFF(hps)) buf_fmt(b, "<w:sz w:val=\"%d\"/><w:szCs w:val=\"%d\"/>", f->hps, f->hps);
   if (base ? f->u != base->u : f->u) buf_fmt(b, "<w:u w:val=\"%s\"/>", f->u == U_NONE ? "none" : f->u == U_DOUBLE ? "double" : f->u == U_DOTTED ? "dotted" : "single");
   if (base ? f->hilite != base->hilite : f->hilite != NO_COLOR) {
@@ -4816,13 +5590,16 @@ static const char *const jc_name[4] = { "left", "center", "right", "both" };
 static void w_ppr(Buf *b, const ParaFmt *f, const ParaFmt *base) {            /* in the order the schema wants */
   int i;
   if (base ? f->keep != base->keep : f->keep) buf_fmt(b, "<w:keepNext w:val=\"%d\"/>", f->keep);
+  if (base ? f->split != base->split : f->split) buf_fmt(b, "<w:widowControl w:val=\"%d\"/>", !f->split);
   if (f->pgbrk) buf_str(b, "<w:pageBreakBefore/>");
-  if (f->list) buf_fmt(b, "<w:numPr><w:ilvl w:val=\"%d\"/><w:numId w:val=\"%d\"/></w:numPr>", f->lvl, f->list == LS_BULLET ? 1 : f->num + 1);
+  if (f->list) buf_fmt(b, "<w:numPr><w:ilvl w:val=\"%d\"/><w:numId w:val=\"%d\"/></w:numPr>", f->lvl, f->list == LS_BULLET && !f->lab ? 1 : f->num + 1);
   if (f->ntab && (!base || f->ntab != base->ntab || memcmp(f->tab, base->tab, sizeof f->tab))) {
     buf_str(b, "<w:tabs>");
     for (i = 0; i < f->ntab; i++) buf_fmt(b, "<w:tab w:val=\"%s\"%s w:pos=\"%d\"/>", f->tab[i].kind == TAB_RIGHT ? "right" : f->tab[i].kind == TAB_CENTER ? "center" : "left", f->tab[i].leader ? " w:leader=\"dot\"" : "", f->tab[i].pos);
     buf_str(b, "</w:tabs>");
   }
+  if (base ? f->noauto != base->noauto : f->noauto) buf_fmt(b, "<w:autoSpaceDE w:val=\"%d\"/><w:autoSpaceDN w:val=\"%d\"/>", !f->noauto, !f->noauto);
+  if (base ? f->nosnap != base->nosnap : f->nosnap) buf_fmt(b, "<w:snapToGrid w:val=\"%d\"/>", !f->nosnap);
   if (!base || f->before != base->before || f->after != base->after || f->line != base->line || f->rule != base->rule) buf_fmt(b, "<w:spacing w:before=\"%d\" w:after=\"%d\" w:line=\"%d\" w:lineRule=\"%s\"/>", f->before, f->after, f->line, f->rule == LINE_EXACT ? "exact" : f->rule ? "atLeast" : "auto");
   if (!base || f->list || f->left != base->left || f->first != base->first || f->right != base->right) buf_fmt(b, "<w:ind w:left=\"%d\" w:right=\"%d\" w:%s=\"%d\"/>", f->left, f->right, f->first < 0 ? "hanging" : "firstLine", abs(f->first));
   if (base ? f->ctx != base->ctx : f->ctx) buf_fmt(b, "<w:contextualSpacing w:val=\"%d\"/>", f->ctx);
@@ -4894,6 +5671,70 @@ static void w_cmt(Dw *w, int c) {
     buf_str(&w->cmts, "</w:t></w:r></w:p></w:comment>");
   }
 }
+static int w_image(Dw *w, const Image *im) {                /* the id of its relation */
+  int k;
+  char nm[64];
+  for (k = 0; k < w->nimgs && w->img[k * 2] != im->src; k++) {}
+  if (k == w->nimgs) {
+    w->img = xrealloc(w->img, sizeof(int) * 2 * (size_t)(k + 1));
+    w->img[k * 2] = im->src;
+    w->img[k * 2 + 1] = ++w->nrel;
+    w->nimgs++;
+    snprintf(nm, sizeof nm, "word/media/image%d.%s", im->src, im->ext);
+    zip_add(&w->z, nm, im->data, (size_t)im->len, 0);
+    buf_fmt(&w->rel, "<Relationship Id=\"rId%d\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image%d.%s\"/>", w->nrel, im->src, im->ext);
+  }
+  return w->img[k * 2 + 1];
+}
+static void w_para(Dw *w, const Para *p);
+static int w_table(Dw *w, int i);
+static void w_shape(Dw *w, const Shape *s) {
+  static const char *const geo[] = { "rect", "roundRect", "ellipse", "line", "rect" }, *const at[] = { "margin", "page", "column", "paragraph" };
+  static const char *const ha[] = { "", "left", "center", "right" }, *const va[] = { "", "top", "center", "bottom" };
+  Buf *b = &w->b;
+  long cx = (long)(s->w * 12700), cy = (long)(s->h * 12700);
+  const Image *im = s->image ? image_get(s->image) : NULL;
+  int i, id = ++w->nimg;
+  buf_fmt(b, "%s<w:drawing><wp:anchor distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\" simplePos=\"0\" relativeHeight=\"%d\" behindDoc=\"%d\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"%s\">", im ? "" : "<mc:AlternateContent><mc:Choice Requires=\"wps\">", s->z, s->below, at[s->hrel]);
+  if (s->hal) buf_fmt(b, "<wp:align>%s</wp:align>", ha[s->hal]);
+  else buf_fmt(b, "<wp:posOffset>%ld</wp:posOffset>", (long)(s->x * 12700));
+  buf_fmt(b, "</wp:positionH><wp:positionV relativeFrom=\"%s\">", at[s->vrel == REL_TEXT ? 3 : s->vrel]);
+  if (s->val) buf_fmt(b, "<wp:align>%s</wp:align>", va[s->val]);
+  else buf_fmt(b, "<wp:posOffset>%ld</wp:posOffset>", (long)(s->y * 12700));
+  buf_fmt(b, "</wp:positionV><wp:extent cx=\"%ld\" cy=\"%ld\"/><wp:wrapNone/><wp:docPr id=\"%d\" name=\"Shape %d\"/><a:graphic>", cx, cy, id, id);
+  if (im) buf_fmt(b, "<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"%d\" name=\"image%d\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId%d\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>", id, im->src, w_image(w, im));
+  else buf_fmt(b, "<a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr%s/><wps:spPr>", s->text ? " txBox=\"1\"" : "");
+  buf_fmt(b, "<a:xfrm%s><a:off x=\"0\" y=\"0\"/><a:ext cx=\"%ld\" cy=\"%ld\"/></a:xfrm><a:prstGeom prst=\"%s\"><a:avLst/></a:prstGeom>", s->up ? " flipV=\"1\"" : "", cx, cy, geo[s->kind]);
+  if (s->fill == NO_COLOR || s->kind == SH_PLAIN) buf_str(b, "<a:noFill/>");
+  else buf_fmt(b, "<a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill>", s->fill);
+  if (s->line == NO_COLOR || s->kind == SH_PLAIN) buf_str(b, "<a:ln><a:noFill/></a:ln>");
+  else buf_fmt(b, "<a:ln w=\"%ld\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></a:ln>", (long)(s->lw * 12700), s->line);
+  if (im) buf_str(b, "</pic:spPr></pic:pic>");
+  else {
+    buf_str(b, "</wps:spPr>");
+    if (s->text) {
+      const Doc *d = w->d, *t = s->text;
+      int cmt = w->cmt, off = w->numoff;
+      w->d = t;
+      w->cmt = 0;
+      w->numoff = w->nummax;
+      for (i = 0; i < t->s.n; i++) if (t->s.p[i]->pf.list == LS_NUMBER && w->numoff + t->s.p[i]->pf.num > w->nummax) w->nummax = w->numoff + t->s.p[i]->pf.num;
+      buf_str(b, "<wps:txbx><w:txbxContent>");
+      for (i = 0; i < t->s.n;) if (t->s.p[i]->tbl) i = w_table(w, i);
+        else w_para(w, t->s.p[i++]);
+      if (t->s.n && t->s.p[t->s.n - 1]->tbl) buf_str(b, "<w:p/>");
+      buf_str(b, "</w:txbxContent></wps:txbx>");
+      w->d = d;
+      w->cmt = cmt;
+      w->numoff = off;
+    }
+    buf_str(b, "<wps:bodyPr");
+    for (i = 0; i < 4; i++) buf_fmt(b, " %cIns=\"%ld\"", "ltrb"[i], (long)(s->in[i] * 12700));
+    buf_fmt(b, " anchor=\"%s\"/></wps:wsp>", s->valign == 1 ? "ctr" : s->valign ? "b" : "t");
+  }
+  buf_fmt(b, "</a:graphicData></a:graphic></wp:anchor></w:drawing>%s", im ? "" : "</mc:Choice></mc:AlternateContent>");
+}
+enum { LST_BASE = 30000 };             /* the ids of the lists with a look of their own */
 static void w_para(Dw *w, const Para *p) {
   const Doc *d = w->d;
   const Style *st = &d->s.st[p->pf.style];
@@ -4901,7 +5742,24 @@ static void w_para(Dw *w, const Para *p) {
   Buf *b = &w->b;
   buf_str(b, "<w:p><w:pPr>");
   if (p->pf.style) buf_fmt(b, "<w:pStyle w:val=\"%s\"/>", style_docx[p->pf.style][0]);
-  w_ppr(b, &p->pf, &st->pf);
+  ParaFmt pf = p->pf;
+  if (pf.list == LS_NUMBER) pf.num = (uint16_t)(pf.num + w->numoff);
+  if (pf.list && pf.lab) {
+    int v = pf.lvl > 8 ? 8 : pf.lvl, num = pf.list == LS_BULLET ? -1 : pf.num;
+    for (k = 0; k < w->nlst && (w->lst[k].num != num || (w->lst[k].lab[v] && w->lst[k].lab[v] != pf.lab)); k++) {}
+    if (k == w->nlst) {
+      w->lst = xrealloc(w->lst, sizeof *w->lst * (size_t)(k + 1));
+      memset(&w->lst[w->nlst++], 0, sizeof *w->lst);
+      w->lst[k].num = num;
+    }
+    if (!w->lst[k].lab[v]) {
+      w->lst[k].lab[v] = pf.lab;
+      w->lst[k].left[v] = pf.left;
+      w->lst[k].first[v] = pf.first;
+    }
+    pf.num = (uint16_t)(LST_BASE + k - 1);
+  }
+  w_ppr(b, &pf, &st->pf);
   buf_str(b, "<w:rPr>");
   if (p->mark) w_chg(w, p->mark, "/>");
   w_rpr(b, fmt_get(p->ef), &st->cf);
@@ -4948,25 +5806,18 @@ static void w_para(Dw *w, const Para *p) {
       w_note_text(&w->notes, n ? n->text : "");
       buf_str(&w->notes, "</w:footnote>");
     }
+    else if (f->kind == K_SHAPE) {
+      if (shape_get(f->obj)) w_shape(w, shape_get(f->obj));
+    }
     else if (f->kind == K_IMAGE) {
       Image *im = image_get(f->obj);
       long cx, cy;
-      char nm[64];
       if (im) {
-        for (k = 0; k < w->nimgs && w->img[k * 2] != im->src; k++) {}
-        if (k == w->nimgs) {
-          w->img = xrealloc(w->img, sizeof(int) * 2 * (size_t)(k + 1));
-          w->img[k * 2] = im->src;
-          w->img[k * 2 + 1] = ++w->nrel;
-          w->nimgs++;
-          snprintf(nm, sizeof nm, "word/media/image%d.%s", im->src, im->ext);
-          zip_add(&w->z, nm, im->data, (size_t)im->len, 0);
-          buf_fmt(&w->rel, "<Relationship Id=\"rId%d\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image%d.%s\"/>", w->nrel, im->src, im->ext);
-        }
+        k = w_image(w, im);
         cx = (long)(im->w * 12700);
         cy = (long)(im->h * 12700);
         w->nimg++;
-        buf_fmt(b, "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"%ld\" cy=\"%ld\"/><wp:docPr id=\"%d\" name=\"Picture %d\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"%d\" name=\"image%d\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId%d\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>", cx, cy, w->nimg, w->nimg, w->nimg, im->src, w->img[k * 2 + 1]);
+        buf_fmt(b, "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"%ld\" cy=\"%ld\"/><wp:docPr id=\"%d\" name=\"Picture %d\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"%d\" name=\"image%d\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"rId%d\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>", cx, cy, w->nimg, w->nimg, w->nimg, im->src, k);
         buf_fmt(b, "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"%ld\" cy=\"%ld\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>", cx, cy);
       }
     } else w_text(b, p, i, e, chg_kind(f->chg) == 'D');
@@ -4986,6 +5837,7 @@ static int w_table(Dw *w, int i) {
   Buf *b = &w->b;
   if (!t) return i + 1;
   buf_str(b, "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/>");
+  if (t->ind) buf_fmt(b, "<w:tblInd w:w=\"%d\" w:type=\"dxa\"/>", t->ind);
   if (t->borders) {
     static const char *const e[] = { "top", "left", "bottom", "right", "insideH", "insideV" };
     buf_str(b, "<w:tblBorders>");
@@ -4993,7 +5845,10 @@ static int w_table(Dw *w, int i) {
     buf_str(b, "</w:tblBorders>");
   }
   else buf_str(b, "<w:tblBorders><w:insideH w:val=\"nil\"/></w:tblBorders>");
-  buf_str(b, "<w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>");
+  buf_str(b, "<w:tblLayout w:type=\"fixed\"/>");
+  if (t->pad[0] || t->pad[2] || t->pad[1] != 108 || t->pad[3] != 108)
+    buf_fmt(b, "<w:tblCellMar><w:top w:w=\"%d\" w:type=\"dxa\"/><w:left w:w=\"%d\" w:type=\"dxa\"/><w:bottom w:w=\"%d\" w:type=\"dxa\"/><w:right w:w=\"%d\" w:type=\"dxa\"/></w:tblCellMar>", t->pad[0], t->pad[1], t->pad[2], t->pad[3]);
+  buf_str(b, "</w:tblPr><w:tblGrid>");
   for (c = 0; c < t->cols; c++) buf_fmt(b, "<w:gridCol w:w=\"%d\"/>", t->colw[c]);
   buf_str(b, "</w:tblGrid>");
   for (r = 0; r < t->rows; r++) {
@@ -5026,27 +5881,36 @@ static int w_table(Dw *w, int i) {
   if (i < d->s.n && d->s.p[i]->tbl) buf_str(b, "<w:p/>");                    /* two tables in a row would melt into one */
   return i;
 }
-#define NS "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\""
+#define NS "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\""
 #define XHEAD "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
-static void w_fldrun(Buf *b, const char *ins) {
-  buf_fmt(b, "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> %s </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>", ins);
+static void w_fldrun(Buf *b, const char *ins, uint32_t look) {
+  Buf r = {0};
+  buf_str(&r, "<w:r><w:rPr>");
+  if (look) w_rpr(&r, fmt_get(look - 1), NULL);
+  buf_str(&r, "</w:rPr>");
+  buf_fmt(b, "%s<w:fldChar w:fldCharType=\"begin\"/></w:r>%s<w:instrText xml:space=\"preserve\"> %s </w:instrText></w:r>%s<w:fldChar w:fldCharType=\"separate\"/></w:r>%s<w:t>1</w:t></w:r>%s<w:fldChar w:fldCharType=\"end\"/></w:r>", r.p, r.p, ins, r.p, r.p, r.p);
+  free(r.p);
 }
-static void w_hf(Dw *w, const char *part, const char *tag, const char *s, int al) {
+static void w_hf(Dw *w, const char *part, const char *tag, const char *s, int al, int height, uint32_t look) {
   Buf b = {0};
   static const char *const tk[4][2] = { {"{page}", "PAGE"}, {"{pages}", "NUMPAGES"}, {"{title}", "TITLE"}, {"{date}", "DATE"} };
   int k, open = 0;
-  buf_fmt(&b, XHEAD "<w:%s " NS "><w:p><w:pPr><w:jc w:val=\"%s\"/></w:pPr>", tag, jc_name[al & 3]);
+  buf_fmt(&b, XHEAD "<w:%s " NS "><w:p><w:pPr>", tag);
+  if (height > 0) buf_fmt(&b, "<w:spacing w:line=\"%d\" w:lineRule=\"exact\"/>", height);
+  buf_fmt(&b, "<w:jc w:val=\"%s\"/></w:pPr>", jc_name[al & 3]);
   while (*s) {
     for (k = 0; k < 4; k++) if (!strncmp(s, tk[k][0], strlen(tk[k][0]))) break;
     if (k < 4) {
       if (open) buf_str(&b, "</w:t></w:r>");
       open = 0;
-      w_fldrun(&b, tk[k][1]);
+      w_fldrun(&b, tk[k][1], look);
       s += strlen(tk[k][0]);
       continue;
     }
     if (!open) {
-      buf_str(&b, "<w:r><w:t xml:space=\"preserve\">");
+      buf_str(&b, "<w:r><w:rPr>");
+      if (look) w_rpr(&b, fmt_get(look - 1), NULL);
+      buf_str(&b, "</w:rPr><w:t xml:space=\"preserve\">");
       open = 1;
     }
     char t[2] = { *s++, 0 };
@@ -5067,16 +5931,19 @@ void docx_write(const Doc *d, Buf *out) {
   w.nrel = 10;
   buf_str(&w.rel, "");
   buf_str(&w.notes, "");
+  for (i = 0; i < d->s.n; i++) if (d->s.p[i]->pf.list == LS_NUMBER && d->s.p[i]->pf.num > max) max = d->s.p[i]->pf.num;
+  w.nummax = max;
   for (i = 0; i < d->s.n;) if (d->s.p[i]->tbl) i = w_table(&w, i);
     else w_para(&w, d->s.p[i++]);
   buf_fmt(&body, XHEAD "<w:document " NS "><w:body>");
   buf_add(&body, w.b.p, w.b.n);
   buf_str(&body, "<w:sectPr>");
-  if (d->s.hdr) buf_str(&body, "<w:headerReference w:type=\"default\" r:id=\"rId4\"/>");
+  if (d->s.hdr || g->hh) buf_str(&body, "<w:headerReference w:type=\"default\" r:id=\"rId4\"/>");
   if (d->s.ftr) buf_str(&body, "<w:footerReference w:type=\"default\" r:id=\"rId5\"/>");
-  buf_fmt(&body, "<w:pgSz w:w=\"%d\" w:h=\"%d\"%s/><w:pgMar w:top=\"%d\" w:right=\"%d\" w:bottom=\"%d\" w:left=\"%d\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/>", g->w, g->h, g->w > g->h ? " w:orient=\"landscape\"" : "", g->t, g->r, g->b, g->l);
+  buf_fmt(&body, "<w:pgSz w:w=\"%d\" w:h=\"%d\"%s/><w:pgMar w:top=\"%d\" w:right=\"%d\" w:bottom=\"%d\" w:left=\"%d\" w:header=\"%d\" w:footer=\"%d\" w:gutter=\"0\"/>", g->w, g->h, g->w > g->h ? " w:orient=\"landscape\"" : "", g->t, g->r, g->b, g->l, g->hd ? g->hd : 720, g->fd ? g->fd : 720);
   if (g->cols > 1) buf_fmt(&body, "<w:cols w:num=\"%d\" w:space=\"%d\"%s/>", g->cols, g->gap, g->sep ? " w:sep=\"1\"" : "");
-  if (g->grid) buf_fmt(&body, "<w:docGrid w:type=\"lines\" w:linePitch=\"%d\"/>", g->grid);
+  if (g->first) buf_str(&body, "<w:titlePg/>");
+  if (g->grid) buf_fmt(&body, "<w:docGrid w:type=\"%s\" w:linePitch=\"%d\" w:charSpace=\"%d\"/>", g->cspace ? "linesAndChars" : "lines", g->grid, g->cspace);
   buf_str(&body, "</w:sectPr></w:body></w:document>");
   zip_add(&w.z, "word/document.xml", body.p, body.n, 1);
   free(body.p);
@@ -5099,17 +5966,62 @@ void docx_write(const Doc *d, Buf *out) {
   zip_add(&w.z, "word/styles.xml", t.p, t.n, 1);
   t.n = 0;
 
-  for (i = 0; i < d->s.n; i++) if (d->s.p[i]->pf.list == LS_NUMBER && d->s.p[i]->pf.num > max) max = d->s.p[i]->pf.num;
   buf_str(&t, XHEAD "<w:numbering " NS ">");
   for (k = 0; k < 2; k++) {
     buf_fmt(&t, "<w:abstractNum w:abstractNumId=\"%d\"><w:multiLevelType w:val=\"hybridMultilevel\"/>", k);
     for (i = 0; i < 9; i++) buf_fmt(&t, "<w:lvl w:ilvl=\"%d\"><w:start w:val=\"1\"/><w:numFmt w:val=\"%s\"/><w:lvlText w:val=\"%s%.0d%s\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"%d\" w:hanging=\"420\"/></w:pPr></w:lvl>", i, !k ? "bullet" : i % 3 == 0 ? "decimal" : i % 3 == 1 ? "lowerLetter" : "lowerRoman", !k ? (i % 3 == 0 ? "•" : i % 3 == 1 ? "◦" : "▪") : "%", k ? i + 1 : 0, k ? "." : "", 420 * (i + 1));
     buf_str(&t, "</w:abstractNum>");
   }
+  for (k = 0; k < w.nlst; k++) {
+    int nfc[9] = {0};
+    buf_fmt(&t, "<w:abstractNum w:abstractNumId=\"%d\"><w:multiLevelType w:val=\"multilevel\"/>", k + 2);
+    for (i = 8; i >= 0; i--) if (w.lst[k].lab[i]) {                    /* a level tells the styles of the numbers above it, too */
+        int c;
+        Label l;
+        label_get(w.lst[k].lab[i], &l);
+        const char *q = l.text;
+        while ((c = u8_get(&q))) if (c < 10) nfc[c - 1] = u8_get(&q) - 32;
+      }
+    for (i = 0; i < 9; i++) {
+      int c;
+      Label l;
+      label_get(w.lst[k].lab[i], &l);
+      const char *q = l.text;
+      int st = w.lst[k].lab[i] ? l.start : 1, fo = l.follow;
+      buf_fmt(&t, "<w:lvl w:ilvl=\"%d\"><w:start w:val=\"%d\"/><w:numFmt w:val=\"%s\"/>%s<w:lvlText w:val=\"", i, st, w.lst[k].num < 0 ? "bullet" : nfc_name[nfc[i] >= 0 && nfc[i] < NFCS ? nfc[i] : 0], fo == 1 ? "<w:suff w:val=\"space\"/>" : fo ? "<w:suff w:val=\"nothing\"/>" : "");
+      while ((c = u8_get(&q))) if (c < 10) {
+          buf_fmt(&t, "%%%d", c);
+          u8_get(&q);
+        } else {
+          Buf z = {0};
+          buf_u8(&z, sym_code(l.font, (uint32_t)c));
+          esc(&t, z.p);
+          free(z.p);
+        }
+      buf_fmt(&t, "\"/><w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"%d\" w:%s=\"%d\"/></w:pPr><w:rPr>", w.lst[k].left[i], w.lst[k].first[i] < 0 ? "hanging" : "firstLine", abs(w.lst[k].first[i]));
+      if (*l.font) {
+        buf_str(&t, "<w:rFonts");
+        for (c = 0; c < 3; c++) {
+          buf_fmt(&t, " w:%s=\"", c == 0 ? "ascii" : c == 1 ? "hAnsi" : "eastAsia");
+          esc(&t, l.font);
+          buf_str(&t, "\"");
+        }
+        buf_str(&t, "/>");
+      }
+      if (l.b >= 0) buf_fmt(&t, "<w:b w:val=\"%d\"/>", l.b);
+      if (l.i >= 0) buf_fmt(&t, "<w:i w:val=\"%d\"/>", l.i);
+      if (l.color >= 0) buf_fmt(&t, "<w:color w:val=\"%06X\"/>", (unsigned)l.color);
+      if (l.hps > 0) buf_fmt(&t, "<w:sz w:val=\"%d\"/>", l.hps);
+      buf_str(&t, "</w:rPr></w:lvl>");
+    }
+    buf_str(&t, "</w:abstractNum>");
+  }
   buf_str(&t, "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>");
   char *used = xalloc((size_t)max + 1);
   for (i = 0; i < d->s.n; i++) if (d->s.p[i]->pf.list == LS_NUMBER) used[d->s.p[i]->pf.num] = 1;
-  for (i = 1; i <= max; i++) if (used[i]) buf_fmt(&t, "<w:num w:numId=\"%d\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>", i + 1);
+  for (i = 1; i <= w.nummax; i++) if (i > max || used[i]) buf_fmt(&t, "<w:num w:numId=\"%d\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"1\"/></w:lvlOverride></w:num>", i + 1);
+  for (k = 0; k < w.nlst; k++) buf_fmt(&t, "<w:num w:numId=\"%d\"><w:abstractNumId w:val=\"%d\"/></w:num>", LST_BASE + k, k + 2);
+  free(w.lst);
   free(used);
   buf_str(&t, "</w:numbering>");
   zip_add(&w.z, "word/numbering.xml", t.p, t.n, 1);
@@ -5129,16 +6041,16 @@ void docx_write(const Doc *d, Buf *out) {
   }
   free(w.cmts.p);
   {
-    buf_fmt(&t, XHEAD "<w:settings " NS ">%s<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"%d\"/></w:compat></w:settings>", d->track ? "<w:trackRevisions/>" : "", g->outdent ? 14 : 15);
+    buf_fmt(&t, XHEAD "<w:settings " NS ">%s<w:defaultTabStop w:val=\"%d\"/><w:characterSpacingControl w:val=\"%s\"/><w:compat>%s%s<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"%d\"/></w:compat></w:settings>", d->track ? "<w:trackRevisions/>" : "", g->tab > 0 ? g->tab : 720, g->press ? "compressPunctuation" : "doNotCompress", g->bal ? "<w:balanceSingleByteDoubleByteWidth/>" : "", g->addsp ? "<w:doNotUseHTMLParagraphAutoSpacing/>" : "", g->outdent ? 14 : 15);
     zip_add(&w.z, "word/settings.xml", t.p, t.n, 1);
     t.n = 0;
   }
-  if (d->s.hdr) w_hf(&w, "word/header1.xml", "hdr", str_get(d->s.hdr), d->s.hal);
-  if (d->s.ftr) w_hf(&w, "word/footer1.xml", "ftr", str_get(d->s.ftr), d->s.fal);
+  if (d->s.hdr || g->hh) w_hf(&w, "word/header1.xml", "hdr", str_get(d->s.hdr), d->s.hal, g->hh, d->s.hfmt);
+  if (d->s.ftr) w_hf(&w, "word/footer1.xml", "ftr", str_get(d->s.ftr), d->s.fal, 0, d->s.ffmt);
 
 #define RT "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
   buf_str(&t, XHEAD "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" RT "styles\" Target=\"styles.xml\"/><Relationship Id=\"rId2\" Type=\"" RT "numbering\" Target=\"numbering.xml\"/><Relationship Id=\"rId3\" Type=\"" RT "footnotes\" Target=\"footnotes.xml\"/>");
-  if (d->s.hdr) buf_str(&t, "<Relationship Id=\"rId4\" Type=\"" RT "header\" Target=\"header1.xml\"/>");
+  if (d->s.hdr || g->hh) buf_str(&t, "<Relationship Id=\"rId4\" Type=\"" RT "header\" Target=\"header1.xml\"/>");
   if (d->s.ftr) buf_str(&t, "<Relationship Id=\"rId5\" Type=\"" RT "footer\" Target=\"footer1.xml\"/>");
   if (w.ncmt) buf_str(&t, "<Relationship Id=\"rId6\" Type=\"" RT "comments\" Target=\"comments.xml\"/>");
   buf_str(&t, "<Relationship Id=\"rId7\" Type=\"" RT "settings\" Target=\"settings.xml\"/>");
@@ -5156,7 +6068,7 @@ void docx_write(const Doc *d, Buf *out) {
   t.n = 0;
 #define CT "application/vnd.openxmlformats-officedocument.wordprocessingml."
   buf_str(&t, XHEAD "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Default Extension=\"png\" ContentType=\"image/png\"/><Default Extension=\"jpg\" ContentType=\"image/jpeg\"/><Default Extension=\"gif\" ContentType=\"image/gif\"/><Default Extension=\"bmp\" ContentType=\"image/bmp\"/><Override PartName=\"/word/document.xml\" ContentType=\"" CT "document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"" CT "styles+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"" CT "numbering+xml\"/><Override PartName=\"/word/footnotes.xml\" ContentType=\"" CT "footnotes+xml\"/>");
-  if (d->s.hdr) buf_str(&t, "<Override PartName=\"/word/header1.xml\" ContentType=\"" CT "header+xml\"/>");
+  if (d->s.hdr || g->hh) buf_str(&t, "<Override PartName=\"/word/header1.xml\" ContentType=\"" CT "header+xml\"/>");
   if (d->s.ftr) buf_str(&t, "<Override PartName=\"/word/footer1.xml\" ContentType=\"" CT "footer+xml\"/>");
   if (w.ncmt) buf_str(&t, "<Override PartName=\"/word/comments.xml\" ContentType=\"" CT "comments+xml\"/>");
   buf_str(&t, "<Override PartName=\"/word/settings.xml\" ContentType=\"" CT "settings+xml\"/>");
@@ -5787,7 +6699,9 @@ static void rw_para(Rw *w, const Doc *d, int idx) {
         buf_str(b, "}");
         free(t.p);
       }
-    } else if (c->kind == K_NOTE) {
+    }
+    else if (c->kind == K_SHAPE) {}
+    else if (c->kind == K_NOTE) {
       Note *n = note_get(c->obj);
       buf_str(b, "\\chftn{\\footnote\\pard\\plain\\fs18\\chftn  ");
       rw_str(b, n ? n->text : "");
@@ -5895,6 +6809,624 @@ void rtf_write(const Doc *d, Buf *out) {
   free(w.font);
 }
 
+/* ── DOC: Word 97-2003 ─────────────────────────────────────────────── */
+#include "../common/cats_doc.h"
+typedef struct {
+  Doc *d;
+  cats_doc w;
+  int cap;
+  uint16_t *font;                     /* interned names */
+  uint32_t *fc[3];                    /* fmt_id() + 1 of each format: with the Latin, East Asian and other font */
+  int code;                           /* in the instruction of a field */
+  int nest;                            /* boxes within boxes */
+} D97;
+/* Characters of the Symbol and Wingdings fonts as Unicode. */
+static uint32_t sym_char(const char *font, uint32_t c) {
+  static const uint16_t sym[] = {
+    0x20, 0x21, 0x2200, 0x23, 0x2203, 0x25, 0x26, 0x220B, 0x28, 0x29, 0x2217, 0x2B, 0x2C, 0x2212, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F,
+    0x2245, 0x391, 0x392, 0x3A7, 0x394, 0x395, 0x3A6, 0x393, 0x397, 0x399, 0x3D1, 0x39A, 0x39B, 0x39C, 0x39D, 0x39F, 0x3A0, 0x398, 0x3A1, 0x3A3, 0x3A4, 0x3A5, 0x3C2, 0x3A9, 0x39E, 0x3A8, 0x396, 0x5B, 0x2234, 0x5D, 0x22A5, 0x5F,
+    0x203E, 0x3B1, 0x3B2, 0x3C7, 0x3B4, 0x3B5, 0x3C6, 0x3B3, 0x3B7, 0x3B9, 0x3D5, 0x3BA, 0x3BB, 0x3BC, 0x3BD, 0x3BF, 0x3C0, 0x3B8, 0x3C1, 0x3C3, 0x3C4, 0x3C5, 0x3D6, 0x3C9, 0x3BE, 0x3C8, 0x3B6, 0x7B, 0x7C, 0x7D, 0x223C, 0x20
+  }, hi[] = {
+    0x20AC, 0x3D2, 0x2032, 0x2264, 0x2044, 0x221E, 0x192, 0x2663, 0x2666, 0x2665, 0x2660, 0x2194, 0x2190, 0x2191, 0x2192, 0x2193, 0xB0, 0xB1, 0x2033, 0x2265, 0xD7, 0x221D, 0x2202, 0x2022, 0xF7, 0x2260, 0x2261, 0x2248, 0x2026, 0x7C, 0x2014, 0x21B5
+  };
+  static const struct {
+    uint8_t c;
+    uint16_t u;
+  } W[] = { {0x21, 0x270F}, {0x22, 0x2702}, {0x28, 0x260E}, {0x2A, 0x2709}, {0x36, 0x231B}, {0x37, 0x2328}, {0x41, 0x270C}, {0x45, 0x261C}, {0x46, 0x261E}, {0x47, 0x261D}, {0x48, 0x261F}, {0x4A, 0x263A}, {0x4C, 0x2639}, {0x52, 0x263C}, {0x54, 0x2744},
+    {0x58, 0x2720}, {0x59, 0x2721}, {0x6C, 0x25CF}, {0x6D, 0x274D}, {0x6E, 0x25A0}, {0x6F, 0x25A1}, {0x70, 0x25A1}, {0x71, 0x2751}, {0x72, 0x2752}, {0x73, 0x2B27}, {0x74, 0x29EB}, {0x75, 0x25C6}, {0x76, 0x2756}, {0x77, 0x2B25}, {0x9E, 0xB7},
+    {0x9F, 0x2022}, {0xA1, 0x25CB}, {0xA7, 0x25AA}, {0xA8, 0x25FB}, {0xAA, 0x2726}, {0xAB, 0x2605}, {0xAC, 0x2736}, {0xB2, 0x2727}, {0xB6, 0x2606}, {0xD8, 0x27A2}, {0xDF, 0x2190}, {0xE0, 0x2192}, {0xE1, 0x2191}, {0xE2, 0x2193}, {0xE8, 0x2794},
+    {0xEF, 0x21E6}, {0xF0, 0x21E8}, {0xF1, 0x21E7}, {0xF2, 0x21E9}, {0xFB, 0x2718}, {0xFC, 0x2714}, {0xFD, 0x2612}, {0xFE, 0x2611}
+  };
+  size_t i;
+  int wing = !strncmp(font, "Wingdings", 9);
+  if (!wing && strcmp(font, "Symbol")) return c;
+  if (c >= 0xF000 && c < 0xF100) c -= 0xF000;
+  if (c >= 0x100) return c;                               /* Unicode already */
+  if (wing) {
+    if (c >= 0x81 && c <= 0x8A) return 0x2460 + c - 0x81;
+    if (c >= 0x8C && c <= 0x95) return 0x2776 + c - 0x8C;
+    for (i = 0; i < sizeof W / sizeof *W; i++) if (W[i].c == c) return W[i].u;
+    return c < 0x21 ? c : 0x25A0;
+  }
+  return c >= 0x20 && c < 0x80 ? sym[c - 0x20] : c >= 0xA0 && c < 0xC0 ? hi[c - 0xA0] : c;
+}
+/* The way back: the private character of the font, or c itself. */
+static uint32_t sym_code(const char *font, uint32_t c) {
+  uint32_t k;
+  if (c >= 0x80 && (!strcmp(font, "Symbol") || !strcmp(font, "Wingdings"))) for (k = 0x21; k < 0x100; k++) if (sym_char(font, k) == c) return 0xF000 + k;
+  return c;
+}
+static int is_symfont(const char *n) {
+  return !strcmp(n, "Symbol") || !strncmp(n, "Wingdings", 9);
+}
+static CharFmt d97_chr(const D97 *D, const cats_doc_chr *c, int ea) {
+  CharFmt f;
+  int k = c->font[ea];
+  memset(&f, 0, sizeof f);
+  f.font = k < D->w.nfont ? D->font[k] : (uint16_t)str_id("Times New Roman");
+  f.hps = (uint16_t)CLAMP((int)c->hps, 2, 800);
+  f.color = c->color;
+  f.hilite = c->hilite != NO_COLOR ? c->hilite : c->shade;
+  f.b = c->b != 0;
+  f.i = c->i != 0;
+  f.s = c->strike || c->dstrike;
+  f.u = c->u == 0 || c->u == 5 ? U_NONE : c->u == 3 ? U_DOUBLE : c->u == 4 || c->u == 7 || c->u == 9 || c->u == 10 ? U_DOTTED : U_SINGLE;
+  f.va = c->va;
+  f.sp = (int16_t)CLAMP(c->space, -400, 2000);
+  f.kern = c->kern;
+  f.sc = c->scale == 100 || !c->scale ? 0 : (uint16_t)CLAMP(c->scale, 1, 600);
+  if (c->del || c->ins) f.chg = (uint16_t)chg_id(c->del ? 'D' : 'I', "", "");
+  return f;
+}
+static uint32_t d97_fmt(D97 *D, int cf, int ea) {
+  uint32_t *q = &D->fc[ea][cf];
+  if (!*q) {
+    CharFmt f = d97_chr(D, &D->w.chr[cf], ea);
+    *q = fmt_id(&f) + 1;
+  }
+  return *q - 1;
+}
+static ParaFmt d97_para(const D97 *D, const cats_doc_pap *s) {
+  ParaFmt f;
+  int i;
+  memset(&f, 0, sizeof f);
+  f.left = CLAMP(s->left, 0, 31680);
+  f.right = CLAMP(s->right, 0, 31680);
+  f.first = s->first < -f.left ? -f.left : s->first;
+  f.before = s->autobefore ? 280 : CLAMP(s->before, 0, 31680);
+  f.after = s->autoafter ? 280 : CLAMP(s->after, 0, 31680);
+  f.align = (uint8_t)(s->align > 3 ? AL_JUSTIFY : s->align);
+  if (s->multi) set_line(&f, s->line > 0 ? s->line : 240, LINE_AUTO);
+  else if (s->line < 0) set_line(&f, -s->line, LINE_EXACT);
+  else set_line(&f, s->line, LINE_LEAST);
+  f.keep = s->keepnext != 0;
+  f.pgbrk = s->pagebreak != 0;
+  f.ctx = s->ctx != 0;
+  f.nosnap = !s->snap;
+  f.split = !s->widow;
+  f.noauto = !s->autode && !s->autodn;
+  for (i = 0; i < s->ntab && f.ntab < MAX_TABS; i++) if (s->tab[i].pos > 0 && s->tab[i].kind < 4) {
+      TabStop t = { s->tab[i].pos, (uint8_t)(s->tab[i].kind == 1 ? TAB_CENTER : s->tab[i].kind >= 2 ? TAB_RIGHT : TAB_LEFT), s->tab[i].leader ? '.' : 0, {0, 0} };
+      f.tab[f.ntab++] = t;
+    }
+  (void)D;
+  return f;
+}
+static void d97_list(D97 *D, const cats_doc_pap *s, const cats_doc_chr *mark, ParaFmt *f) {
+  const cats_doc_lvl *l = cats_doc_list_level(&D->w, s->list, s->lvl);
+  cats_doc_chr c;
+  Buf b = {0};
+  int i;
+  if (!l || l->nfc == 255 || (!l->ntext && l->nfc != 23)) return;
+  memset(&c, 0, sizeof c);
+  c.font[0] = 0xFFFF;
+  cats_doc_level(&D->w, l, NULL, &c);
+  const char *font = c.font[0] < D->w.nfont ? D->w.font[c.font[0]] : "";
+  buf_str(&b, "");
+  for (i = 0; i < l->ntext; i++) {
+    int k = l->text[i];
+    if (k < 9) {
+      const cats_doc_lvl *q = cats_doc_list_level(&D->w, s->list, k);
+      buf_u8(&b, (uint32_t)k + 1);
+      buf_u8(&b, 32u + (uint32_t)(l->legal ? 0 : q ? q->nfc : 0));
+    } else if (k >= 32) buf_u8(&b, sym_char(font, (uint32_t)k));
+  }
+  const cats_doc_lfo *o = &D->w.lfo[s->list - 1];
+  f->list = l->nfc == 23 ? LS_BULLET : LS_NUMBER;
+  f->lvl = s->lvl;
+  f->num = (uint16_t)(o->over[s->lvl].on || o->list < 0 ? s->list + 2000 : o->list + 1);    /* lists of the same definition count on */
+  c = *mark;
+  cats_doc_level(&D->w, l, NULL, &c);
+  const char *t = b.p;
+  uint32_t u = (uint32_t)u8_get(&t);
+  CharFmt m = d97_chr(D, mark, 0), g = d97_chr(D, &c, u < 0x80 ? 0 : is_cjk(u) ? 1 : 2);
+  Label lb = { CLAMP(o->over[s->lvl].on & 1 ? o->over[s->lvl].start : l->start, 0, 32000), l->follow, g.hps == m.hps ? 0 : g.hps, g.b == m.b ? -1 : g.b, g.i == m.i ? -1 : g.i, g.color == m.color || g.color == NO_COLOR ? -1 : (int)g.color, "", b.p };
+  if (g.font != m.font) snprintf(lb.font, sizeof lb.font, "%s", str_get(g.font));
+  f->lab = (uint16_t)label_make(&lb);
+  free(b.p);
+}
+static int d97_note(const D97 *D, int cp, char **text) {
+  const cats_doc *w = &D->w;
+  int k, i, e;
+  for (k = 0; k < 2; k++) {
+    int n = k ? w->nen : w->nfn;
+    const int *ref = k ? w->enref : w->fnref, *txt = k ? w->entxt : w->fntxt;
+    for (i = 0; i < n; i++) if (ref[i] == cp) {
+        int base = w->story[k ? CATS_DOC_ENDNOTES : CATS_DOC_FOOTNOTES], a = base + txt[i];
+        Buf b = {0};
+        buf_str(&b, "");
+        for (e = base + txt[i + 1]; a < e && a < w->n; a++) {
+          uint32_t c = w->text[a];
+          if (c >= 32) buf_u8(&b, c);
+          else if ((c == 13 || c == 11) && a + 1 < e) buf_str(&b, "\n");
+        }
+        char *s = b.p;
+        while (*s == ' ') s++;
+        *text = xrealloc(NULL, strlen(s) + 1);
+        strcpy(*text, s);
+        free(b.p);
+        return 1 + k;
+      }
+  }
+  return 0;
+}
+static int d97_image(const cats_doc_pic *q, float w, float h) {
+  if (!q->data) return 0;
+  if (!strcmp(q->type, "dib") && q->size > 40) {                       /* a BMP without its first 14 bytes */
+    const unsigned char *s = q->data;
+    uint32_t bits = CD_U16(s + 14), used = CD_U32(s + 32), off = 14 + CD_U32(s) + 4 * (used ? used : bits <= 8 ? 1u << bits : 0);
+    unsigned char *b = xalloc(q->size + 14);
+    uint32_t n = (uint32_t)q->size + 14;
+    int id, k;
+    b[0] = 'B';
+    b[1] = 'M';
+    for (k = 0; k < 4; k++) {
+      b[2 + k] = (unsigned char)(n >> 8 * k);
+      b[10 + k] = (unsigned char)(off >> 8 * k);
+    }
+    memcpy(b + 14, s, q->size);
+    id = image_add(b, (int)n, w, h);
+    free(b);
+    return id;
+  }
+  return q->packed || q->size > 0x7FFFFFFF ? 0 : image_add(q->data, (int)q->size, w, h);
+}
+/* The text a..b of one paragraph without its mark. Fields give their result, a link its address. */
+static void d97_shape(D97 *D, Para *p, const CharFmt *cf, const cats_doc_anchor *a, int k, float x, float y, float w, float h);
+static void d97_text(D97 *D, Para *p, int a, int b, int *depth, uint16_t *link, Buf *ins) {
+  const cats_doc *w = &D->w;
+  Doc *d = D->d;
+  int k;
+  for (k = a; k < b; k++) {
+    uint32_t c = w->text[k], f;
+    const cats_doc_chr *q = &w->chr[w->cf[k]];
+    CharFmt g;
+    if (c == 19) {                                                    /* the instruction up to 20, the result up to 21 */
+      if (!(*depth)++) {
+        ins->n = 0;
+        buf_str(ins, "");
+        D->code = 1;
+      }
+      continue;
+    }
+    if (c == 20) {
+      if (*depth == 1) {
+        char *h = strstr(ins->p, "HYPERLINK"), *x, *z;
+        D->code = 0;
+        if (h && (x = strchr(h, '"')) && (z = strchr(x + 1, '"'))) {
+          *z = 0;
+          *link = (uint16_t)(memchr(h, '\\', (size_t)(x - h)) ? 0 : str_id(x + 1));
+        }
+      }
+      continue;
+    }
+    if (c == 21) {
+      if (*depth && !--*depth) *link = 0, D->code = 0;
+      continue;
+    }
+    if (D->code) {
+      if (*depth == 1 && c >= 32) buf_u8(ins, c);
+      continue;
+    }
+    if (!c) continue;
+    if (q->hidden) {
+      lose(d, "隠し文字の設定");
+      continue;
+    }
+    if (c == 1 && q->spec) {
+      cats_doc_pic pic;
+      int id = 0;
+      if (q->ole || q->data) continue;
+      if (cats_doc_picture(w, q->pic, &pic)) id = d97_image(&pic, (float)pic.w / 20, (float)pic.h / 20);
+      if (!id) {
+        lose(d, "表示できない形式の図");
+        continue;
+      }
+      g = d97_chr(D, q, 0);
+      g.kind = K_IMAGE;
+      g.obj = (uint16_t)id;
+      g.va = 0;
+      Ch t = { 0xFFFC, fmt_id(&g) };
+      para_put(p, p->n, &t, 1);
+      continue;
+    }
+    if (c == 2 && q->spec) {
+      char *s = NULL;
+      if (d97_note(D, k, &s)) {
+        g = d97_chr(D, q, 0);
+        g.kind = K_NOTE;
+        g.obj = (uint16_t)note_add(s);
+        g.va = VA_SUPER;
+        Ch t = { 0xFFFC, fmt_id(&g) };
+        para_put(p, p->n, &t, 1);
+        free(s);
+      }
+      continue;
+    }
+    if (c == 8 && q->spec) {
+      int m, z;
+      g = d97_chr(D, q, 0);
+      for (m = 0; m < w->nanc && (w->anc[m].hdr || w->anc[m].cp != k); m++) {}
+      if (m < w->nanc) for (z = 0; z < w->nshp; z++) if (w->shp[z].spid == w->anc[m].spid) {
+            const cats_doc_anchor *n = &w->anc[m];
+            d97_shape(D, p, &g, n, z, (float)n->x0 / 20, (float)n->y0 / 20, (float)(n->x1 - n->x0) / 20, (float)(n->y1 - n->y0) / 20);
+            break;
+          }
+      continue;
+    }
+    if (q->sym) {
+      const char *n = q->symf < w->nfont ? w->font[q->symf] : "";
+      c = sym_char(n, q->symc);
+      g = d97_chr(D, q, 0);
+      if (!is_symfont(n) && q->symf < w->nfont) g.font = D->font[q->symf];
+      put_cp(p, c, fmt_id(&g));
+      continue;
+    }
+    if (c == 11 || c == 14) c = '\n';
+    else if (c == 12) c = '\f';
+    else if (c == 30) c = 0x2011;
+    else if (c == 31 || (c < 32 && c != 9)) continue;
+    int ea = c < 0x80 ? 0 : is_cjk(c) ? 1 : 2;
+    if (c >= 0xF000 && c < 0xF100 && q->font[2] < w->nfont) c = sym_char(w->font[q->font[2]], c);
+    if (q->caps && ((c >= 'a' && c <= 'z') || (c >= 0xE0 && c < 0xFF && c != 0xF7) || (c >= 0xFF41 && c <= 0xFF5A))) c -= 32;
+    f = d97_fmt(D, w->cf[k], ea);
+    if (*link) {
+      g = *fmt_get(f);
+      g.link = *link;
+      f = fmt_id(&g);
+    }
+    put_cp(p, c, f);
+  }
+}
+static Para *d97_make(D97 *D, const cats_doc_par *q);
+static int d97_table(D97 *D, int i0, int end);
+static Doc *d97_box(D97 *D, int k) {                       /* the text of box k */
+  const cats_doc *w = &D->w;
+  Doc *d = D->d, *t;
+  int cap = D->cap, i, end, depth = 0, a, b;
+  uint16_t link = 0;
+  Buf ins = {0};
+  if (k < 1 || k >= w->ntxbx || D->nest > 2) return NULL;
+  D->nest++;
+  a = w->story[CATS_DOC_TEXTBOXES] + w->txbx[k - 1];
+  b = w->story[CATS_DOC_TEXTBOXES] + w->txbx[k];
+  t = D->d = start();
+  D->cap = 0;
+  memcpy(t->s.st, d->s.st, sizeof t->s.st);
+  begin_doc(t);
+  for (i = 0; i < w->npar && w->par[i].a < a; i++) {}
+  for (end = i; end < w->npar && w->par[end].b <= b; end++) {}
+  while (i < end) {
+    const cats_doc_par *q = &w->par[i];
+    uint32_t c = w->text[q->b - 1];
+    if (q->f.in_table) {
+      i = d97_table(D, i, end);
+      continue;
+    }
+    Para *p = d97_make(D, q);
+    d97_text(D, p, q->a, c == 13 || c == 12 || c == 7 ? q->b - 1 : q->b, &depth, &link, &ins);
+    push_para(t, p, &D->cap);
+    i++;
+  }
+  if (t->s.n > 1 && !t->s.p[t->s.n - 1]->n) para_free(t->s.p[--t->s.n]);      /* the end of the story */
+  free(ins.p);
+  D->d = d;
+  D->cap = cap;
+  D->nest--;
+  return finish(t);
+}
+static void d97_shape(D97 *D, Para *p, const CharFmt *cf, const cats_doc_anchor *a, int k, float x, float y, float w, float h) {
+  const cats_doc_shape *s = &D->w.shp[k];
+  Shape o;
+  int i;
+  if (s->group) {
+    float sx = s->gx1 > s->gx0 ? w / (float)(s->gx1 - s->gx0) : 0, sy = s->gy1 > s->gy0 ? h / (float)(s->gy1 - s->gy0) : 0;
+    for (i = k + 1; i < D->w.nshp; i++) if (D->w.shp[i].parent == k) {
+        const cats_doc_shape *c = &D->w.shp[i];
+        d97_shape(D, p, cf, a, i, x + (float)(c->x0 - s->gx0) * sx, y + (float)(c->y0 - s->gy0) * sy, (float)(c->x1 - c->x0) * sx, (float)(c->y1 - c->y0) * sy);
+      }
+    return;
+  }
+  memset(&o, 0, sizeof o);
+  o.x = x;
+  o.y = y;
+  o.w = w;
+  o.h = h;
+  o.hrel = a->hrel;
+  o.vrel = a->vrel;
+  o.below = a->below;
+  o.valign = s->anchor % 3;
+  o.fill = s->filled ? s->fill : NO_COLOR;
+  o.line = s->lined ? s->line : NO_COLOR;
+  o.lw = (float)s->lw / 12700;
+  o.z = k;
+  o.up = s->flipy != s->flipx;
+  for (i = 0; i < 4; i++) o.in[i] = (float)s->ins[i] / 12700 + (s->lined ? o.lw / 2 : 0);
+  o.kind = s->type == 20 || s->type == 32 ? SH_LINE : s->type == 2 || s->type == 176 || s->type == 116 ? SH_ROUND : s->type == 3 || s->type == 120 ? SH_OVAL : s->type == 1 || s->type == 202 || s->type == 75 || s->type == 109 || s->text ? SH_RECT : SH_PLAIN;
+  if (s->blip) {
+    cats_doc_pic pic;
+    if (cats_doc_blip(&D->w, s->blip, &pic)) o.image = d97_image(&pic, w, h);
+    if (!o.image) lose(D->d, "表示できない形式の図");
+    if (o.image && s->fill == 0xFFFFFF) o.fill = NO_COLOR;
+  }
+  if (s->wordart && *s->wordart && h > 1) {               /* letters as large as their frame */
+    float n, pt = h > 400 ? 400 : h;
+    CharFmt f = *cf;
+    const char *z = s->wordart;
+    int c;
+    f.kind = K_TEXT;
+    f.obj = 0;
+    f.font = (uint16_t)str_id(*s->wafont ? s->wafont : "ＭＳ Ｐゴシック");
+    f.hps = (uint16_t)CLAMP((int)(pt * 2), 2, 800);
+    f.color = s->filled ? s->fill : s->line;
+    n = text_width(z, f.font, pt);
+    f.sc = n > 0 ? (uint16_t)CLAMP((int)(w / n * 100), 1, 600) : 0;
+    o.text = start();
+    Para *q = o.text->s.p[0];
+    memset(&q->pf, 0, sizeof q->pf);
+    q->pf.line = CLAMP((int)(h * 20), 1, 31680);
+    q->pf.rule = LINE_EXACT;
+    while ((c = u8_get(&z))) if (c >= 32) put_cp(q, (uint32_t)c, fmt_id(&f));
+    q->ef = fmt_id(&f);
+    memset(o.in, 0, sizeof o.in);
+    o.kind = SH_PLAIN;
+  }
+  else if (s->text) o.text = d97_box(D, s->text);
+  if (o.kind == SH_PLAIN && !o.text && !o.image) {
+    lose(D->d, "一部の図形");
+    return;
+  }
+  CharFmt f = *cf;
+  f.kind = K_SHAPE;
+  f.va = 0;
+  if (!(f.obj = (uint16_t)shape_add(&o))) return;
+  Ch t = { 0xFFFC, fmt_id(&f) };
+  para_put(p, p->n, &t, 1);
+}
+static Para *d97_make(D97 *D, const cats_doc_par *q) {
+  Para *p = para_new(D->d, ST_NORMAL);
+  int sti = q->f.istd < D->w.nsty ? D->w.sty[q->f.istd].sti : 0;
+  p->pf = d97_para(D, &q->f);
+  p->pf.style = (uint8_t)(sti >= 1 && sti <= 3 ? ST_H1 + sti - 1 : sti == 62 ? ST_TITLE : sti == 74 ? ST_SUBTITLE : sti == 34 ? ST_CAPTION : sti >= 19 && sti <= 21 ? ST_TOC1 + sti - 19 : ST_NORMAL);
+  if (q->f.list) d97_list(D, &q->f, &D->w.chr[q->mark], &p->pf);
+  p->ef = d97_fmt(D, (int)q->mark, 0);
+  return p;
+}
+/* Header and footer as one line of text with tokens for the fields. */
+static int d97_header(D97 *D, int k, uint8_t *align, uint32_t *look) {
+  const cats_doc *w = &D->w;
+  int base = w->story[CATS_DOC_HEADERS], a, b, i, code = 0, skip = 0, id;
+  Buf t = {0}, in = {0};
+  if (k + 1 > w->nhdr) return 0;
+  a = base + w->hdr[k];
+  b = base + w->hdr[k + 1];
+  if (b > w->n) b = w->n;
+  buf_str(&t, "");
+  buf_str(&in, "");
+  for (i = a; i < b; i++) {
+    uint32_t c = w->text[i];
+    if (c == 19) {
+      code = 1;
+      in.n = 0;
+      buf_str(&in, "");
+    } else if (c == 20 || c == 21) {
+      if (code) {
+        size_t n = t.n;
+        field_token(&t, in.p);
+        skip = t.n > n;
+      }
+      code = 0;
+      if (c == 21) skip = 0;
+    } else if (code) {
+      if (c >= 32) buf_u8(&in, c);
+    } else if (!skip && c >= 32) {
+      if (!*look && c != 32) {
+        CharFmt f = d97_chr(D, &w->chr[w->cf[i]], is_cjk(c));
+        f.va = f.u = f.s = 0;
+        *look = fmt_id(&f) + 1;
+      }
+      buf_u8(&t, c);
+    }
+    else if ((c == 9 || c == 13) && t.n && t.p[t.n - 1] != ' ' && i + 2 < b) buf_str(&t, " ");
+    else if ((c == 1 || c == 8) && w->chr[w->cf[i]].spec) lose(D->d, "ヘッダー/フッターの図や表");
+  }
+  while (t.n && t.p[t.n - 1] == ' ') t.p[--t.n] = 0;
+  for (i = 0; i < w->npar; i++) if (a >= w->par[i].a && a < w->par[i].b) *align = (uint8_t)(w->par[i].f.align == 1 ? AL_CENTER : w->par[i].f.align == 2 ? AL_RIGHT : AL_LEFT);
+  for (i = a; i < b; i++) if (w->text[i] == 19 || w->text[i] >= 32) {                       /* page numbers in a frame of their own */
+      int j;
+      for (j = 0; j < w->npar; j++) if (i >= w->par[j].a && i < w->par[j].b && w->par[j].f.frame) *align = (uint8_t)(w->par[j].f.fx == -4 ? AL_CENTER : w->par[j].f.fx == -8 ? AL_RIGHT : *align);
+      break;
+    }
+  id = t.n ? str_id(t.p) : 0;
+  free(t.p);
+  free(in.p);
+  return id;
+}
+/* Rows with edges of their own become one grid. */
+static int d97_edge(const int32_t *x, int n, int32_t v) {
+  int i;
+  for (i = 0; i < n; i++) if (abs(x[i] - v) <= 12) return i;
+  return -1;
+}
+static int d97_table(D97 *D, int i0, int end) {
+  cats_doc *w = &D->w;
+  Doc *d = D->d;
+  int i, e, k, c, n = 0, depth = 0;
+  int32_t x[MAX_TCOLS + 1];
+  uint16_t link = 0;
+  Buf ins = {0};
+  RTable tb;
+  for (e = i0; e < end && w->par[e].f.in_table; e++) {
+    const cats_doc_row *r = w->par[e].row;
+    if (!r || w->par[e].f.depth > 1) continue;
+    for (k = 0; k <= r->n; k++) if (d97_edge(x, n, r->x[k]) < 0 && n <= MAX_TCOLS) {
+        for (c = n++; c > 0 && x[c - 1] > r->x[k]; c--) x[c] = x[c - 1];
+        x[c] = r->x[k];
+      }
+  }
+  memset(&tb, 0, sizeof tb);
+  if (n > 1) {
+    tb.ngrid = n - 1;
+    for (k = 0; k < n - 1; k++) tb.grid[k] = x[k + 1] - x[k];
+  }
+  for (i = i0; i < e;) {
+    int z = i, cell = 0;
+    while (z < e && !(w->par[z].row && w->par[z].f.depth <= 1)) z++;
+    const cats_doc_row *r = z < e ? w->par[z].row : NULL;
+    if (r && !tb.margin) {
+      tb.margin = 1;
+      for (k = 0; k < 4; k++) tb.pad[k] = r->pad[k] >= 0 ? r->pad[k] : k & 1 ? r->gap : 0;
+      if (n > 0) tb.ind = x[0] + tb.pad[1];
+    }
+    rt_row(&tb);
+    RCell *o = NULL;
+    for (; i < z; i++) {
+      const cats_doc_par *q = &w->par[i];
+      if (q->f.depth > 1) lose(d, "入れ子の表");
+      if (q->f.inner_end) continue;
+      if (!o) {
+        o = rt_cell(&tb);
+        if (r && cell < r->n) {
+          const cats_doc_cell *s = &r->c[cell];
+          int a = d97_edge(x, n, r->x[cell]), b = d97_edge(x, n, r->x[cell + 1]);
+          o->span = a >= 0 && b > a ? b - a : 1;
+          o->shade = s->shade;
+          o->vm = s->vfirst ? 1 : s->vmerge ? 2 : 0;
+          if (s->brc[0].type || s->brc[1].type || s->brc[2].type || (r->brc[4].type && !r->brc[4].none)) tb.borders = 1;
+        }
+      }
+      Para *p = d97_make(D, q);
+      d97_text(D, p, q->a, q->b - 1, &depth, &link, &ins);
+      if (r && cell < r->n && r->c[cell].merged) para_free(p);
+      else rc_add(o, p);
+      if (w->text[q->b - 1] == 7 && q->f.depth <= 1) {
+        cell++;
+        o = NULL;
+      }
+    }
+    if (r && r->header && tb.n == 1) tb.header = 1;
+    i = z < e ? z + 1 : e;
+  }
+  free(ins.p);
+  rt_done(d, &tb, &D->cap);
+  return e > i0 ? e : i0 + 1;
+}
+Doc *doc97_read(const unsigned char *data, size_t size, char *err, size_t ecap) {
+  D97 D;
+  cats_doc *w = &D.w;
+  int i, k, r, depth = 0, main_end;
+  uint16_t link = 0;
+  Buf ins = {0};
+  memset(&D, 0, sizeof D);
+  if ((r = cats_doc_decode(data, size, w)) != CATS_DOC_OK) {
+    if (r == CATS_DOC_ERR_ENCRYPTED) snprintf(err, ecap, "パスワード付きの文書には対応していません");
+    else if (r == CATS_DOC_ERR_OLD) snprintf(err, ecap, "Word 95 以前の文書には対応していません");
+    return NULL;
+  }
+  Doc *d = D.d = start();
+  D.font = xalloc(sizeof *D.font * (size_t)(w->nfont + 1));
+  for (i = 0; i < w->nfont; i++) D.font[i] = (uint16_t)str_id(*w->font[i] ? w->font[i] : "Times New Roman");
+  for (i = 0; i < 3; i++) D.fc[i] = xalloc(sizeof(uint32_t) * (size_t)(w->nchr + 1));
+  if (w->nsec) {
+    const cats_doc_sec *s = &w->sec[0];
+    PageSetup *g = &d->s.pg;
+    if (w->nsec > 1) lose(d, "セクションごとのページ設定");
+    g->w = CLAMP(s->w, 2000, 31680);
+    g->h = CLAMP(s->h, 2000, 31680);
+    g->l = CLAMP(s->left + s->gutter, 0, 15000);
+    g->r = CLAMP(s->right, 0, 15000);
+    g->t = CLAMP(abs(s->top), 0, 15000);
+    g->b = CLAMP(abs(s->bottom), 0, 15000);
+    if (g->l + g->r > g->w - 1000) g->l = g->r = (g->w - 1000) / 2;
+    if (g->t + g->b > g->h - 1000) g->t = g->b = (g->h - 1000) / 2;
+    g->cols = CLAMP(s->cols, 1, 8);
+    g->gap = CLAMP(s->gap, 0, 2880);
+    g->sep = s->sep;
+    while (g->cols > 1 && page_colw(g) < 900) g->cols--;
+    g->grid = s->grid ? CLAMP(s->pitch, 0, 31680) : 0;
+    g->cspace = s->grid == 1 || s->grid == 3 ? s->cspace ? s->cspace : 1 : 0;
+    g->tab = CLAMP(w->deftab, 0, 31680);
+    g->press = w->press > 0;
+    g->bal = g->addsp = 1;
+    g->hd = CLAMP(s->header, 0, 15000);
+    g->fd = CLAMP(s->footer, 0, 15000);
+    g->outdent = 1;
+  }
+  for (i = 0; i < w->nsty; i++) {                                         /* the built-in styles take the look of the file */
+    const cats_doc_style *s = &w->sty[i];
+    k = s->kind != 1 ? -1 : s->sti == 0 ? ST_NORMAL : s->sti <= 3 ? ST_H1 + s->sti - 1 : s->sti == 62 ? ST_TITLE : s->sti == 74 ? ST_SUBTITLE : s->sti == 34 ? ST_CAPTION : s->sti >= 19 && s->sti <= 21 ? ST_TOC1 + s->sti - 19 : -1;
+    if (k < 0) continue;
+    d->s.st[k].cf = d97_chr(&D, &s->chr, 1);
+    d->s.st[k].pf = d97_para(&D, &s->pap);
+    d->s.st[k].pf.style = (uint8_t)k;
+    d->s.st[k].pf.pgbrk = 0;
+  }
+  begin_doc(d);
+  main_end = w->story[1];
+  int end = 0;
+  while (end < w->npar && w->par[end].a < main_end) end++;
+  for (i = 0; i < end;) {
+    const cats_doc_par *q = &w->par[i];
+    if (q->f.in_table) {
+      i = d97_table(&D, i, end);
+      continue;
+    }
+    uint32_t c = w->text[q->b - 1];
+    if (c == 13 && i + 1 < end && !w->par[i + 1].f.in_table) {             /* hidden with its mark: not there at all */
+      for (k = q->a; k < q->b && w->chr[w->cf[k]].hidden; k++) {}
+      if (k == q->b) {
+        lose(d, "隠し文字の設定");
+        i++;
+        continue;
+      }
+    }
+    Para *p = d97_make(&D, q);
+    d97_text(&D, p, q->a, c == 13 || c == 12 || c == 7 ? q->b - 1 : q->b, &depth, &link, &ins);
+    if (c == 12 && i + 1 < end) put_cp(p, '\f', p->ef);
+    push_para(d, p, &D.cap);
+    i++;
+  }
+  if (w->nhdr >= 12) {
+    d->s.hdr = d97_header(&D, 7, &d->s.hal, &d->s.hfmt);
+    d->s.pg.first = w->nsec && w->sec[0].title;
+    int a = w->story[CATS_DOC_HEADERS] + w->hdr[7], b = w->story[CATS_DOC_HEADERS] + w->hdr[8];
+    float sum = 0, asc, h;
+    for (i = 0; i < w->npar; i++) if (w->par[i].a >= a && w->par[i].b < b) {              /* the last mark is not part of it */
+        CharFmt f = d97_chr(&D, &w->chr[w->par[i].mark], 0);
+        if (!word_metrics(f.font, f.b, f.i, &asc, &h)) font_metrics(f.font, f.b, f.i, &asc, &h);
+        sum += h * (float)f.hps / 2;
+      }
+    d->s.pg.hh = (int)(sum * 20 + .5f);
+    d->s.ftr = d97_header(&D, 9, &d->s.fal, &d->s.ffmt);
+  }
+  if (w->story[CATS_DOC_COMMENTS + 1] > w->story[CATS_DOC_COMMENTS]) lose(d, "コメント");
+  free(ins.p);
+  free(D.font);
+  for (i = 0; i < 3; i++) free(D.fc[i]);
+  cats_doc_free(w);
+  return finish(d);
+}
+
 /* ── HTML ──────────────────────────────────────────────────────────── */
 static void b64(Buf *b, const unsigned char *p, int n) {
   static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -5952,6 +7484,7 @@ static void h_para(Buf *b, const Doc *d, const Para *p, const char *tag, int *no
         buf_str(b, "\" alt=\"\">");
       }
     }
+    else if (c->kind == K_SHAPE) {}
     else if (c->kind == K_NOTE) {
       ++*notes;
       buf_fmt(b, "<sup><a href=\"#fn%d\" id=\"fr%d\">%d</a></sup>", *notes, *notes, *notes);
@@ -7769,6 +9302,7 @@ static void md_text(Mw *w, Buf *b, const Para *p, int a, int e, int mode, int bo
     }
     c = C(i);
     nx = i + 1 < n ? C(i + 1) : 0;
+    if (F(i)->kind == K_SHAPE) continue;
     if (F(i)->kind == K_NOTE) {
       Note *t = note_get(F(i)->obj);
       const char *q = t ? t->text : "";
@@ -9351,9 +10885,7 @@ Doc *doc_open(const char *path, char *err, size_t cap) {
     if (!d) d = pages_read((unsigned char *)b.p, b.n, folder, err, cap);
   }
   else if (b.n >= 8 && !memcmp(b.p, "\xD0\xCF\x11\xE0", 4)) {
-    snprintf(err, cap, "旧形式 (.doc) またはパスワード付きの文書には対応していません。.docx で保存し直してください");
-    free(b.p);
-    return NULL;
+    if (!(d = doc97_read((unsigned char *)b.p, b.n, err, cap)) && !*err) snprintf(err, cap, "Word の文書ではないか、壊れているか、パスワードが付いています");
   }
   else if (b.n >= 5 && !memcmp(b.p, "{\\rtf", 5)) d = rtf_read((unsigned char *)b.p, b.n);
   else if (ext_is(path, "html") || ext_is(path, "htm")) d = html_read((unsigned char *)b.p, b.n);
@@ -9495,7 +11027,7 @@ static int glyph_code(Pdf *p, const GRef *g, uint32_t cp) {   /* font * 256 + co
   }
   for (h = (cp * 31u + (uint32_t)g->glyph * 7u + (uint32_t)face_id(g->face) + g->sb * 3u + g->si * 5u) & (uint32_t)(p->hc - 1); p->hash[h]; h = (h + 1) & (uint32_t)(p->hc - 1)) {
     const PG *q = &p->f[p->hash[h] >> 8].g[(p->hash[h] & 255) - 1];
-    if (q->cp == cp && q->g.glyph == g->glyph && q->g.face == g->face && q->g.sb == g->sb && q->g.si == g->si) return p->hash[h];
+    if (q->cp == cp && q->g.glyph == g->glyph && q->g.face == g->face && q->g.sx == g->sx && q->g.sb == g->sb && q->g.si == g->si) return p->hash[h];
   }
   if (!p->nf || p->f[p->nf - 1].n == 255) {
     p->f = xrealloc(p->f, sizeof *p->f * (size_t)(p->nf + 1));
@@ -9522,7 +11054,7 @@ static void put_ch(Pdf *p, uint32_t c, const CharFmt *f, float pt, float x, floa
   int code;
   if (!g.face || c < 32) return;
   code = glyph_code(p, &g, c);
-  buf_fmt(&p->c, "/F%d 1 Tf %.3f 0 0 %.3f %.2f %.2f Tm <%02X> Tj\n", code >> 8, pt, pt, x, p->ph - y, code & 255);
+  buf_fmt(&p->c, "/F%d 1 Tf %.3f 0 0 %.3f %.2f %.2f Tm <%02X> Tj\n", code >> 8, pt * (f->sc ? (float)f->sc / 100 : 1), pt, x + g.dx * pt, p->ph - y, code & 255);
 }
 static void put_str(Pdf *p, const char *s, const CharFmt *f, float pt, float x, float y) {
   int c;
@@ -9600,9 +11132,8 @@ static void draw_line(Pdf *p, const Para *q, const PLine *l, float x, float y, c
   xs = xalloc(sizeof(float) * (size_t)(n + 1));
   memcpy(xs, t, sizeof(float) * (size_t)(n + 1));
   if (label && *label) {
-    CharFmt f = *fmt_get(q->n ? q->t[0].f : q->ef);
+    CharFmt f = label_fmt(q);
     float lx = x + (float)(q->pf.left + q->pf.first) / 20;
-    f.u = f.s = 0;
     put_str(p, label, &f, f.hps / 2.f, lx < x ? x : lx, base);
   }
   for (i = 0; i < n; i = k) {
@@ -9683,16 +11214,11 @@ static void draw_line(Pdf *p, const Para *q, const PLine *l, float x, float y, c
   if (chg && !q->tbl) rect(p, x - 10, y, 1.2f, l->h, 0xC62828);
   free(xs);
 }
-static void hf(Pdf *p, const Layout *L, int id, int al, int page, float y) {
+static void hf(Pdf *p, const Layout *L, int foot, int page) {
   char s[512];
-  CharFmt f = p->d->s.st[ST_NORMAL].cf;
-  float w, x;
-  if (!id) return;
-  expand_tokens(p->d, str_get(id), page + 1, L->npages, s, sizeof s);
-  f.color = 0x4B5563;
-  w = text_width(s, f.font, 9);
-  x = al == AL_CENTER ? L->ml + (L->tw - w) / 2 : al == AL_RIGHT ? L->ml + L->tw - w : L->ml;
-  put_str(p, s, &f, 9, x, y);
+  CharFmt f;
+  float pt, x, y;
+  if (hf_place(p->d, L, foot, page, s, sizeof s, &f, &pt, &x, &y)) put_str(p, s, &f, pt, x, y);
 }
 static void pstr(Buf *o, const char *s) {
   int c;
@@ -9707,6 +11233,39 @@ static void pstr(Buf *o, const char *s) {
   buf_str(o, ">");
 }
 
+static void draw_shape(Pdf *p, const VShape *v) {
+  const Shape *s = shape_get(v->id);
+  Buf *b = &p->c;
+  float x = v->x, y = p->ph - v->y, w = s->w, h = s->h;
+  int f = s->fill != NO_COLOR, l = s->line != NO_COLOR, i;
+  const char *op = f && l ? "B" : f ? "f" : "S";
+  if (s->image) buf_fmt(b, "q %.2f 0 0 %.2f %.2f %.2f cm /I%d Do Q\n", w, h, x, y - h, img_obj(p, image_get(s->image)));
+  if (s->kind != SH_PLAIN && (f || l)) {
+    if (f) color(p, s->fill, 0);
+    if (l) {
+      color(p, s->line, 1);
+      buf_fmt(b, "%.2f w\n", s->lw);
+    }
+    if (s->kind == SH_LINE) {
+      if (l) buf_fmt(b, "%.2f %.2f m %.2f %.2f l S\n", x, s->up ? y - h : y, x + w, s->up ? y : y - h);
+    }
+    else if (s->kind == SH_RECT) buf_fmt(b, "%.2f %.2f %.2f %.2f re %s\n", x, y - h, w, h, op);
+    else {                                                 /* four quarters of a circle and the straight parts between them */
+      float rx = s->kind == SH_OVAL ? w / 2 : (w < h ? w : h) / 6, ry = s->kind == SH_OVAL ? h / 2 : rx, kx = rx * .4477f, ky = ry * .4477f;
+      buf_fmt(b, "%.2f %.2f m %.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c\n", x + rx, y, x + w - rx, y, x + w - kx, y, x + w, y - ky, x + w, y - ry);
+      buf_fmt(b, "%.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c\n", x + w, y - h + ry, x + w, y - h + ky, x + w - kx, y - h, x + w - rx, y - h);
+      buf_fmt(b, "%.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c\n", x + rx, y - h, x + kx, y - h, x, y - h + ky, x, y - h + ry);
+      buf_fmt(b, "%.2f %.2f l %.2f %.2f %.2f %.2f %.2f %.2f c h %s\n", x, y - ry, x, y - ky, x + kx, y, x + rx, y, op);
+    }
+  }
+  if (!s->text) return;
+  const Layout *T = s->text->L;
+  float t = v->y + shape_top(s);
+  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].shade != NO_COLOR) rect(p, v->x + T->b[i].x, t + T->b[i].y, T->b[i].w, T->b[i].h, T->b[i].shade);
+  buf_str(b, "0.5 w 0.2 G\n");
+  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].borders) buf_fmt(b, "%.2f %.2f %.2f %.2f re S\n", v->x + T->b[i].x, p->ph - t - T->b[i].y - T->b[i].h, T->b[i].w, T->b[i].h);
+  for (i = 0; i < T->nv; i++) if (!T->v[i].page) draw_line(p, s->text->s.p[T->v[i].p], vline(s->text, &T->v[i]), v->x + T->v[i].x, t + T->v[i].y, T->v[i].li ? NULL : T->label[T->v[i].p]);
+}
 void pdf_write(Doc *d, Buf *o) {
   Pdf p;
   Layout *L = doc_layout(d);
@@ -9728,6 +11287,7 @@ void pdf_write(Doc *d, Buf *o) {
     p.page = pg;
     p.c.n = 0;
     buf_str(&p.c, "");
+    for (i = 0; i < L->nsh; i++) if (L->sh[i].page == pg && shape_get(L->sh[i].id)->below) draw_shape(&p, &L->sh[i]);
     for (i = 0; i < L->nb; i++) if (L->b[i].page == pg && L->b[i].shade != NO_COLOR) rect(&p, L->b[i].x, L->b[i].y, L->b[i].w, L->b[i].h, L->b[i].shade);
     for (i = L->pv[pg]; i < L->nv; i++) if (L->v[i].page == pg) {
         const VLine *v = &L->v[i];
@@ -9756,8 +11316,9 @@ void pdf_write(Doc *d, Buf *o) {
           y += n->para->lay->l[j].h;
         }
       }
-    hf(&p, L, d->s.hdr, d->s.hal, pg, L->mt * .55f);
-    hf(&p, L, d->s.ftr, d->s.fal, pg, L->ph - (L->ph - L->mt - L->th) * .45f);
+    for (i = 0; i < L->nsh; i++) if (L->sh[i].page == pg && !shape_get(L->sh[i].id)->below) draw_shape(&p, &L->sh[i]);
+    hf(&p, L, 0, pg);
+    hf(&p, L, 1, pg);
     cont[pg] = obj_new(&p);
     pobj[pg] = obj_new(&p);
     obj_stream(&p, cont[pg], "", p.c.p, p.c.n, 1);

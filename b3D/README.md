@@ -37,8 +37,8 @@ The scene above comes from [samples/friends.py](../samples/friends.py).
 - Materials: shader nodes including the Principled BSDF. Values are edited in a list; nodes are rewired from Python
 - Animation: keyframes, parents, constraints (track, copy location, rotation and scale, follow path)
 - Rendering: a CPU path tracer with point, sun, spot and area lights, sky, environment images, depth of field and numbered PNGs
-- Import: glTF / GLB, OBJ, STL, PLY, STEP, FreeCAD (FCStd), bCad
-- Export: GLB, OBJ, STL, PLY, PNG
+- Import: Blender (`.blend` of versions 2.4 to 5), glTF / GLB, VRM, VRoid Studio (`.vroid`, with the `.vrm` it exported under the same name in the same folder), FBX, OBJ, STL, PLY, 3MF, COLLADA (DAE), 3DS, OFF, STEP, FreeCAD (FCStd), bCad
+- Export: GLB, glTF, `.blend`, FBX, OBJ, STL, PLY, 3MF, COLLADA (DAE), OFF, PNG
 
 The `.b3d` format is JSON compressed with gzip (`zcat scene.b3d` shows it), with the numbers of meshes packed. Coordinates of meshes with 4096 vertices or more are rounded to 24 bits, about as fine as in Blender; nothing else is changed. Older, uncompressed `.b3d` files still open, but older versions of b3D cannot open the new ones.
 
@@ -83,6 +83,29 @@ For a skirt around walking legs set `use_fit`: every point stays on the side of 
 
 `bpy.data`, `bpy.context`, `bpy.ops`, `bmesh` and `mathutils` cover the features above. Not every Blender script will run.
 
+### Characters from VRoid Studio
+
+A `.vrm` (0.x and 1.0) opens like any other file: flat, drawn-looking materials with their outlines, one object for each garment, standing with her arms down. b3D has no bones, so the pose and the face are chosen while it is read:
+
+    bpy.ops.import_scene.vrm(filepath="mai.vrm", pose="chest", face={"happy": .3, "aa": .5}, height=1.64)
+    bpy.ops.import_scene.vrm(filepath="mai.vrm", pose={"base": "stand", "head": (0, 20, 0), "rightFingers": (0, 0, 60)})
+
+pose: `t a stand wave chest sit`, or turns in degrees for bones of the VRM standard, about her left, up and the front. `leftFingers`, `rightThumb` and the like turn a whole group. face: the expressions of the VRM standard or the names of single shapes (`Fcl_MTH_Joy`). `outline=False` leaves the lines out; `light` (0 to 1, normally .7) is how much shines by itself. Hair, skirts and sleeves sway by themselves while the animation plays: whatever hangs from the spring bones of the file gets a `CLOTH` modifier. `wind` (m/s, normally 2) is the light breeze that moves them, `sway=False` leaves them still.
+
+The module `vroid` changes the `.vroid` files of VRoid Studio 2 without VRoid Studio: sliders, colors and pictures, and it moves parts from one model to another.
+
+    import vroid
+    m = vroid.VRoid("a.vroid")
+    print(m.dump())                                        # every part with its settings
+    m["Hair"]["OverlayColor"] = "#3e3536"                  # the main color of all hair
+    m["Onepiece"]["SkirtLength"] = 80                      # clothes 0 to 100, body and face 0 to 1
+    m["Shoes"].set_image("MainImage", "shoes.png")
+    m.put(vroid.VRoid("b.vroid")["Iris"])                  # in the place of her own
+    m["Shoes"].save("shoes.vroidcustomitem", name="Shoes") # for the import button of VRoid Studio, or for put()
+    m.save("c.vroid")
+
+`put(part, another=True)` adds a second accessory, and `place(bone, location, rotation, scale)` moves it. To get a `.vrm`, open the `.vroid` in VRoid Studio and export it there. The format is not documented by its makers: keep a copy of your file.
+
 ## Command line
 
     b3d --convert scene.b3d scene.glb scene.png --size 1280x720 --samples 128
@@ -90,7 +113,7 @@ For a skirt around walking legs set `use_fit`: every point stays on the side of 
     b3d --convert scene.b3d cut_####.png --frames 1-96     # many frames, faster than one by one: light found for one is used again for the next (--alone: not)
     b3d --convert scene.b3d scene.png --device cpu         # without the graphics card
 
-With OpenGL 4.3 (Linux and Windows) the graphics cards, all of them, find what the rays hit while the processor computes the materials. The picture is the same. On macOS, phones and the web the processor does it alone. In scripts: `scene.cycles.device = 'CPU'` or `'GPU'` (as it is from the start).
+With OpenGL 4.3 (Linux and Windows) the graphics cards, all of them, do the whole path tracing, node materials included; the processor only prepares the next picture and finishes the last one. The picture is the same. A new kind of material takes a few seconds the first time, while the driver builds the program for it. For films b3D uses one processor thread for each core, for a still all of them; `--threads 24` sets another number (without a graphics card more may be faster). On macOS, phones and the web the processor does it alone. In scripts: `scene.cycles.device = 'CPU'` or `'GPU'` (as it is from the start).
     b3d --info scene.b3d                      # the contents as JSON
     b3d --python script.py --save scene.b3d
     b3d --mcp [scene.b3d]                     # MCP server on standard input and output
@@ -98,11 +121,10 @@ With OpenGL 4.3 (Linux and Windows) the graphics cards, all of them, find what t
 
 ## Not there
 
-- Reading or writing `.blend` files
+- The rest of `.blend`, FBX and COLLADA files: meshes, parents, colors, pictures, mirror and subdivision are carried over; animation, lights, cameras, bones, curves, texts and shader nodes are not. Between b3D and Blender, `.glb` keeps animation, lights and cameras
 - Armatures and skinning, shape keys, rigid bodies, fluids, cloth over arbitrary objects, particles, geometry nodes, grease pencil, compositor, drivers, vertex groups
 - A node graph editor, video files, texture baking
 - More than one UV map or color layer, custom normals, volumes, anisotropy. The displacement and RGB curves nodes have no effect; subsurface scattering is approximated by diffuse reflection
-- glTF export writes `.glb` only
 
 ## Build
 
@@ -111,6 +133,7 @@ With OpenGL 4.3 (Linux and Windows) the graphics cards, all of them, find what t
     make web        # Emscripten; a single file, build/web/b3D.html
     make ios-sim    # Xcode; for a device: make ios IOS_SIGN_IDENTITY=...
     make android ANDROID_SDK_ROOT=... ANDROID_NDK_ROOT=...
+    make install PREFIX=$HOME/.local   # Linux: the b3d command, and .b3d, .vrm, .fbx, .obj, .stl and other 3D files open with it
     make test       # meshes, modifiers, files, human, light (ASan / UBSan)
 
 | | Checked |

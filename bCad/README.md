@@ -37,12 +37,12 @@ Open [samples/bearing-block.bcad](../samples/bearing-block.bcad) and change the 
 - Modeling: holes (counterbored, countersunk), fillet, chamfer, shell, union, cut, intersection, split, move, mirror, linear and circular patterns, work planes
 - Threads: on cylinders and in holes, coarse pitch (M1–M64) or a pitch you specify, right- or left-handed. Either model the shape or only attach the designation
 - Sheet metal: plates from outlines or polylines, flanges from edges (angle, bend radius, relief), and unfolding with a K-factor. Flat patterns include the bend lines
-- Assemblies: insert bcad, STEP, FreeCAD, STL and OBJ files as parts and mate them by faces, circles and axes. Play rotating and sliding motion, check for interference, and list the parts. The parts are stored inside the assembly, so one file is all you need to hand over
+- Assemblies: insert bcad, STEP, FreeCAD and mesh files (STL, OBJ …) as parts and mate them by faces, circles and axes. Play rotating and sliding motion, check for interference, and list the parts. The parts are stored inside the assembly, so one file is all you need to hand over
 - Drawings: front, top, right, isometric and section views with automatic dimensions. Click to add dimensions and notes, drag to move them. The values follow when the shape changes. Threads are drawn with simplified thin lines, and assemblies get a parts list and balloons
 - Parameters: named values and expressions (`幅 / 2 + 5 mm`, `sin(30 deg) * 10`), in mm or inches
 - Inspection: sections, mass, volume, center of gravity, transparency, wireframe and perspective
-- Import: bcad, STEP (including part names, colors and assembly positions), FreeCAD (FCStd), BRep, STL, OBJ and DXF
-- Export: STEP, STL, 3MF, OBJ, GLB, PNG, DXF (sketches) and drawings (PDF, SVG, DXF, PNG)
+- Import: bcad, STEP (including part names, colors and assembly positions), FreeCAD (FCStd), BRep, DXF, and meshes: STL, 3MF, OBJ, glTF / GLB, FBX, COLLADA (DAE), 3DS, Blender (`.blend`), PLY and OFF
+- Export: STEP, STL, 3MF, OBJ, glTF / GLB, FBX, COLLADA (DAE), `.blend`, PLY, OFF, PNG, DXF (sketches) and drawings (PDF, SVG, DXF, PNG). A mesh of more than 50,000 flat pieces goes into STEP as triangles (AP242), which keeps the file about as small as STL; programs that only read faces with edges need a coarser mesh
 
 Planes, cylinders, cones, spheres and tori in STEP files remain those surfaces in other CAD programs. Lofts, sweeps and the sides of splines and text become collections of small planes. Adjoining round faces may also be split into planes.
 Internally, curved surfaces are triangles within 5 µm of the arc.

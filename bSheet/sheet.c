@@ -27,6 +27,7 @@
 /* ── memory ──────────────────────────────────────────────────────────── */
 #include "../common/buf.h"
 #include "../common/deflate.h"
+#include "../common/cats_xls.h"
 static void oom(void) {
   fputs("bsheet: out of memory\n", stderr);
   abort();
@@ -159,6 +160,21 @@ const char *err_name(int e) {
 }
 
 /* ── styles ──────────────────────────────────────────────────────────── */
+/* Names of fonts are kept for the life of the program. */
+static char **g_fontname;
+static int g_nfontname;
+int font_id(const char *name) {
+  if (!name || !*name) return 0;
+  for (int i = 0; i < g_nfontname; i++) if (!strcmp(g_fontname[i], name)) return i + 1;
+  if (g_nfontname == 65535) return 0;
+  g_fontname = xrealloc(g_fontname, sizeof *g_fontname * (size_t)(g_nfontname + 1));
+  size_t n = strlen(name) + 1;
+  g_fontname[g_nfontname] = memcpy(xmalloc(n), name, n);
+  return ++g_nfontname;
+}
+const char *font_name(int id) {
+  return id > 0 && id <= g_nfontname ? g_fontname[id - 1] : "";
+}
 Style style_default(void) {
   Style s;
   memset(&s, 0, sizeof s);
@@ -195,6 +211,8 @@ int style_intern(Book *b, const Style *in) {
   SF(size);
   SF(unlocked);
   SF(conceal);
+  SF(shrink);
+  SF(font);
   memcpy(s.bcolor, in->bcolor, sizeof s.bcolor);
   memcpy(s.border, in->border, sizeof s.border);
   if (strcmp(in->fmt, "General")) memcpy(s.fmt, in->fmt, strnlen(in->fmt, sizeof s.fmt - 1));
@@ -851,7 +869,7 @@ int book_rename_sheet(Book *b, int at, const char *name) {
   if (!n || n >= sizeof b->sheets[0]->name || strpbrk(name, "[]:*?/\\") || name[0] == '\'' || name[n - 1] == '\'') return 0;
   Sheet *dup = book_sheet_named(b, name, n);
   if (dup && dup != b->sheets[at]) return 0;
-  char old[64];
+  char old[sizeof b->sheets[0]->name];
   snprintf(old, sizeof old, "%s", b->sheets[at]->name);
   struct RenameUd u = { old, name };
   each_formula(b, rename_cb, &u, 1);
@@ -952,9 +970,9 @@ int col_width(const Sheet *s, int c) {
   return s->cols[c].hidden ? 0 : s->cols[c].w ? s->cols[c].w : def_width(s);
 }
 int row_height(const Sheet *s, int r) {
-  if (r >= s->nrows) return DEF_ROWH;
+  if (r >= s->nrows) return def_height(s);
   const RowInfo *i = &s->rows[r];
-  return i->hidden || i->filtered ? 0 : i->h ? i->h : DEF_ROWH;
+  return i->hidden || i->filtered ? 0 : i->h ? i->h : def_height(s);
 }
 
 void rows_changed(Sheet *s) {
@@ -979,7 +997,7 @@ double row_top(const Sheet *s, int r) {
   if (k >= s->nry) {
     from = s->nry * 64;
     k = s->nry - 1;
-    y = s->ry[k] + (double)(r - from) * DEF_ROWH;
+    y = s->ry[k] + (double)(r - from) * def_height(s);
     for (int i = k * 64; i < from; i++) y += row_height(s, i);
     return y;
   }
@@ -1002,7 +1020,7 @@ int row_at_y(const Sheet *s, double y) {
     if (y < h) return r;
     y -= h;
   }
-  y = s->nry * 64 + floor(y / DEF_ROWH);
+  y = s->nry * 64 + floor(y / def_height(s));
   return y < MAX_ROWS ? (int)y : MAX_ROWS - 1;
 }
 
@@ -1230,6 +1248,28 @@ Range used_range(const Sheet *s) {
       if (!x || (x->v.t == T_EMPTY && !x->x.f)) continue;
       if (r > g.r1) g.r1 = r;
       if (c > g.c1) g.c1 = c;
+    }
+  return g;
+}
+Range print_range(const Sheet *s) {
+  Range g = used_range(s);
+  uint8_t *look = xcalloc((size_t)s->b->nstyle + 1, 1);
+  for (int i = 0; i < s->b->nstyle; i++) {
+    const Style *q = &s->b->styles[i];
+    look[i] = q->border[0] || q->border[1] || q->border[2] || q->border[3] || q->fill != NO_COLOR;
+  }
+  for (int c = 0; c < s->ncc; c++) for (int p = 0; p < s->cc[c].npg; p++) if (s->cc[c].pg[p]) for (int k = 0; k < 64; k++) {
+          const Blk *b = s->cc[c].pg[p][k];
+          for (int i = 0; b && i < 16; i++) if (b->c[i].flags & CF_USED && b->c[i].st < s->b->nstyle && look[b->c[i].st]) {
+              int r = p << 10 | k << 4 | i;
+              if (r > g.r1) g.r1 = r;
+              if (c > g.c1) g.c1 = c;
+            }
+        }
+  free(look);
+  for (int i = 0; i < s->nmerge; i++) if (s->merges[i].r0 <= g.r1 && s->merges[i].c0 <= g.c1) {
+      if (s->merges[i].r1 > g.r1) g.r1 = s->merges[i].r1;
+      if (s->merges[i].c1 > g.c1) g.c1 = s->merges[i].c1;
     }
   return g;
 }
@@ -1548,7 +1588,7 @@ static void shift_cells(Book *b, Sheet *s, int is_row, int at, int n) {
   }
   for (int i = 0; i < s->nchart + s->npic; i++) {
     double *q = i < s->nchart ? (is_row ? &s->charts[i].y : &s->charts[i].x) : is_row ? &s->pics[i - s->nchart].y : &s->pics[i - s->nchart].x;
-    if (n > 0 && *q >= px0) *q += n * (is_row ? DEF_ROWH : def_width(s));
+    if (n > 0 && *q >= px0) *q += n * (is_row ? def_height(s) : def_width(s));
     if (n < 0 && *q >= px1) *q -= px1 - px0;
     else if (n < 0 && *q > px0) *q = px0;
   }
@@ -9243,9 +9283,19 @@ static const char *rel_of(const Rels *r, const char *id) {
 static const char *const g_builtin[50] = { "", "0", "0.00", "#,##0", "#,##0.00", 0, 0, 0, 0, "0%", "0.00%", "0.00E+00", "# ?/?", "# ?\?/?\?", "yyyy/m/d", "d-mmm-yy", "d-mmm", "mmm-yy", "h:mm AM/PM", "h:mm:ss AM/PM", "h:mm", "h:mm:ss", "yyyy/m/d h:mm",
                                            [37] = "#,##0;(#,##0)", [38] = "#,##0;[Red](#,##0)", [39] = "#,##0.00;(#,##0.00)", [40] = "#,##0.00;[Red](#,##0.00)", [45] = "mm:ss", [46] = "[h]:mm:ss", [47] = "mm:ss.0", [48] = "##0.0E+0", [49] = "@"
                                          };
+/* The numbers from 27 on mean something else in every language; these are the Japanese ones. Only read, never written. */
+static const char *builtin_fmt(int id) {
+#define JA_ERA "[$-411]ggge\"年\"m\"月\"d\"日\""
+#define JA_YM "yyyy\"年\"m\"月\""
+#define JA_MD "m\"月\"d\"日\""
+  static const char *const a[10] = { "[$-411]ge.m.d", JA_ERA, JA_ERA, "m/d/yy", JA_YM "d\"日\"", "h\"時\"mm\"分\"", "h\"時\"mm\"分\"ss\"秒\"", JA_YM, JA_MD, "[$-411]ge.m.d" },
+                           *const c[9] = { "[$-411]ge.m.d", JA_ERA, JA_YM, JA_MD, JA_ERA, JA_YM, JA_MD, "[$-411]ge.m.d", JA_ERA };
+  return id < 1 || id > 58 ? NULL : id >= 50 ? c[id - 50] : id >= 27 && id <= 36 ? a[id - 27] : g_builtin[id];
+}
 typedef struct {
   uint32_t color, fill, bcolor[4];
   uint8_t border[4], bold, italic, underline, strike;
+  uint16_t font;
   float size;
   char fmt[64];
 } Xf;
@@ -9257,6 +9307,8 @@ typedef struct {
   int nss;
   int *xf, nxf;                  /* cellXfs index -> style */
   int digit;                     /* px of a digit in the first font: the unit of column widths */
+  uint8_t ms;                    /* it is one of the MS fonts at 11 pt, whose rows are 18 px high */
+  float paper;                   /* what is left of it on paper, where nothing is rounded to pixels; 0 = all */
   Xf *dxf;
   int ndxf;
   int d1904;
@@ -9321,20 +9373,23 @@ static void theme_read(Rd *R) {
   }
   free(t);
 }
-/* Column widths count digits of the workbook's first font. As in the Japanese Excel, a theme font stands for 游ゴシック. */
-static float digit_em(Xml *x, float now) {
+static float font_em(const char *name) {                    /* width of its digits */
   static const struct {
     const char *name;
     float em;
   } F[] = { {"Arial", .556f}, {"Times New Roman", .5f}, {"ＭＳ Ｐゴシック", .5455f}, {"ＭＳ ゴシック", .5455f}, {"游ゴシック", .5455f}, {"Yu Gothic", .5455f}, {"Meiryo UI", .58f}, {"メイリオ", .6f}, {"Meiryo", .6f} };
+  for (size_t i = 0; i < sizeof F / sizeof *F; i++) if (!strcmp(name, F[i].name)) return F[i].em;
+  return (unsigned char)*name >= 0x80 ? .5455f : .507f;             /* digits of a Japanese font: about half its size */
+}
+/* Column widths count digits of the workbook's first font. As in the Japanese Excel, a theme font stands for 游ゴシック. */
+static float digit_em(Xml *x, float now) {
   char v[128];
   if (!attr(x, "val", v, sizeof v)) return now;
   if (tag_is(x, "scheme")) {
     if (strcmp(v, "minor") && strcmp(v, "major")) return now;
     return .5455f;
   }
-  for (size_t i = 0; i < sizeof F / sizeof *F; i++) if (!strcmp(v, F[i].name)) return F[i].em;
-  return .507f;
+  return font_em(v);
 }
 static void styles_read(Rd *R, const char *path) {
   char *t = zip_get(&R->z, path, NULL), v[512];
@@ -9378,6 +9433,7 @@ static void styles_read(Rd *R, const char *path) {
       continue;
     }
     if (sec == 1 && nfont == 1 && (tag_is(&x, "name") || tag_is(&x, "scheme"))) em = digit_em(&x, em);
+    if (sec == 1 && nfont && tag_is(&x, "name") && attr(&x, "val", v, sizeof v)) font[nfont - 1].font = (uint16_t)font_id(v);
     if (sec == 1 && tag_is(&x, "font")) PUSH(font, nfont);
     else if (sec == 2 && tag_is(&x, "fill")) PUSH(fill, nfill);
     else if (sec == 3 && tag_is(&x, "border")) PUSH(bord, nbord);
@@ -9394,13 +9450,14 @@ static void styles_read(Rd *R, const char *path) {
           st.strike = q->strike;
           if (q->size) st.size = q->size;
           st.color = q->color == 0 ? st.color : q->color;
+          st.font = q->font;
         }
         if (l >= 0 && l < nfill) st.fill = fill[l].fill;
         if (b >= 0 && b < nbord) {
           memcpy(st.border, bord[b].border, 4);
           memcpy(st.bcolor, bord[b].bcolor, sizeof st.bcolor);
         }
-        if (n > 0 && n < 50 && g_builtin[n]) fmt_store(st.fmt, g_builtin[n]);
+        if (builtin_fmt(n)) fmt_store(st.fmt, builtin_fmt(n));
         for (int i = 0; i < nnf; i++) if (nf[i].id == n) strcpy(st.fmt, nf[i].f);
       } else if (tag_is(&x, "protection")) {
         st.unlocked = !attr_bool(&x, "locked", 1);
@@ -9412,6 +9469,7 @@ static void styles_read(Rd *R, const char *path) {
         attr(&x, "vertical", v, sizeof v);
         st.valign = !strcmp(v, "center") ? VA_MIDDLE : !strcmp(v, "top") ? VA_TOP : VA_BOTTOM;
         st.wrap = (uint8_t)attr_bool(&x, "wrapText", 0);
+        st.shrink = (uint8_t)attr_bool(&x, "shrinkToFit", 0);
         double in = attr_num(&x, "indent", 0);
         st.indent = (uint8_t)(in < 0 ? 0 : in > 15 ? 15 : in);
       }
@@ -9444,7 +9502,7 @@ static void styles_read(Rd *R, const char *path) {
     else if (tag_is(&x, "left") || tag_is(&x, "right") || tag_is(&x, "top") || tag_is(&x, "bottom")) {
       side = *x.tag == 'l' ? SIDE_L : *x.tag == 'r' ? SIDE_R : *x.tag == 't' ? SIDE_T : SIDE_B;
       attr(&x, "style", v, sizeof v);
-      cur->border[side] = !*v || !strcmp(v, "none") ? BS_NONE : !strncmp(v, "medium", 6) ? BS_MEDIUM : !strcmp(v, "thick") ? BS_THICK : !strcmp(v, "double") ? BS_DOUBLE : strstr(v, "ash") || strstr(v, "ott") ? BS_DASHED : BS_THIN;
+      cur->border[side] = !*v || !strcmp(v, "none") ? BS_NONE : !strncmp(v, "medium", 6) ? BS_MEDIUM : !strcmp(v, "thick") ? BS_THICK : !strcmp(v, "double") ? BS_DOUBLE : !strcmp(v, "hair") ? BS_HAIR : strstr(v, "ash") || strstr(v, "ott") ? BS_DASHED : BS_THIN;
     } else if (tag_is(&x, "diagonal")) side = -1;
     else if (tag_is(&x, "color")) {
       uint32_t c = color_of(R, &x);
@@ -9455,7 +9513,12 @@ static void styles_read(Rd *R, const char *path) {
     }
   }
 #undef PUSH
-  if (nfont) R->digit = (int)fmaxf(em * (font[0].size ? font[0].size : 11) * 4 / 3 + .55f, 1);
+  if (nfont) {
+    float px = em * (font[0].size ? font[0].size : 11) * 4 / 3;
+    R->digit = (int)fmaxf(px + .55f, 1);
+    R->ms = (!font[0].size || font[0].size == 11) && !strncmp(font_name(font[0].font), "ＭＳ ", 7);
+    if (em == .5455f) R->paper = fminf(px * .9205f / (float)R->digit, 1);        /* Japanese fonts: a digit is half an em wide; measured */
+  }
   free(t);
   free(nf);
   free(font);
@@ -9946,7 +10009,7 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
   int nfin = 0;
   CondRule k;
   int kon = 0, nf = 0, ncol = 0, prio = 0, *prios = NULL;
-  int r = -1, c = -1, st = 0, txt = 0, isf = 0, si = -1, cell = 0, skipf = 0;
+  int r = -1, c = -1, st = 0, txt = 0, isf = 0, si = -1, cell = 0, skipf = 0, brk = 0;
   struct {
     int on;
     Valid v;
@@ -9980,9 +10043,9 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
         }
         double ht = attr_num(&x, "ht", 0);
         int hid = attr_bool(&x, "hidden", 0), cs = attr_bool(&x, "customFormat", 0) ? (int)attr_num(&x, "s", 0) : 0;
-        if ((ht > 0 && attr_bool(&x, "customHeight", 0)) || hid || (cs > 0 && cs < R->nxf && R->xf[cs])) {
+        if (ht > 0 || hid || (cs > 0 && cs < R->nxf && R->xf[cs])) {
           RowInfo *i = row_info(s, r, 1);
-          if (ht > 0 && ht < 410 && attr_bool(&x, "customHeight", 0)) i->h = (int)(ht / 0.75 + 0.5);
+          if (ht > 0 && ht < 410 && (int)(ht / 0.75 + 0.5) != def_height(s)) i->h = (int)((i->exact = (float)(ht / 0.75)) + 0.5f);
           i->hidden = (uint8_t)hid;
           if (cs > 0 && cs < R->nxf) i->st = (uint16_t)R->xf[cs];
         }
@@ -10019,16 +10082,18 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
       else if (tag_is(&x, "col") && ncol < 100000) {
         int a = (int)attr_num(&x, "min", 1) - 1, z = (int)attr_num(&x, "max", 1) - 1, cs = (int)attr_num(&x, "style", 0), hid = attr_bool(&x, "hidden", 0);
         double w = attr_num(&x, "width", 0);
-        int custom = attr_bool(&x, "customWidth", 0) || hid;
+        int custom = attr_bool(&x, "customWidth", 0) || hid || (w > 0 && w < 256 && (int)(w * R->digit + 0.5) != def_width(s));   /* some programs leave the mark out */
         if (z >= MAX_COLS) z = MAX_COLS - 1;
         if (custom || (cs > 0 && cs < R->nxf && R->xf[cs])) for (int i = a < 0 ? 0 : a; i <= z; i++, ncol++) {
             ColInfo *q = col_info(s, i, 1);
-            if (custom && w > 0 && w < 256) q->w = (int)(w * R->digit + 0.5);
+            if (custom && w > 0 && w < 256) q->w = (int)((q->exact = (float)(w * R->digit)) + 0.5f);
             q->hidden = (uint8_t)hid;
             if (cs > 0 && cs < R->nxf) q->st = (uint16_t)R->xf[cs];
           }
       } else if (tag_is(&x, "sheetFormatPr")) {
         double w = attr_num(&x, "defaultColWidth", 0);
+        double dh = attr_num(&x, "defaultRowHeight", 0);
+        if (dh >= 3 && dh < 410) s->defh = R->ms && !attr_bool(&x, "customHeight", 0) ? DEF_ROWH - 2 : (int)(dh / 0.75 + 0.5);
         s->defw = w > 0 && w < 256 ? (int)(w * R->digit + 0.5) : (R->digit * 8 + 12) / 8 * 8;
       } else if (tag_is(&x, "sheetView")) s->gridlines = attr_bool(&x, "showGridLines", 1);
       else if (tag_is(&x, "pane") && attr(&x, "state", v, sizeof v) && !strncmp(v, "frozen", 6)) {
@@ -10167,10 +10232,18 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
         if (attr(&x, "codeName", v, sizeof v)) s->code = str_ref(v);
       }
       else if (tag_is(&x, "pageSetUpPr")) s->page.fit = (uint8_t)attr_bool(&x, "fitToPage", 0);
+      else if (tag_is(&x, "rowBreaks")) brk = 1;
+      else if (tag_is(&x, "colBreaks")) brk = 2;
+      else if (tag_is(&x, "brk")) {
+        double q = attr_num(&x, "id", 0);
+        if (brk == 1 && q > 0 && q < MAX_ROWS) row_info(s, (int)q, 1)->brk = 1;
+        if (brk == 2 && q > 0 && q < MAX_COLS) col_info(s, (int)q, 1)->brk = 1;
+      }
       else if (tag_is(&x, "printOptions")) {
         s->page.grid = (uint8_t)attr_bool(&x, "gridLines", 0);
         s->page.heads = (uint8_t)attr_bool(&x, "headings", 0);
         s->page.center = (uint8_t)attr_bool(&x, "horizontalCentered", 0);
+        s->page.middle = (uint8_t)attr_bool(&x, "verticalCentered", 0);
       }
       else if (tag_is(&x, "pageMargins")) {
         static const char *const m[] = { "left", "right", "top", "bottom" };
@@ -10353,15 +10426,280 @@ static void sheet_read(Rd *R, Sheet *s, const char *path) {
   rels_free(&rl);
   free(t);
 }
+/* ==== files: old Excel workbooks (.xls) ============================= */
+static uint32_t xls_mix(uint32_t a, uint32_t b, int part) {      /* part of 16 of a on b */
+  uint32_t o = 0;
+  for (int i = 16; i >= 0; i -= 8) o |= (((a >> i & 255) * (uint32_t)part + (b >> i & 255) * (uint32_t)(16 - part) + 8) / 16) << i;
+  return o;
+}
+static Style xls_style(const cats_xls *x, const cats_xls_xf *f) {
+  static const uint8_t bs[14] = { BS_NONE, BS_THIN, BS_MEDIUM, BS_DASHED, BS_DASHED, BS_THICK, BS_DOUBLE, BS_HAIR, BS_MEDIUM, BS_DASHED, BS_MEDIUM, BS_DASHED, BS_MEDIUM, BS_DASHED };
+  static const uint8_t ink[19] = { 0, 16, 8, 12, 4, 8, 8, 8, 8, 8, 12, 4, 4, 4, 4, 4, 6, 2, 1 };
+  Style st = style_default();
+  const char *nf = cats_xls_format(x, f->fmt);
+  if (!nf) nf = builtin_fmt(f->fmt);
+  if (nf) fmt_store(st.fmt, nf);
+  if (f->font >= 0 && f->font < x->nfont) {
+    const cats_xls_font *q = &x->font[f->font];
+    st.font = (uint16_t)font_id(q->name);
+    st.bold = q->bold;
+    st.italic = q->italic;
+    st.underline = q->under != 0;
+    st.strike = q->strike;
+    if (q->size >= 20 && q->size <= 8180) st.size = (float)q->size / 20;
+    if (q->color && q->color != CATS_XLS_AUTO) st.color = q->color;
+  }
+  if (f->pattern == 1) st.fill = f->fg == CATS_XLS_AUTO ? 0 : f->fg;
+  else if (f->pattern && f->pattern < 19) st.fill = xls_mix(f->fg == CATS_XLS_AUTO ? 0 : f->fg, f->bg == CATS_XLS_AUTO ? 0xFFFFFF : f->bg, ink[f->pattern]);
+  for (int i = 0; i < 4; i++) {                                  /* both count left, right, top, bottom */
+    st.border[i] = f->border[i] < 14 ? bs[f->border[i]] : BS_THIN;
+    st.bcolor[i] = f->bcolor[i] == CATS_XLS_AUTO ? 0 : f->bcolor[i];
+  }
+  st.halign = f->halign == 1 ? HA_LEFT : f->halign == 2 || f->halign == 6 ? HA_CENTER : f->halign == 3 ? HA_RIGHT : HA_GENERAL;
+  st.valign = f->valign == 0 ? VA_TOP : f->valign == 1 ? VA_MIDDLE : VA_BOTTOM;
+  st.wrap = f->wrap;
+  st.shrink = f->shrink;
+  st.indent = f->indent;
+  st.unlocked = !f->locked;
+  st.conceal = f->hidden;
+  return st;
+}
+static Range xls_range(const cats_xls_range *g) {
+  return mk_range(g->r0 < g->r1 ? g->r0 : g->r1, g->c0 < g->c1 ? g->c0 : g->c1, g->r0 < g->r1 ? g->r1 : g->r0, g->c0 < g->c1 ? g->c1 : g->c0);
+}
+static void xls_cond(Book *b, Sheet *s, const cats_xls_cond *q) {
+  static const int8_t ty[9] = { -1, CR_BETWEEN, CR_FORMULA, CR_EQ, CR_NE, CR_GT, CR_LT, CR_GE, CR_LE };
+  CondRule k;
+  memset(&k, 0, sizeof k);
+  k.g = xls_range(&q->g);
+  k.color = q->color;
+  k.fill = q->fill;
+  k.rank = 10;
+  k.type = q->type == 2 ? CR_FORMULA : q->op < 9 ? ty[q->op] : -1;
+  int dr = k.g.r0 - q->r, dc = k.g.c0 - q->c, two = q->type == 1 && q->op < 3;
+  char *f = q->f1 ? formula_shift(q->f1, dr, dc) : NULL, *z = q->f2 ? formula_shift(q->f2, dr, dc) : NULL;
+  int n = -1;
+  if (k.type >= 0 && f && (z || !two)) {
+    if (q->type == 1 && q->op == 2) {                            /* outside of two values */
+      char at[24];
+      ref_text(at, sizeof at, mk_range(k.g.r0, k.g.c0, k.g.r0, k.g.c0), NULL, 1);
+      n = snprintf(k.f1, sizeof k.f1, "OR(%s<%s,%s>%s)", at, f, at, z);
+    } else {
+      n = snprintf(k.f1, sizeof k.f1, "%s", f);
+      if (two && snprintf(k.f2, sizeof k.f2, "%s", z) >= (int)sizeof k.f2) n = -1;
+    }
+  }
+  free(f);
+  free(z);
+  if (n < 0 || n >= (int)sizeof k.f1) {
+    lost(b, "some conditional formats");
+    return;
+  }
+  s->conds = xrealloc(s->conds, sizeof(CondRule) * (size_t)(s->ncond + 1));
+  s->conds[s->ncond++] = k;
+}
+static void xls_sheet(const cats_xls *x, const cats_xls_sheet *q, Sheet *s, const int *xf, int digit) {
+#define XF(i) ((i) >= 0 && (i) < x->nxf ? (uint16_t)xf[i] : 0)
+  Book *b = s->b;
+  s->defw = q->stdw ? (int)(q->stdw / 256. * digit + .5) : (digit * (q->defw > 0 && q->defw < 256 ? q->defw : 8) + 12) / 8 * 8;
+  if (q->defh >= 60 && q->defh < 8200) s->defh = (int)(q->defh / 15. + .5);
+  for (int i = 0; i < q->ncol; i++) {
+    const cats_xls_col *k = &q->col[i];
+    int w = (int)(k->width / 256. * digit + .5);
+    if (w != def_width(s) || k->hidden || XF(k->xf)) for (int c = k->c0; c <= k->c1; c++) {
+        ColInfo *o = col_info(s, c, 1);
+        if (w > 0 && w != def_width(s)) o->w = w, o->exact = (float)(k->width / 256. * digit);
+        o->hidden = (uint8_t)(k->hidden || !w);
+        o->st = XF(k->xf);
+      }
+  }
+  for (int i = 0; i < q->nrow; i++) {
+    const cats_xls_row *k = &q->row[i];
+    int h = (int)(k->height / 15. + .5);
+    if ((h == def_height(s) || !h) && !k->hidden && !XF(k->xf)) continue;
+    RowInfo *o = row_info(s, k->r, 1);
+    if (h > 0 && h < 547 && h != def_height(s)) o->h = h, o->exact = (float)k->height / 15;
+    o->hidden = k->hidden;
+    o->st = XF(k->xf);
+  }
+  rows_changed(s);
+  for (int i = 0; i < q->ncell; i++) {
+    const cats_xls_cell *k = &q->cell[i];
+    int st = XF(k->xf);
+    Fml *fo = k->f ? fml_make(k->f, k->r, k->c) : NULL;
+    if (fo && (fml_ast(fo), fo->bad)) {
+      fml_unref(fo);
+      fo = NULL;
+    }
+    if (!fo && (k->f || k->nof)) lost(b, "formulas this app cannot read (kept as values)");
+    if (fo) cell_put_fml(s, k->r, k->c, fo);
+    else if (!k->arr || k->f || k->nof) {                        /* the rest of an array formula is filled by its first cell */
+      Val v = v_empty();
+      if (k->type == CATS_XLS_NUM && isfinite(k->n)) v = v_num(k->n + (x->d1904 && fmt_is_date(b->styles[st].fmt) ? 1462 : 0));
+      else if (k->type == CATS_XLS_BOOL) v = v_bool(k->n != 0);
+      else if (k->type == CATS_XLS_STR && k->s && *k->s) v = v_str(k->s);
+      else if (k->type == CATS_XLS_ERR) {
+        v = v_err(E_VALUE);
+        for (int e = 1; e < E_COUNT; e++) if (!strcmp(cats_xls_error((int)k->n), err_name(e))) v = v_err(e);
+      }
+      if (v.t != T_EMPTY) cell_set_val(s, k->r, k->c, v);
+    }
+    if (st || cell_get(s, k->r, k->c) || cell_style_id(s, k->r, k->c)) cell_make(s, k->r, k->c)->st = (uint16_t)st;
+  }
+#undef XF
+  if (q->nmerge) s->merges = xmalloc(sizeof(Range) * (size_t)q->nmerge);
+  for (int i = 0; i < q->nmerge; i++) {
+    Range g = xls_range(&q->merge[i]);
+    if (g.c1 < MAX_COLS) s->merges[s->nmerge++] = g;
+  }
+  for (int i = 0; i < q->nlink; i++) {
+    s->links = xrealloc(s->links, sizeof(Link) * (size_t)(s->nlink + 1));
+    s->links[s->nlink++] = (Link) {
+      xls_range(&q->link[i].g), str_ref(q->link[i].url)
+    };
+  }
+  for (int i = 0; i < q->nnote; i++) note_set(s, q->note[i].r, q->note[i].c, q->note[i].author, q->note[i].text);
+  for (int i = 0; i < q->ncond; i++) xls_cond(b, s, &q->cond[i]);
+  for (int i = 0; i < q->nvalid; i++) {
+    const cats_xls_valid *k = &q->valid[i];
+    Range g = xls_range(&k->g);
+    if (k->type > 7 || k->op > 7) continue;
+    char *f1 = formula_shift(k->f1 ? k->f1 : "", g.r0 - k->r, g.c0 - k->c), *f2 = formula_shift(k->f2 ? k->f2 : "", g.r0 - k->r, g.c0 - k->c);
+    valid_push(s, (Valid) {
+      g, (uint8_t)k->type, (uint8_t)k->op, k->blank, k->nodrop, (uint8_t)(k->level > 3 ? 0 : k->level), f1, f2, k->t[0], k->t[1], k->t[2], k->t[3]
+    });
+    free(f1);
+    free(f2);
+  }
+  for (int i = 0; i < q->npic; i++) {
+    const cats_xls_pic *k = &q->pic[i];
+    int iw, ih, c0 = (int)k->c0, r0 = (int)k->r0, c1 = (int)k->c1, r1 = (int)k->r1;
+    const char *kd = image_kind(k->p, k->n, &iw, &ih);
+    double px = col_x(s, c0) + (k->c0 - c0) * col_width(s, c0), py = row_y(s, r0) + (k->r0 - r0) * row_height(s, r0);
+    double w = col_x(s, c1) + (k->c1 - c1) * col_width(s, c1) - px, h = row_y(s, r1) + (k->r1 - r1) * row_height(s, r1) - py;
+    if (kd) pic_add(s, blob_new(k->p, k->n, kd), px, py, w > 1 && w < 1e5 ? w : iw, h > 1 && h < 1e5 ? h : ih);
+    else lost(b, "some images");
+  }
+  s->gridlines = !q->nogrid;
+  s->tab = q->tab;
+  if (q->frozen) {
+    s->frozen_r = q->frow < 200 ? q->frow : 0;
+    s->frozen_c = q->fcol < 100 ? q->fcol : 0;
+  }
+  s->cur_r = s->anc_r = q->crow;
+  s->cur_c = s->anc_c = q->ccol;
+  PageSetup *p = &s->page;
+  p->paper = q->paper ? q->paper : 1;                            /* none set: Letter, as the format says */
+  p->scale = q->scale < 10 || q->scale > 400 ? 100 : q->scale;
+  p->fit_w = q->fitw;
+  p->fit_h = q->fith;
+  p->fit = q->fit;
+  p->landscape = q->landscape;
+  p->grid = q->pgrid;
+  p->heads = q->pheads;
+  p->center = q->center;
+  p->middle = q->middle;
+  for (int i = 0; i < q->nbrk; i++) {
+    int at = q->brk[i];
+    if (at > 0 && at < MAX_ROWS) row_info(s, at, 1)->brk = 1;
+    else if (at < 0 && -at < MAX_COLS) col_info(s, -at, 1)->brk = 1;
+  }
+  for (int i = 0; i < 4; i++) p->margin[i] = q->margin[i] >= 0 && q->margin[i] < 5 ? q->margin[i] : .7;
+  if (q->protect) {
+    s->prot.on = 1;
+    s->prot.deny = PR_DEFAULT;
+    if (q->password) snprintf(s->prot.hash, sizeof s->prot.hash, "%04X", (unsigned)q->password & 0xFFFF);
+  }
+}
+static Book *xls_read(const void *data, size_t n, char *err, size_t errcap) {
+  cats_xls x;
+  int e = cats_xls_decode(data, n, &x);
+  if (e != CATS_XLS_OK) {
+    snprintf(err, errcap, "%s", e == CATS_XLS_ERR_OLD ? "Workbooks of Excel 95 and older are not supported." : e == CATS_XLS_ERR_DAMAGED ? "The workbook is damaged." :
+             e == CATS_XLS_ERR_ENCRYPTED ? "Password-protected workbooks are not supported." : "This is not an Excel workbook, or it is protected with a password.");
+    return NULL;
+  }
+  Book *b = book_new(0);
+  Sheet **sh = xcalloc((size_t)x.nsheet, sizeof *sh);
+  int *xf = xcalloc((size_t)x.nxf + 1, sizeof *xf), digit = 7;
+  float paper = 0;
+  for (int i = 0; i < x.nxf; i++) {
+    Style st = xls_style(&x, &x.xf[i]);
+    xf[i] = style_intern(b, &st);
+  }
+  if (x.nfont) {
+    const char *name = x.font[0].name;
+    float em = font_em(name), px = em * (x.font[0].size >= 20 ? (float)x.font[0].size / 20 : 11) * 4 / 3;
+    digit = (int)fmaxf(px + .55f, 1);
+    b->font0 = (uint16_t)font_id(name);
+    b->digit = (uint8_t)(digit > 255 || x.font[0].size != 220 ? 0 : digit);
+    if (em == .5455f) paper = fminf(px * .9205f / (float)digit, 1);
+  }
+  /* sheets first, so that formulas find each other; then the names, then the contents */
+  for (int i = 0; i < x.nsheet; i++) if (!x.sheet[i].chart) {
+      sh[i] = book_add_sheet(b, x.sheet[i].name, b->nsheet);
+      sh[i]->hidden = x.sheet[i].state != 0;
+    }
+  for (int i = 0; i < x.nname; i++) {
+    const cats_xls_name *q = &x.name[i];
+    if (!q->f || q->builtin || !strncmp(q->name, "_xl", 3)) continue;
+    if (!formula_check(q->f)) book_name_set(b, q->name, q->f);
+  }
+  for (int i = 0; i < x.nsheet; i++) if (sh[i]) {
+      xls_sheet(&x, &x.sheet[i], sh[i], xf, digit);
+      if (paper > 0) {
+        sh[i]->prx = paper;
+        sh[i]->pry = .9045f;
+      }
+    }
+  for (int i = 0; i < x.nname; i++) {
+    const cats_xls_name *q = &x.name[i];
+    Sheet *s = q->sheet > 0 && q->sheet <= x.nsheet ? sh[q->sheet - 1] : NULL;
+    if (!s || !q->f || !q->builtin) continue;
+    Tok k;
+    for (int at = 0; at = lex(q->f, at, &k), k.k != TK_END && k.k != TK_BAD;) if (k.k == TK_REF) {
+        if (q->builtin == 6 && !s->page.has_area) {
+          s->page.area = k.g;
+          s->page.has_area = 1;
+        }
+        if (q->builtin == 7 && k.kind == 4) {
+          s->page.rep0 = k.g.r0;
+          s->page.rep1 = k.g.r1;
+        }
+        if (q->builtin == 13 && x.sheet[q->sheet - 1].filter) {
+          s->filter = k.g;
+          s->has_filter = 1;
+        }
+      }
+  }
+  static const char *const parts[] = { "charts", "shapes", "macros", "external links", "pivot tables (other programs will see them as plain cells)", "some conditional formats" };
+  for (int i = 0; i < 6; i++) if (x.has >> i & 1) lost(b, parts[i]);
+  int act = x.active >= 0 && x.active < x.nsheet && sh[x.active] ? x.active : 0;
+  b->active = 0;
+  for (int i = 0; i < b->nsheet; i++) if (b->sheets[i] == sh[act]) b->active = i;
+  free(sh);
+  free(xf);
+  cats_xls_free(&x);
+  if (!b->nsheet) {
+    book_free(b);
+    snprintf(err, errcap, "The workbook has no worksheets.");
+    return NULL;
+  }
+  while (b->sheets[b->active]->hidden && b->active + 1 < b->nsheet) b->active++;
+  if (b->sheets[b->active]->hidden) {
+    b->active = 0;
+    b->sheets[0]->hidden = 0;
+  }
+  book_dirty_all(b);
+  return b;
+}
+
 Book *xlsx_read(const void *data, size_t n, char *err, size_t errcap) {
+  if (n > 8 && !memcmp(data, "\xD0\xCF\x11\xE0", 4)) return xls_read(data, n, err, errcap);
   Rd R;
   char v[512], id[64], path[256] = "xl/workbook.xml";
   memset(&R, 0, sizeof R);
   R.digit = 7;
-  if (n > 8 && !memcmp(data, "\xD0\xCF\x11\xE0", 4)) {
-    snprintf(err, errcap, "Old .xls files and password-protected workbooks are not supported.");
-    return NULL;
-  }
   if (!zip_open(&R.z, data, n)) {
     snprintf(err, errcap, "This is not an XLSX file.");
     return NULL;
@@ -10397,7 +10735,7 @@ Book *xlsx_read(const void *data, size_t n, char *err, size_t errcap) {
     }
     if (OPEN("workbookView")) act = (int)attr_num(&x, "activeTab", 0);
     if (OPEN("sheet") && b->nsheet < 1000) {
-      attr(&x, "name", v, 64);
+      attr(&x, "name", v, sizeof b->sheets[0]->name);
       attr(&x, "r:id", id, sizeof id);
       const char *p = rel_of(&rl, id);
       if (!p || !strstr(p, "sheet")) {
@@ -10412,7 +10750,13 @@ Book *xlsx_read(const void *data, size_t n, char *err, size_t errcap) {
       snprintf(sp[nsp++].path, 256, "%s", p);
     }
   }
-  for (int i = 0; i < nsp; i++) sheet_read(&R, sp[i].s, sp[i].path);
+  for (int i = 0; i < nsp; i++) {
+    sheet_read(&R, sp[i].s, sp[i].path);
+    if (R.paper > 0) {
+      sp[i].s->prx = R.paper;
+      sp[i].s->pry = .9045f;
+    }
+  }
   x = (Xml) {
     t, 0, 0, 0, 0, 0, 0
   };
@@ -10591,8 +10935,12 @@ static char *formula_out(const char *f, int *dyn) {
 static void dxf_color(Buf *o, const char *tag, uint32_t c) {
   buf_fmt(o, "<%s rgb=\"FF%06X\"/>", tag, c);
 }
+/* Pixels of a digit in the first font that is written: the unit of column widths. */
+static int base_digit(const Book *b) {
+  return b->font0 && b->digit && b->nstyle && !b->styles[0].font && b->styles[0].size == 11 ? b->digit : 7;
+}
 static void styles_write(ZOut *z, const Book *b) {
-  static const char *const bs[] = { "none", "thin", "medium", "thick", "dashed", "double" }, *const ha[] = { "general", "left", "center", "right" }, *const va[] = { "bottom", "center", "top" };
+  static const char *const bs[] = { "none", "thin", "medium", "thick", "dashed", "double", "hair" }, *const ha[] = { "general", "left", "center", "right" }, *const va[] = { "bottom", "center", "top" };
   Buf o = { 0 }, fo = { 0 }, fi = { 0 }, bo = { 0 }, xf = { 0 }, nf = { 0 };
   int nnf = 0;
   for (int i = 0; i < b->nstyle; i++) {
@@ -10612,7 +10960,12 @@ static void styles_write(ZOut *z, const Book *b) {
     buf_fmt(&fo, "<font>%s%s%s%s<sz val=\"%g\"/>", s->bold ? "<b/>" : "", s->italic ? "<i/>" : "", s->strike ? "<strike/>" : "", s->underline ? "<u/>" : "", s->size);
     if (s->color != NO_COLOR) dxf_color(&fo, "color", s->color);
     else buf_str(&fo, "<color theme=\"1\"/>");
-    buf_str(&fo, "<name val=\"Calibri\"/><family val=\"2\"/></font>");
+    int fn = s->font ? s->font : i ? 0 : base_digit(b) != 7 ? b->font0 : 0;
+    if (fn) {
+      buf_str(&fo, "<name val=\"");
+      esc(&fo, font_name(fn));
+      buf_str(&fo, "\"/></font>");
+    } else buf_str(&fo, "<name val=\"Calibri\"/><family val=\"2\"/></font>");
     if (s->fill != NO_COLOR) {
       buf_str(&fi, "<fill><patternFill patternType=\"solid\">");
       dxf_color(&fi, "fgColor", s->fill);
@@ -10633,6 +10986,7 @@ static void styles_write(ZOut *z, const Book *b) {
     buf_str(&bo, "<diagonal/></border>");
     buf_fmt(&xf, "<xf numFmtId=\"%d\" fontId=\"%d\" fillId=\"%d\" borderId=\"%d\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\" applyProtection=\"1\"><alignment horizontal=\"%s\" vertical=\"%s\"%s", id, i, i + 2, i, ha[s->halign & 3], va[s->valign % 3], s->wrap ? " wrapText=\"1\"" : "");
     if (s->indent) buf_fmt(&xf, " indent=\"%d\"", s->indent);
+    if (s->shrink) buf_str(&xf, " shrinkToFit=\"1\"");
     buf_str(&xf, "/>");
     if (s->unlocked || s->conceal) buf_fmt(&xf, "<protection locked=\"%d\" hidden=\"%d\"/>", !s->unlocked, s->conceal);
     buf_str(&xf, "</xf>");
@@ -10894,12 +11248,20 @@ static void valids_write(Buf *o, const Sheet *s) {
 }
 static void page_write(Buf *o, const Sheet *s) {
   const PageSetup *p = &s->page;
-  if (p->grid || p->heads || p->center) buf_fmt(o, "<printOptions%s%s%s/>", p->center ? " horizontalCentered=\"1\"" : "", p->heads ? " headings=\"1\"" : "", p->grid ? " gridLines=\"1\"" : "");
+  if (p->grid || p->heads || p->center || p->middle) buf_fmt(o, "<printOptions%s%s%s%s/>", p->center ? " horizontalCentered=\"1\"" : "", p->middle ? " verticalCentered=\"1\"" : "", p->heads ? " headings=\"1\"" : "", p->grid ? " gridLines=\"1\"" : "");
   buf_fmt(o, "<pageMargins left=\"%g\" right=\"%g\" top=\"%g\" bottom=\"%g\" header=\"0.3\" footer=\"0.3\"/>", p->margin[0], p->margin[1], p->margin[2], p->margin[3]);
   buf_fmt(o, "<pageSetup paperSize=\"%d\"", p->paper);
   if (p->fit) buf_fmt(o, " fitToWidth=\"%d\" fitToHeight=\"%d\"", p->fit_w, p->fit_h);
   else if (p->scale != 100) buf_fmt(o, " scale=\"%d\"", p->scale);
   buf_fmt(o, " orientation=\"%s\"/>", p->landscape ? "landscape" : "portrait");
+  for (int k = 0; k < 2; k++) {                                  /* manual page breaks */
+    int n = 0, m = k ? s->ncols : s->nrows;
+    for (int i = 1; i < m; i++) n += k ? s->cols[i].brk : s->rows[i].brk;
+    if (!n) continue;
+    buf_fmt(o, "<%s count=\"%d\" manualBreakCount=\"%d\">", k ? "colBreaks" : "rowBreaks", n, n);
+    for (int i = 1; i < m; i++) if (k ? s->cols[i].brk : s->rows[i].brk) buf_fmt(o, "<brk id=\"%d\" max=\"%d\" man=\"1\"/>", i, k ? MAX_ROWS - 1 : MAX_COLS - 1);
+    buf_fmt(o, "</%s>", k ? "colBreaks" : "rowBreaks");
+  }
 }
 static void notes_write(ZOut *z, const Sheet *s, int idx) {
   Buf o = { 0 }, v = { 0 };
@@ -11000,15 +11362,15 @@ static void sheet_write(ZOut *z, const Sheet *s, int idx, Wr *w) {
     range_attr(t, sizeof t, mk_range(s->cur_r, s->cur_c, s->cur_r, s->cur_c));
     buf_fmt(&o, "<selection activeCell=\"%s\" sqref=\"%s\"/>", t, t);
   }
-  buf_fmt(&o, "</sheetView></sheetViews><sheetFormatPr defaultColWidth=\"%.7g\" defaultRowHeight=\"%g\"/>", def_width(s) / 7.0, DEF_ROWH * 0.75);
+  buf_fmt(&o, "</sheetView></sheetViews><sheetFormatPr defaultColWidth=\"%.7g\" defaultRowHeight=\"%g\"/>", def_width(s) / (double)base_digit(s->b), def_height(s) * 0.75);
   int any = 0;
   for (int i = 0; i < s->ncols;) {
     ColInfo q = s->cols[i];
     int j = i + 1;
-    while (j < s->ncols && s->cols[j].w == q.w && s->cols[j].st == q.st && s->cols[j].hidden == q.hidden) j++;
+    while (j < s->ncols && s->cols[j].w == q.w && s->cols[j].exact == q.exact && s->cols[j].st == q.st && s->cols[j].hidden == q.hidden) j++;
     if (q.w || q.st || q.hidden) {
       if (!any++) buf_str(&o, "<cols>");
-      buf_fmt(&o, "<col min=\"%d\" max=\"%d\" width=\"%.7g\"%s%s", i + 1, j, (q.w ? q.w : def_width(s)) / 7.0, q.w ? " customWidth=\"1\"" : "", q.hidden ? " hidden=\"1\"" : "");
+      buf_fmt(&o, "<col min=\"%d\" max=\"%d\" width=\"%.7g\"%s%s", i + 1, j, (q.w ? exact_size(q.w, q.exact) : (float)def_width(s)) / (double)base_digit(s->b), q.w ? " customWidth=\"1\"" : "", q.hidden ? " hidden=\"1\"" : "");
       if (q.st) buf_fmt(&o, " style=\"%d\"", q.st);
       buf_str(&o, "/>");
     }
@@ -11032,7 +11394,7 @@ static void sheet_write(ZOut *z, const Sheet *s, int idx, Wr *w) {
         LIT(&o, "<row r=\"");
         buf_int(&o, (unsigned)r + 1);
         LIT(&o, "\"");
-        if (q.h) buf_fmt(&o, " ht=\"%g\" customHeight=\"1\"", q.h * 0.75);
+        if (q.h) buf_fmt(&o, " ht=\"%g\" customHeight=\"1\"", exact_size(q.h, q.exact) * 0.75);
         if (q.st) buf_fmt(&o, " s=\"%d\" customFormat=\"1\"", q.st);
         if (q.hidden || q.filtered) LIT(&o, " hidden=\"1\"");
         LIT(&o, ">");
@@ -11720,7 +12082,7 @@ static int md_put(Sheet *s, int r, int c, const char *p, size_t n, Style st, int
   if (*url && (*url == '#' || !strncasecmp(url, "http://", 7) || !strncasecmp(url, "https://", 8) || !strncasecmp(url, "mailto:", 7))) link_set(s, mk_range(r, c, r, c), url);
   if (lines > 1) {
     RowInfo *q = row_info(s, r, 1);
-    int h = lines * DEF_ROWH;
+    int h = lines * def_height(s);
     if (q->h < h) q->h = h > 400 ? 400 : h;
   }
   free(o.p);
@@ -12455,7 +12817,7 @@ Book *book_load(const char *path, char *err, size_t errcap) {
   free(t);
   Book *o = NULL;
   if (bad) snprintf(err, errcap, "Cannot read %s", path);
-  else if (ext_is(path, ".xlsx") || ext_is(path, ".xlsm") || ext_is(path, ".xls") || (b.n > 4 && !memcmp(b.p, "PK\3\4", 4))) o = xlsx_read(b.p, b.n, err, errcap);
+  else if (ext_is(path, ".xlsx") || ext_is(path, ".xlsm") || ext_is(path, ".xls") || (b.n > 4 && (!memcmp(b.p, "PK\3\4", 4) || !memcmp(b.p, "\xD0\xCF\x11\xE0", 4)))) o = xlsx_read(b.p, b.n, err, errcap);
   else {
     int md = ext_is(path, ".md") || ext_is(path, ".markdown");
     o = md ? md_read(b.p ? b.p : "", b.n) : csv_read(b.p ? b.p : "", b.n, ext_is(path, ".tsv") ? '\t' : 0);
@@ -12498,6 +12860,10 @@ int file_write(const char *path, const char *head, const void *p, size_t n, char
   return ok;
 }
 int book_save(Book *b, int sheet, const char *path, char *err, size_t errcap) {
+  if (ext_is(path, ".xls")) {
+    snprintf(err, errcap, "Old .xls files can be opened, but not written. Save as .xlsx.");
+    return 0;
+  }
   size_t n = 0;
   char *p;
   int csv = ext_is(path, ".csv"), tsv = ext_is(path, ".tsv") || ext_is(path, ".txt"), md = ext_is(path, ".md") || ext_is(path, ".markdown");

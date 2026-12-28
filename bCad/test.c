@@ -186,9 +186,9 @@ static void t_doc(void) {
   Doc *d = doc_new(), *q;
   double v;
   char err[300], *a, *b, path[500];
-  static const char *const ext[] = { "stl", "obj", "3mf", "glb", "step", "svg", "pdf", "dxf", "bcad" };
+  static const char *const ext[] = { "stl", "obj", "3mf", "glb", "gltf", "fbx", "dae", "blend", "ply", "off", "step", "svg", "pdf", "dxf", "bcad" };
   int i, k;
-  size_t len;
+  size_t len, i_len;
   Feat *f;
   doc_set_param(d, "w", "20 mm"), doc_set_param(d, "n", "3"), doc_set_param(d, "幅", "w * n + 5");
 #define EV(ex, dim, want) OK(doc_eval(d, ex, dim, &v, err, sizeof err) && near_(v, want, 1e-12), "%s = %g (%s)", ex, v, err)
@@ -238,7 +238,7 @@ static void t_doc(void) {
   for (i = 0; i < COUNT(ext); i++) {
     snprintf(path, sizeof path, "%s/t.%s", g_dir, ext[i]);
     k = doc_export(d, path, 0, err, sizeof err);
-    OK(k == (i != 7), "%s: %s", ext[i], err);
+    OK(k == !!strcmp(ext[i], "dxf"), "%s: %s", ext[i], err);
   }
   a = doc_text(d);
   snprintf(path, sizeof path, "%s/t.bcad", g_dir);
@@ -250,7 +250,7 @@ static void t_doc(void) {
     free(b);
     doc_free(q);
   }
-  for (i = 0; i < 2; i++) {                                  /* the mesh comes back the same size, and can be cut */
+  for (i = 0; i < 10; i++) {                                 /* the mesh comes back the same size, and can be cut */
     snprintf(path, sizeof path, "%s/t.%s", g_dir, ext[i]);
     q = doc_open(path, err, sizeof err);
     OK(q && doc_state(q)->n == 1 && !doc_state(q)->b[0].m->open, "%s: %s", ext[i], err);
@@ -262,6 +262,43 @@ static void t_doc(void) {
     doc_commit(q), doc_undo(q, -1), doc_rebuild(q);
     OK(near_(mesh_mass(doc_state(q)->b[0].m).vol, v, 1e-3), "undo with a mesh");
     doc_free(q);
+  }
+  snprintf(path, sizeof path, "%s/t.stl", g_dir);            /* a fine mesh goes into STEP as triangles, next to a body with round faces */
+  if ((q = doc_open(path, err, sizeof err))) {
+    Doc *z;
+    f = doc_add(q, F_CYL), f->opt[0] = OP_NEW;
+    doc_rebuild(q);
+    OK(doc_state(q)->n == 2, "%d bodies", doc_state(q)->n);
+    v = mesh_mass(doc_state(q)->b[0].m).vol;
+    snprintf(path, sizeof path, "%s/coarse.step", g_dir);
+    OK(doc_export(q, path, 0, err, sizeof err) && !*err, "coarse: %s", err);
+    free(file_read(path, &len));
+    step_fine = 20;
+    snprintf(path, sizeof path, "%s/fine.step", g_dir);
+    OK(doc_export(q, path, 0, err, sizeof err) && *err, "fine: no remark");
+    step_fine = 50000;
+    b = (char *)file_read(path, &i_len);
+    OK(b && strstr(b, "=TESSELLATED_SOLID(") && strstr(b, "=CYLINDRICAL_SURFACE(") && strstr(b, "'AP242_") && i_len * 4 < len, "%zu bytes, was %zu", i_len, len);
+    free(b);
+    z = doc_open(path, err, sizeof err);
+    OK(z && doc_state(z)->n == 2 && !*err, "fine: %s", err);
+    if (z) {
+      double w = 0;
+      for (i = 0; i < doc_state(z)->n; i++) w += near_(mesh_mass(doc_state(z)->b[i].m).vol, v, 1e-6) && !doc_state(z)->b[i].m->open;
+      OK(w == 1, "the fine body is not the same");
+      doc_free(z);
+    }
+    doc_free(q);
+  }
+  {                                                          /* strips and fans, as other programs write them: a tetrahedron in metres */
+    static const char t[] = "ISO-10303-21;\nDATA;\n#1=COORDINATES_LIST('',4,((0.,0.,0.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.)));\n"
+      "#2=COMPLEX_TRIANGULATED_FACE('',#1,4,(),$,(4,3,2,1),((4,1,2,3)),((4,2,3,1)));\n#3=TESSELLATED_SOLID('tet',(#2),$);\n#4=TESSELLATED_SHAPE_REPRESENTATION('',(#3),#5);\n"
+      "#5=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#6)) REPRESENTATION_CONTEXT('',''));\n#6=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.));\nENDSEC;\nEND-ISO-10303-21;\n";
+    snprintf(path, sizeof path, "%s/strip.step", g_dir);
+    file_write(path, t, sizeof t - 1);
+    q = doc_open(path, err, sizeof err);
+    OK(q && doc_state(q)->n == 1 && doc_state(q)->b[0].m->nt == 4 && !doc_state(q)->b[0].m->open && near_(mesh_mass(doc_state(q)->b[0].m).vol, 1e9 / 6, 1e-9), "strips: %s", err);
+    if (q) doc_free(q);
   }
   free(a);
   doc_free(d);

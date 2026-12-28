@@ -5,7 +5,7 @@ B        := build
 UI       := ../luna-ui
 PLATFORM := $(UI)/examples/platform
 SRC      := b3d.c scene.c
-DEP      := $(SRC) scene.h bpy.py ../bCad/cad.c ../bCad/cad.h $(wildcard ../common/*.h $(UI)/*.h)
+DEP      := $(SRC) scene.h trace.h bpy.py ../bCad/cad.c ../bCad/cad.h $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2 -fno-math-errno -fno-trapping-math
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation
@@ -20,7 +20,7 @@ native: macos
 else
 native: linux
 endif
-.PHONY: native macos run linux windows web web-run ios ios-sim android test clean
+.PHONY: install uninstall native macos run linux windows web web-run ios ios-sim android test clean
 
 # macOS
 MAC := $(B)/macos/$(APP).app/Contents
@@ -47,11 +47,27 @@ $(B)/linux/b3d: $(SRC:%.c=$(B)/linux/%.o)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
 	$(CC) $(CFLAGS) $^ -o $@ $$(pkg-config --libs glfw3) -lGL -lm -pthread -ldl
-$(B)/linux/scene.o: scene.h ../bCad/cad.c ../bCad/cad.h $(wildcard ../common/*.h)
+$(B)/linux/scene.o: scene.h trace.h ../bCad/cad.c ../bCad/cad.h $(wildcard ../common/*.h)
 $(B)/linux/b3d.o: scene.h bpy.py ../bCad/cad.h $(wildcard ../common/*.h $(UI)/*.h)
 $(B)/linux/%.o: %.c $(wildcard ../common/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -I$(UI) $$(pkg-config --cflags glfw3) -c $< -o $@
+
+# .b3d files open with it in the file manager. For yourself alone: make install PREFIX=$HOME/.local
+PREFIX  ?= /usr/local
+SHARE    = $(DESTDIR)$(PREFIX)/share
+install: linux
+	install -Dm755 $(B)/linux/b3d $(DESTDIR)$(PREFIX)/lib/b3d/b3d
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/lib/b3d/fonts $(FONTS)
+	install -d $(DESTDIR)$(PREFIX)/bin $(SHARE)/applications
+	ln -sfn ../lib/b3d/b3d $(DESTDIR)$(PREFIX)/bin/b3d
+	sed 's|^Exec=b3d|Exec=$(PREFIX)/bin/b3d|' ../platform/linux/b3d.desktop > $(SHARE)/applications/b3d.desktop
+	install -Dm644 ../platform/linux/bsuite.xml $(SHARE)/mime/packages/bsuite.xml
+	$(if $(DESTDIR),,-update-mime-database $(SHARE)/mime; update-desktop-database $(SHARE)/applications)
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/b3d $(SHARE)/applications/b3d.desktop $(DESTDIR)$(PREFIX)/lib/b3d/b3d $(FONTS:$(UI)/%=$(DESTDIR)$(PREFIX)/lib/b3d/%)
+	-rmdir $(DESTDIR)$(PREFIX)/lib/b3d/fonts $(DESTDIR)$(PREFIX)/lib/b3d
+	$(if $(DESTDIR),,-update-desktop-database $(SHARE)/applications)
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -109,7 +125,7 @@ android: $(DEP)
 
 # ASan and UBSan are on; the groups run side by side
 TEST_CC ?= $(CC)
-TESTS := mesh mods files small broken.1 broken.2 $(addprefix human.,1 2 3 4 5 6 7 8) light gpu film
+TESTS := mesh mods files kept small broken.1 broken.2 $(addprefix human.,1 2 3 4 5 6 7 8) light gpu nodes.0 nodes.1 film
 test: $(B)/unit $(B)/linux/b3d
 	@mkdir -p $(B)/test
 	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%) run-py

@@ -175,7 +175,7 @@ static void t_mods(void) {
 }
 
 static void t_files(void) {
-  static const char *const ext[] = { "b3d", "glb", "obj", "stl", "ply" };
+  static const char *const ext[] = { "b3d", "glb", "gltf", "obj", "stl", "ply", "off", "3mf", "fbx", "dae", "blend" };
   char p[600], err[300] = "";
   Scene *s = scene_new(1), *q;
   DO(s, "add", "{\"type\":\"torus\",\"location\":[3,0,1]}");
@@ -205,6 +205,78 @@ static void t_files(void) {
     scene_free(q);
   }
   scene_free(s);
+}
+
+/* what the formats of Blender and others keep: names, parents, materials, sharp edges, both modifiers */
+static void t_kept(void) {
+  static const char *const ext[] = { "blend", "fbx", "dae" }, *const tx[] = { "glb", "gltf", "obj", "3mf", "blend", "fbx", "dae" };
+  char p[600], err[300] = "";
+  Scene *s = scene_new(0), *q;
+  const float red[4] = { .8f, .1f, .05f, 1 };
+  Obj *a, *b;
+  Mtl *m = mat_add(s, "赤");
+  int id;
+  cats_scene c;
+  mat_simple(m, red, .25, .3), id = m->id;
+  a = add_mesh_obj(s, "土台", prim_sphere(12, 8, 1)), SET3(a->loc, v3(1, 2, 3)), a->scale[1] = 2;
+  { Data *d = data_get(s, a->data); PUSH(d->mat, d->nmat, id); }
+  id = a->id;
+  b = add_mesh_obj(s, "子", prim_grid(3, 3, 1, 1)), b->parent = id, SET3(b->loc, v3(0, 0, 2));
+  FOR(i, (int)COUNT(ext)) {
+    const Obj *x, *y;
+    snprintf(p, sizeof p, "%s/k.%s", g_dir, ext[i]);
+    OK(scene_export(s, p, 0, err, sizeof err), "%s: %s", ext[i], err);
+    q = scene_open(p, err, sizeof err);
+    OK(q != NULL, "%s: %s", ext[i], err);
+    if (!q) continue;
+    scene_update(q);
+    x = obj_named(q, "土台"), y = obj_named(q, "子");
+    OK(x && y && y->parent == x->id, "%s: names or parents are lost", ext[i]);
+    if (x && y) {
+      const Data *d = data_get(q, x->data);
+      const Mtl *t = d->nmat ? mat_get(q, d->mat[0]) : NULL;
+      OK(vdist(mat_pt(&y->world, v3(0, 0, 0)), v3(1, 2, 5)) < 1e-4, "%s: the child is elsewhere", ext[i]);
+      OK(t && !strcmp(t->name, "赤") && fabsf(t->n[mat_shader(t)].in[KS_BASE].v[0] - .8f) < .01f, "%s: the material is lost", ext[i]);
+      OK(d->m->nf == data_get(s, s->o[0].data)->m->nf, "%s: %d faces", ext[i], d->m->nf);
+    }
+    scene_free(q);
+  }
+  {                                                          /* a picture as the colour */
+    unsigned char px[4 * 4 * 4];
+    int im;
+    FOR(k, (int)sizeof px) px[k] = (unsigned char)(k * 7 | (k % 4 == 3 ? 255 : 0));
+    snprintf(p, sizeof p, "%s/kt.png", g_dir), png_save(p, px, 4, 4);
+    im = img_load(s, p, err, sizeof err);
+    mat_texture(&s->m[s->nm - 1], N_IMAGE, 1, im);
+    { PMesh *z = data_get(s, s->o[0].data)->m; pm_uv_on(z); FOR(k, z->nc) z->uv[k] = v2(k % 4 / 4., k % 3 / 3.); z->gen = stamp(); }
+    FOR(i, (int)COUNT(tx)) {
+      const Img *t = NULL;
+      snprintf(p, sizeof p, "%s/kt.%s", g_dir, tx[i]);
+      OK(im && scene_export(s, p, 0, err, sizeof err), "%s with a picture: %s", tx[i], err);
+      if (!(q = scene_open(p, err, sizeof err))) continue;
+      FOR(k, q->nm) if (base_img(q, &q->m[k])) t = base_img(q, &q->m[k]);
+      OK(t && t->nfile == s->im[0]->nfile, "%s: the picture is lost", tx[i]);
+      scene_free(q);
+    }
+  }
+  scene_free(s);
+  cats_scene_init(&c), c.up = CATS_UP_Z, c.unit = 1;        /* half a box that a file leaves to its modifiers */
+  {
+    static const uint32_t f[5][4] = { { 0, 2, 3, 1 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 6, 7, 3 }, { 1, 3, 7, 5 } };
+    int32_t k = cats_scene_mesh(&c, "half");
+    FOR(i, 8) cats_mesh_vertex(&c, k, i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0);
+    FOR(i, 5) cats_mesh_face(&c, k, 4, f[i], -1, 0);
+    k = cats_scene_node(&c, "half", -1, k), c.node[k].mirror = 1, c.node[k].mirror_merge = .01;
+  }
+  snprintf(p, sizeof p, "%s/half.blend", g_dir);
+  OK(mesh_save(p, &c, err, sizeof err), "%s", err);
+  cats_scene_free(&c);
+  q = scene_open(p, err, sizeof err);
+  OK(q != NULL, "%s", err);
+  if (!q) return;
+  scene_update(q);
+  OK(q->no == 1 && q->o[0].nmod == 1 && near_(volume(q->o[0].ev), 2, 1e-6), "the mirror gives %g", volume(q->o[0].ev));
+  scene_free(q);
 }
 
 /* small files: nothing is lost but digits below 24 bits of big meshes; files of older versions still open */
@@ -255,8 +327,125 @@ static void t_small(void) {
 }
 
 /* damaged files: anything but a crash */
+/* a figure of two triangles: one hangs on the hips and can stretch, one is the left arm */
+static void vrm_make(const char *p, int old, int sway) {      /* sway: the lower points hang from a spring bone */
+  const float m = old ? -1 : 1, d[] = { -.1f * m, 0, 0, .1f * m, 0, 0, 0, 1.5f, 0, .2f * m, 1.4f, 0, .7f * m, 1.4f, 0, .7f * m, 1.5f, 0,
+    0, 0, 0, 0, 0, 0, 0, .5f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -.2f * m, -1.4f, 0, 1 };
+  unsigned char j[24] = {0};
+  Buf b = {0}, all = {0};
+  FOR(i, sway ? 2 : 3) j[(sway ? 0 : 12) + i * 4] = 1;
+  buf_add(&all, d, sizeof d), buf_add(&all, j, sizeof j);
+  buf_fmt(&b, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":%zu,\"uri\":\"data:application/octet-stream;base64,", all.n);
+  b64_put(&b, all.p, all.n);
+  buf_str(&b, "\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":72},{\"buffer\":0,\"byteOffset\":72,\"byteLength\":72},{\"buffer\":0,\"byteOffset\":144,\"byteLength\":96},{\"buffer\":0,\"byteOffset\":240,\"byteLength\":128},{\"buffer\":0,\"byteOffset\":368,\"byteLength\":24}],"
+    "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":6,\"type\":\"VEC3\"},{\"bufferView\":1,\"componentType\":5126,\"count\":6,\"type\":\"VEC3\"},{\"bufferView\":2,\"componentType\":5126,\"count\":6,\"type\":\"VEC4\"},{\"bufferView\":3,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"},{\"bufferView\":4,\"componentType\":5121,\"count\":6,\"type\":\"VEC4\"}],"
+    "\"materials\":[{\"name\":\"N00_000_00_Face_00_SKIN (Instance)\",\"alphaMode\":\"MASK\",\"extensions\":{\"VRMC_materials_mtoon\":{\"outlineWidthMode\":\"worldCoordinates\",\"outlineWidthFactor\":0.001,\"outlineColorFactor\":[0.1,0,0]}}}],"
+    "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0,\"JOINTS_0\":4,\"WEIGHTS_0\":2},\"material\":0,\"targets\":[{\"POSITION\":1}]}],\"extras\":{\"targetNames\":[\"Up\"]}}],\"skins\":[{\"joints\":[0,1],\"inverseBindMatrices\":3}],");
+  buf_fmt(&b, "\"nodes\":[{\"name\":\"Hips\",\"translation\":[0,1,0],\"children\":[1]},{\"name\":\"Arm\",\"translation\":[%g,0.4,0]},{\"name\":\"Face\",\"mesh\":0,\"skin\":0}],\"extensions\":", .2 * m);
+  if (sway) buf_str(&b, old ? "{\"VRM\":{\"secondaryAnimation\":{\"boneGroups\":[{\"bones\":[1]}]}," : "{\"VRMC_springBone\":{\"springs\":[{\"joints\":[{\"node\":1}]}]},");
+  buf_str(&b, (old ? "{\"VRM\":{\"meta\":{\"title\":\"Doll\"},\"humanoid\":{\"humanBones\":[{\"bone\":\"hips\",\"node\":0},{\"bone\":\"leftUpperArm\",\"node\":1}]},\"blendShapeMaster\":{\"blendShapeGroups\":[{\"name\":\"Joy\",\"presetName\":\"joy\",\"binds\":[{\"mesh\":0,\"index\":0,\"weight\":100}]}]}}}}"
+    : "{\"VRMC_vrm\":{\"meta\":{\"name\":\"Doll\"},\"humanoid\":{\"humanBones\":{\"hips\":{\"node\":0},\"leftUpperArm\":{\"node\":1}}},\"expressions\":{\"preset\":{\"happy\":{\"morphTargetBinds\":[{\"node\":2,\"index\":0,\"weight\":1}]}}}}}}") + (sway ? old ? 8 : 1 : 0));
+  OK(file_write(p, b.p, b.n), "%s", p);
+  free(b.p), free(all.p);
+}
+static void t_vrm(void) {
+  static const struct { const char *opt; double x, z, top; } w[] = {          /* the end of the arm, and the highest point */
+    { "\"pose\":\"t\"", .7, 1.4, 1.5 }, { "\"pose\":{\"base\":\"t\",\"leftUpperArm\":[0,0,-90]}", .2, .9, 1.5 }, { "\"pose\":\"t\",\"height\":3", 1.4, 2.8, 3 },
+    { "\"pose\":\"t\",\"face\":\"happy\"", .7, 1.4, 2 }, { "\"pose\":\"t\",\"face\":{\"joy\":0.5}", .7, 1.4, 1.75 }, { "\"pose\":\"t\",\"face\":{\"Up\":0.2}", .7, 1.4, 1.6 } };
+  char p[600], c[900], err[300];
+  FOR(old, 2) FOR(i, (int)COUNT(w)) FOR(line, 2) {
+        Scene *s = scene_new(0);
+        const Obj *o;
+        double best = 9, top = -9;
+        snprintf(p, sizeof p, "%s/doll%d.vrm", g_dir, old);
+        if (!i && !line) vrm_make(p, old, 0);
+        snprintf(c, sizeof c, "{\"path\":\"%s\",\"outline\":%d,%s}", p, line, w[i].opt);
+        DO(s, "import", c);
+        o = obj_named(s, "Face");
+        OK(o && o->ev && obj_named(s, "Doll"), "%s: no figure", c);
+        if (o && o->ev) {
+          OK(o->ev->nf == 2 + 2 * line && data_get(s, o->data)->nmat == 1 + line, "%s: %d faces", c, o->ev->nf);
+          FOR(k, o->ev->nv) {
+            V3 v = mat_pt(&o->world, o->ev->v[k]);
+            best = fmin(best, vdist(v, v3(w[i].x, 0, w[i].z))), top = fmax(top, v.z);
+          }
+          OK(best < 1e-6 && near_(top, w[i].top, 2e-3), "%s: old %d: the arm is %g away, the top at %g", c, old, best, top);
+        }
+        scene_free(s);
+      }
+  FOR(old, 2) FOR(on, 2) {                                   /* what hangs from spring bones sways, held where they do not reach */
+      Scene *s = scene_new(0);
+      const Obj *o;
+      snprintf(p, sizeof p, "%s/sway%d.vrm", g_dir, old);
+      if (!on) vrm_make(p, old, 1);
+      snprintf(c, sizeof c, on ? "{\"path\":\"%s\",\"pose\":\"t\"}" : "{\"path\":\"%s\",\"pose\":\"t\",\"sway\":0}", p);
+      DO(s, "import", c);
+      s->set.frame = 20, scene_update(s);
+      o = obj_named(s, "Face");
+      OK(o && o->nmod == on, "%s: old %d: %d modifiers", c, old, o ? o->nmod : -1);
+      if (o && o->nmod == 1 && o->ev) {
+        const double *v = o->mod[0].v;
+        double low = 0, high = 0;
+        const PMesh *m = data_get(s, o->data)->m;
+        FOR(k, m->nv) {
+          double d = vdist(m->v[k], o->ev->v[k]);
+          if (m->v[k].z < .1) low = fmax(low, d);
+          else high = fmax(high, d);
+        }
+        OK(!v[10] && !v[11] && v[8] > .5 && v[4] > 0 && low > 1e-3 && low < .1 && high < 1e-3, "sway: old %d: held from %g, moved %g below and %g above", old, v[8], low, high);
+      }
+      scene_free(s);
+    }
+  {                                                          /* a drawn material through .glb: darker, glowing, cut out */
+    Scene *s = scene_new(0), *q;
+    Mtl *m = mat_add(s, "絵");
+    unsigned char px[4 * 4 * 4];
+    int id = m->id, im, t, h, k, r;
+    FOR(i, (int)sizeof px) px[i] = (unsigned char)(i * 7);
+    snprintf(p, sizeof p, "%s/toon.png", g_dir), png_save(p, px, 4, 4);
+    im = img_load(s, p, err, sizeof err);
+    m = mat_get(s, id), t = node_add(m, N_IMAGE), h = node_add(m, N_HSV), k = node_add(m, N_MATH), r = mat_shader(m);
+    m->n[t].img = im, m->n[h].in[2].v[0] = .4f, m->n[h].in[4].from = t, m->n[k].v[0] = 14, m->n[k].in[0].from = t, m->n[k].in[0].out = 1, m->n[k].in[1].v[0] = .5f;
+    m->n[r].in[KS_BASE].from = h, m->n[r].in[KS_EMIT].from = t, m->n[r].in[KS_EMITS].v[0] = .7f, m->n[r].in[KS_ALPHA].from = k;
+    { Data *d = data_get(s, add_mesh_obj(s, "板", prim_grid(2, 2, 1, 1))->data); PUSH(d->mat, d->nmat, id); }
+    scene_update(s);
+    snprintf(p, sizeof p, "%s/toon.glb", g_dir);
+    OK(scene_export(s, p, 0, err, sizeof err), "toon.glb: %s", err);
+    q = scene_open(p, err, sizeof err);
+    OK(q && q->nm == 1 && q->nim == 1, "toon.glb: %s", err);
+    if (q && q->nm == 1) {
+      m = &q->m[0], r = mat_shader(m);
+      OK(m->n[r].in[KS_EMIT].from >= 0 && near_(m->n[r].in[KS_EMITS].v[0], .7, 1e-5) && m->n[r].in[KS_ALPHA].from >= 0, "toon.glb: glow %g", m->n[r].in[KS_EMITS].v[0]);
+      h = m->n[r].in[KS_BASE].from;
+      OK(h >= 0 && m->n[h].type == N_HSV && near_(m->n[h].in[2].v[0], .4, 1e-5) && base_img(q, m), "toon.glb: the picture is not darker");
+    }
+    if (q) scene_free(q);
+    scene_free(s);
+    snprintf(p, sizeof p, "%s/doll1.vrm", g_dir);
+  }
+  {
+    Scene *s = scene_new(0);
+    J *g;
+    snprintf(c, sizeof c, "{\"path\":\"%s\",\"pose\":\"dance\"}", p);
+    g = j_parse(c, strlen(c), err, sizeof err);
+    OK(!scene_import_as(s, p, g, err, sizeof err) && strstr(err, "stand"), "a pose that is not there: %s", err);
+    j_free(g), scene_free(s);
+  }
+  FOR(i, 3) {                                                /* a .vroid: with its .vrm, alone, and something else of that name */
+    Scene *s = scene_new(0);
+    FILE *f;
+    int ok;
+    snprintf(p, sizeof p, "%s/%s.vroid", g_dir, i == 1 ? "alone" : "doll1");
+    if ((f = fopen(p, "wb"))) fwrite(i == 2 ? "text text" : "PK\3\4 rest", 1, 9, f), fclose(f);
+    ok = scene_import(s, p, err, sizeof err);
+    OK(i ? !ok && *err : ok && obj_named(s, "Doll"), "%s: %s", p, err);
+    scene_free(s);
+  }
+}
 static void t_broken(unsigned seed) {
-  static const char *const ext[] = { "b3d", "glb", "obj", "stl", "ply", "png", "hdr", "b3d" };     /* the last one: not compressed, so that damage gets past the checksum */
+  static const char *const ext[] = { "b3d", "glb", "obj", "stl", "ply", "png", "hdr", "b3d", "fbx", "dae", "3mf", "blend", "vrm" };     /* the second b3d: not compressed, so that damage gets past the checksum */
   char p[600], err[300];
   Scene *s = scene_new(1), *q;
   uint32_t r = seed * 2654435761u + 1;
@@ -266,7 +455,8 @@ static void t_broken(unsigned seed) {
     size_t n = 0;
     char *f;
     snprintf(p, sizeof p, "%s/b%u.%s", g_dir, seed, ext[i]);
-    if (i < 5) OK(scene_export(s, p, 0, err, sizeof err), "%s: %s", ext[i], err);
+    if (!strcmp(ext[i], "vrm")) vrm_make(p, seed & 1, seed >> 1 & 1);
+    else if (i < 5 || i > 7) OK(scene_export(s, p, 0, err, sizeof err), "%s: %s", ext[i], err);
     else if (i == 7) {
       Buf t = {0};
       scene_text(&t, s, 2);
@@ -290,7 +480,7 @@ static void t_broken(unsigned seed) {
       FOR(z, 1 + (int)(RND % 6)) g[RND % n] = (char)RND;
       if (k % 3 == 0) m = RND % n;
       file_write(p, g, m), free(g);
-      if (i < 5 || i == 7) {
+      if (i < 5 || i >= 7) {
         if ((q = scene_open(p, err, sizeof err))) scene_update(q), scene_free(q);
       }
       else {
@@ -311,7 +501,7 @@ static void t_cloth(void) {                                 /* a curtain: held a
   int id = add_mesh_obj(s, "curtain", prim_grid(8, 24, 1, 1))->id, n = -1, m = 0;
   Obj *o = obj_get(s, id);
   FCurve f = { .own = O_OBJ, .id = id, .idx = 0 };
-  V3 at[2][3], *rest, *mid;
+  V3 *rest, *mid;
   double top = 0, lag = 0, back = 0, same = 0, dn = 0, tilt = 0;
   PMesh *p = data_get(s, o->data)->m;
   FOR(i, p->nv) p->v[i] = v3(p->v[i].x, .002 * p->v[i].x, p->v[i].y), n = p->v[i].z < (n < 0 ? 9 : p->v[n].z) ? i : n, m = p->v[i].z > p->v[m].z ? i : m;
@@ -320,6 +510,7 @@ static void t_cloth(void) {                                 /* a curtain: held a
   strcpy(f.path, "location"), fc_key(&f, 10, 0, 1), fc_key(&f, 20, 2, 1);
   PUSH(s->fc, s->nfc, f);
   s->set.start = 1, s->set.end = 120, s->gen = stamp();
+#undef AT
 #define AT(t) (scene_frame(s, t), scene_update(s), o = obj_get(s, id))
   AT(5);
   FOR(i, o->ev->nv) same = fmax(same, vdist(o->ev->v[i], rest[i]));
@@ -423,7 +614,7 @@ static void t_gpu(void) {                                   /* the same picture 
     render_device(k ? "auto" : "cpu");
     r[k] = render_new(s, &v, w, h, ST_RENDER, 8, 0);
     while (!render_step(r[k], k == 2 ? .06 : 0) && n < 100000) n++;
-    if (k) used |= g_ngpu > 0;
+    if (k) used = g_gpu_done;
     FOR(i, r[k]->tx * r[k]->ty) sum += r[k]->cnt[i];
     OK(sum == (double)w * h * 8, "%d: %g paths", k, sum);
     if (k) {
@@ -433,8 +624,131 @@ static void t_gpu(void) {                                   /* the same picture 
     }
   }
   FOR(k, 3) render_free(r[k]);
+  if (g_ngpu > 0) OK(used >= 2, "the card made %d pictures of 2", used);
   printf("gpu: %s\n", used ? g_gpu[0].name : "no card, only the processor was tested");
   scene_free(s);
+}
+static double chance(void) {
+  return rand() / (RAND_MAX + 1.);
+}
+static void t_nodes(int seed) {                             /* materials put together by chance look the same with the card */
+  double worst = 0;
+  int made = g_gpu_done, tries = 0;
+  srand((unsigned)seed + 1);
+  g_gpu_least = 1;
+  FOR(q, 40) {
+    Scene *s = scene_new(0);
+    Render *r[2];
+    View v;
+    int w = 96, h = 64, first = N_IMAGE + (q + seed * 40) % (N_REROUTE - N_IMAGE + 1), had = g_gpu_done, white = 0, glow = q % 5 == 1;
+    char log[600] = "";
+    Mtl *m;
+    double d = 0, a = 0, far_ = 0, k;
+    int im = -1;
+    FOR(i, 3) s->world.n[0].in[0].v[i] = .5f;
+    DO(s, "add", "{\"type\":\"plane\",\"size\":8,\"location\":[0,0,-1]}");
+    DO(s, "add", "{\"type\":\"light\",\"energy\":300,\"radius\":0.3,\"location\":[2,-3,4]}");
+    if (q % 3 == 1) DO(s, "add", "{\"type\":\"light\",\"kind\":\"SUN\",\"energy\":2,\"location\":[1,1,3]}");
+    if (q % 3 == 2) DO(s, "add", "{\"type\":\"light\",\"kind\":\"AREA\",\"energy\":100,\"location\":[-1,0,3]}");
+    DO(s, "add", q % 2 ? "{\"type\":\"uv_sphere\"}" : "{\"type\":\"monkey\"}");
+    m = mat_add(s, "chance");
+    {
+      Data *t = data_get(s, obj_get(s, s->active)->data);
+      int id = m->id;
+      PUSH(t->mat, t->nmat, id);
+    }
+    {
+      unsigned char *f = xalloc(18 + 3 * 16 * 8);            /* TGA */
+      f[2] = 2, f[12] = 16, f[14] = 8, f[16] = 24;
+      FOR(i, 3 * 16 * 8) f[18 + i] = (unsigned char)(chance() * 256);
+      im = img_add(s, "dots", "", f, 18 + 3 * 16 * 8);
+      OK(im > 0, "the picture");
+    }
+    FOR(i, 5) {                                              /* a chain: each may ask those before */
+      int ty = !i ? first : N_IMAGE + (int)(chance() * (N_REROUTE - N_IMAGE + 1)), n0 = m->nn, n = node_add(m, ty);
+      snprintf(log + strlen(log), sizeof log - strlen(log), " %s", node_def[ty].type);
+      white |= ty == N_WHITE;
+      if (ty == N_IMAGE || ty == N_ENV) m->n[n].img = MAX(im, 0);
+      FOR(z, 6) {
+        const ParD *p = &node_def[ty].p[z];
+        int c = 1;
+        if (!p->key) break;
+        for (const char *x = p->items; x && *x; x++) c += *x == '|';
+        if (p->kind == P_ENUM || p->kind == P_BOOL) m->n[n].v[z] = floor(chance() * (p->kind == P_BOOL ? 2 : c));
+      }
+      FOR(z, NIN) if (node_def[ty].in[z].key && node_def[ty].in[z].kind != P_SHADER) {
+          if (n0 > 2 && chance() < .4) {
+            int c = 1, f = 2 + (int)(chance() * (n0 - 2));
+            for (const char *x = node_def[m->n[f].type].out; *x; x++) c += *x == '|';
+            m->n[n].in[z].from = f, m->n[n].in[z].out = (int)(chance() * c);
+          }
+          else if (node_def[ty].in[z].kind != P_VEC) FOR(y, 3) m->n[n].in[z].v[y] *= (float)(.6 + .8 * chance());
+        }
+    }
+    {
+      Node *p = &m->n[mat_shader(m)];
+      p->in[KS_BASE].from = m->nn - 1;
+      if (q % 4 == 0) p->in[KS_BASE].from = 2;
+      if (q % 4 == 1) p->in[KS_ROUGH].from = 2;
+      if (q % 4 == 2) p->in[KS_METAL].from = 3, p->in[KS_COAT].v[0] = .5f, p->in[KS_COATR].v[0] = .2f;
+      if (q % 7 == 3) p->in[KS_TRANS].v[0] = .8f;
+      if (q % 7 == 4) p->in[KS_ALPHA].v[0] = .6f;
+      if (q % 7 == 5) p->in[KS_SHEEN].v[0] = .7f;
+      if (glow) p->in[KS_EMITS].v[0] = 2;
+    }
+    if (q % 4 == 3) {                                        /* two surfaces mixed, and one more */
+      static const int sh[] = { N_EMISSION, N_DIFFUSE, N_GLOSSY, N_GLASS, N_REFRACT, N_TRANSLUCENT, N_TRANSPARENT, N_SSS };
+      int a = node_add(m, sh[(int)(chance() * COUNT(sh))]), b = node_add(m, sh[(int)(chance() * COUNT(sh))]), x = node_add(m, N_MIXSH), y = node_add(m, N_ADDSH);
+      m->n[x].in[0].v[0] = .5f, m->n[x].in[1].from = a, m->n[x].in[2].from = b, m->n[a].in[0].from = 2;
+      m->n[y].in[0].from = x, m->n[y].in[1].from = b;
+      m->n[out_node(m, N_OUTPUT)].in[0].from = q % 8 == 3 ? x : y;
+      snprintf(log + strlen(log), sizeof log - strlen(log), " | %s %s", node_def[m->n[a].type].type, node_def[m->n[b].type].type);
+    }
+    if (q % 5 == 2 || q % 5 == 3) {                          /* the sky, or a picture all around */
+      int e = node_add(&s->world, q % 5 == 2 ? N_SKY : N_ENV);
+      s->world.n[e].img = im, s->world.n[0].in[0].from = e;
+      if (s->world.n[0].type != N_BACKGROUND) s->world.n[0].in[0].from = -1, s->world.n[1].in[0].from = e;
+      strcat(log, q % 5 == 2 ? " | sky" : " | around");
+    }
+    if (q % 2) {
+      PMesh *g = data_get(s, obj_get(s, s->active)->data)->m;
+      g->col = xrealloc(g->col, sizeof *g->col * 4 * (size_t)g->nc);
+      FOR(i, g->nc * 4) g->col[i] = (float)chance();
+      g->gen = stamp();
+    }
+    DO(s, "add", "{\"type\":\"camera\",\"location\":[0,-4.2,1.2]}");
+    obj_get(s, s->camera)->rot[0] = 1.33;
+    scene_update(s), view_camera(s, obj_get(s, s->camera), w, h, &v);
+    FOR(z, 2) {
+      render_device(z ? "auto" : "cpu");
+      r[z] = render_new(s, &v, w, h, ST_RENDER, 8, 0);
+      while (!render_step(r[z], 0)) {}
+    }
+    FOR(i, w * h) {
+      double e = 0;
+      FOR(c, 4) {
+        double x = r[0]->acc[i * 4 + c], y = r[1]->acc[i * 4 + c];
+        e += fabs(x - y), a += fabs(x);
+      }
+      d += e, far_ += e > .05;
+    }
+    k = d / fmax(a, 1e-9), far_ /= w * h, a = 0;
+    FOR(i, w * h) a += r[0]->ids[i] >= 0;
+    OK(a > w * h * .4, "%d: only %g points show something", q, a);
+    if (getenv("B3D_LOG")) FOR(z, 2) {
+      char f[600];
+      unsigned char *x = render_rgba(r[z], 1);
+      snprintf(f, sizeof f, "%s/n%d_%d.png", g_dir, q, z), png_save(f, x, w, h), free(x);
+    }
+    if (g_ngpu > 0) OK(g_gpu_done == had + 1, "%d: the card did not do it:%s", q, log);
+    if (getenv("B3D_LOG")) printf("%2d %8.5f %6.4f%s%s\n", q, k, far_, log, white ? " (white)" : "");
+    OK(white || k < .02, "%d: differs by %g, %g of the points:%s", q, k, far_, log);
+    if (!white) worst = fmax(worst, k);
+    tries++;
+    render_free(r[0]), render_free(r[1]), scene_free(s);
+  }
+  printf("%d of %d with the card, differing by %g at most\n", g_gpu_done - made, tries, worst);
+  g_gpu_least = 4e5;
 }
 static void t_film(void) {                                  /* pictures that use the light of those before are as good as pictures alone */
   Scene *s = scene_new(1);
@@ -534,6 +848,7 @@ static const char py_text[] =
   "n = mat.node_tree.nodes.new('ShaderNodeTexNoise'); mat.node_tree.links.new(n.outputs['Color'], b.inputs['Base Color'])\nassert b.inputs['Base Color'].is_linked\n"
   "me = bpy.data.meshes.new('m'); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); near(bm.calc_volume(), 1)\n"
   "bmesh.ops.bevel(bm, geom=bm.edges[:], offset=.05, segments=2, affect='EDGES'); assert all(e.is_manifold for e in bm.edges); near(bm.calc_volume(), .987, .01)\n"
+  "q = bmesh.new(); bmesh.ops.create_grid(q, x_segments=40, y_segments=40, size=1); q.faces.ensure_lookup_table(); a = len(q.faces); bmesh.ops.delete(q, geom=q.faces[:a // 2], context='FACES'); assert len(q.faces) == a - a // 2 and all(v.link_faces for v in q.verts) and all(e.link_faces for e in q.edges); q.free()\n"
   "bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('柱', me); bpy.context.collection.objects.link(o)\n"
   "for f, z in ((1, 1), (41, 3)):\n    c.location.z = z; c.keyframe_insert('location', frame=f)\n"
   "bpy.context.scene.frame_set(21); near(c.location.z, 2); bpy.context.scene.frame_set(1)\n"
@@ -543,6 +858,19 @@ static const char py_text[] =
   "bpy.ops.object.camera_add(location=(6, -6, 4)); bpy.context.scene.camera = bpy.context.object\n"
   "r = bpy.context.scene.render; r.resolution_x = 64; r.resolution_y = 36; bpy.context.scene.cycles.samples = 2; r.filepath = D + '/py.png'; bpy.ops.render.render(write_still=True)\n"
   "try: bpy.ops.mesh.nonsense()\nexcept AttributeError: pass\nelse: assert 0\n"
+  "import vroid, struct, zipfile, io\nP = vroid._PB\n"
+  "def msg(*f):\n    m = P()\n    for n, v in f:\n        if isinstance(v, float): m.set_num(n, v)\n        else: m.add(n, v) if isinstance(v, P) else m.f.append([n, 2, v])\n    return m\n"
+  "def model(path, wide):\n    i = b'c' * 40; head = msg((2, b'piece.transferable'))\n"
+  "    piece = msg((1, head), (2, b'TransferableType.N00.Tops'), (3, msg((2, msg((2, msg((1, i), (3, msg((1, .5), (2, .25), (3, 1.0), (4, 1.0))))))), (5, msg((2, msg((1, b'Wide'), (2, wide))))))))\n"
+  "    group = msg((1, msg((2, b'group.transferablegroup'))), (2, b'TransferableGroupType.N00.Tops'), (4, msg((2, b'piece.transferable'))), (5, msg((1, b'BlendShape_BlendShape.x.Wide'), (2, b'piece.transferable'), (3, msg((1, b'Wide'))))))\n"
+  "    data = msg((4, piece), (5, group)).raw()\n"
+  "    with zipfile.ZipFile(path, 'w') as z: z.writestr('meta.json', '{}'); z.writestr('v1model/meta.json', '{}'); z.writestr('v1model/data.bin', data)\n    return data\n"
+  "raw = model(D + '/a.vroid', 10.0); model(D + '/b.vroid', 70.0)\nv = vroid.VRoid(D + '/a.vroid'); assert list(v.parts) == ['Tops'], list(v)\n"
+  "near(v['Tops']['Wide'], 10); v.save(D + '/c.vroid'); assert zipfile.ZipFile(D + '/c.vroid').read('v1model/data.bin') == raw\n"
+  "v['Tops']['Wide'] = 33; v.save(D + '/c.vroid'); near(vroid.VRoid(D + '/c.vroid')['Tops']['Wide'], 33)\n"
+  "v.put(vroid.VRoid(D + '/b.vroid')['Tops']); assert list(v.parts) == ['Tops']; near(v['Tops']['Wide'], 70); v.put(v['Tops'], another=True); assert list(v.parts) == ['Tops', 'Tops#2']\n"
+  "v['Tops#2']['Wide'] = 5; near(v['Tops']['Wide'], 70); v.save(D + '/c.vroid'); w = vroid.VRoid(D + '/c.vroid'); near(w['Tops#2']['Wide'], 5); near(w['Tops']['Wide'], 70)\n"
+  "try: v['Tops']['Nope'] = 1\nexcept KeyError: pass\nelse: assert 0\n"
   "bpy.ops.wm.save_as_mainfile(filepath=D + '/py.b3d'); print('all well')\n";
 static void t_py(const char *prog) {
   char p[600], c[2000], line[400] = "";
@@ -572,12 +900,14 @@ int main(int argc, char **argv) {
   if (argc > 2) g_dir = argv[2];
   if (!strcmp(g, "mesh")) t_mesh();
   else if (!strcmp(g, "mods")) t_mods(), t_cloth();
-  else if (!strcmp(g, "files")) t_files();
+  else if (!strcmp(g, "files")) t_files(), t_vrm();
+  else if (!strcmp(g, "kept")) t_kept();
   else if (!strcmp(g, "small")) t_small();
   else if (!strcmp(g, "broken")) t_broken(argc > 3 ? (unsigned)atoi(argv[3]) : 1);
   else if (!strcmp(g, "human")) t_human(argc > 3 ? atoi(argv[3]) : 0);
   else if (!strcmp(g, "light")) t_light();
   else if (!strcmp(g, "gpu")) t_gpu();
+  else if (!strcmp(g, "nodes")) t_nodes(argc > 3 ? atoi(argv[3]) : 0);
   else if (!strcmp(g, "film")) t_film();
   else if (!strcmp(g, "py") && argc > 3) t_py(argv[3]);
   else return printf("no group %s\n", g), 2;

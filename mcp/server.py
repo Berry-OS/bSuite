@@ -13,14 +13,14 @@ from mcp.server.fastmcp import FastMCP, Image
 server = FastMCP("bSuite")
 local = Path(__file__).resolve().parents[1] / "bsuite"
 formats = {
-    "b3D": ("b3d glb gltf obj stl ply step stp fcstd bcad", "b3d glb obj stl ply png"),
-    "bCad": ("bcad step stp fcstd brep brp stl obj dxf", "bcad step stl 3mf obj glb svg pdf png dxf"),
+    "b3D": ("b3d blend glb gltf vrm fbx obj stl ply 3mf dae 3ds off step stp fcstd brep brp bcad", "b3d glb gltf blend fbx obj stl ply 3mf dae off png"),
+    "bCad": ("bcad step stp fcstd brep brp stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf", "bcad step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf"),
     "bDesign": ("bdesign", "pdf"),
     "bIllust": ("svg svgz png jpg gif bmp", "svg pdf png jpg"),
     "bPhoto": ("bph psd psb png jpg tif bmp tga gif dng cr2 nef arw pef", "bph psd png jpg tif bmp tga"),
     "bPre": ("pptx txt md", "pptx pdf txt"),
-    "bSheet": ("xlsx csv tsv md", "xlsx csv tsv md"),
-    "bWord": ("docx rtf html md txt pages", "docx rtf html md txt pdf"),
+    "bSheet": ("xlsx xls csv tsv md", "xlsx csv tsv md"),
+    "bWord": ("docx doc dot rtf html md txt pages", "docx rtf html md txt pdf"),
 }
 
 
@@ -62,7 +62,7 @@ def convert(editor: Literal["b3D", "bCad", "bDesign", "bIllust", "bPhoto", "bPre
     """Convert a relative file to a NEW filename at workspace root. Use PDF for bDesign,
     bWord or bPre, PNG for bIllust or bPhoto, CSV or XLSX for bSheet, STEP, STL or 3MF for bCad
     (PDF or SVG give a drawing with dimensions; so do PNG and DXF with drawing). bCad also reads STEP and FreeCAD (FCStd).
-    b3D takes GLB, OBJ, STL, PLY and its own scenes, and renders them as PNG.
+    b3D takes blend, glTF, FBX, OBJ, STL, PLY, 3MF, DAE, 3DS, OFF and its own scenes, and renders them as PNG.
     parameters is for bCad: new expressions for named parameters, e.g. {"width": "90 mm"};
     with a .bcad output the changed model is saved."""
     if (parameters or drawing) and editor != "bCad":
@@ -90,15 +90,15 @@ def convert(editor: Literal["b3D", "bCad", "bDesign", "bIllust", "bPhoto", "bPre
 @server.tool()
 def preview(file: str, view: Literal["iso", "top", "bottom", "front", "back", "left", "right"] = "iso",
             drawing: bool = False, motion: float | None = None) -> Image:
-    """Render an SVG or SVGZ illustration, a bCad model, a STEP file or a 3D scene (b3d, glb, obj, ply, stl) as an inline PNG. For CAD models:
+    """Render an SVG or SVGZ illustration, a bCad model, a STEP file or a 3D scene (b3d, blend, glb, fbx, obj, ply, stl and others) as an inline PNG. For CAD models:
     view is where to look from, drawing shows the sheet with views and dimensions instead,
     motion (0 to 1) moves joints that turn or slide to that part of their way."""
-    src = source(file, "svg svgz bcad step stp fcstd brep brp b3d glb gltf obj ply stl")
+    src = source(file, "svg svgz bcad step stp fcstd brep brp b3d blend glb gltf vrm fbx obj ply stl 3mf dae 3ds off")
     with TemporaryDirectory() as tmp:
         png = Path(tmp) / "preview.png"
         if src.suffix.lower() in (".bcad", ".step", ".stp", ".fcstd", ".brep", ".brp"):
             run(tmp, "bCad", *settings(None, drawing, motion), "--view", view, "--convert", src, png)
-        elif src.suffix.lower() in (".b3d", ".glb", ".gltf", ".obj", ".ply", ".stl"):
+        elif src.suffix.lower() in (".b3d", ".blend", ".glb", ".gltf", ".vrm", ".fbx", ".obj", ".ply", ".stl", ".3mf", ".dae", ".3ds", ".off"):
             run(tmp, "b3D", "--convert", src, png, "--size", "960x540", "--samples", "32")
         else:
             run(tmp, "bIllust", "--convert", src, png)
@@ -107,8 +107,8 @@ def preview(file: str, view: Literal["iso", "top", "bottom", "front", "back", "l
 
 @server.tool()
 def evaluate(formula: str, file: str | None = None) -> str:
-    """Evaluate a bSheet formula, optionally against an XLSX, CSV or TSV file."""
-    args = [source(file, "xlsx csv tsv")] if file is not None else []
+    """Evaluate a bSheet formula, optionally against an XLSX, XLS, CSV or TSV file."""
+    args = [source(file, "xlsx xls csv tsv")] if file is not None else []
     with TemporaryDirectory() as tmp:
         return run(tmp, "bSheet", "--eval", formula, *args)
 
@@ -155,7 +155,7 @@ def cad_create(output: str, model: str) -> str:
     if target.exists():
         raise FileExistsError(output)
     for name in re.findall(r'^[ \t]*file[ \t]+"?([^"\r\n]*)', model, re.M):
-        source(name.strip(), "bcad step stp fcstd brep brp stl obj")
+        source(name.strip(), "bcad step stp fcstd brep brp stl 3mf obj glb gltf fbx dae 3ds blend ply off")
     with NamedTemporaryFile(dir=root, prefix=".draft-", suffix=".bcad") as draft:      # beside the parts it names
         draft.write(model.encode())
         draft.flush()

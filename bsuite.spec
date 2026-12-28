@@ -2,7 +2,7 @@
 Name:           bsuite
 Version:        %{build_date}
 Release:        b1
-Summary:        Eight desktop editors in one multicall executable
+Summary:        Nine desktop editors in one multicall executable
 License:        MPL-2.0 AND OFL-1.1 AND CC0-1.0
 Source0:        %{name}-%{version}.tar
 
@@ -49,6 +49,7 @@ done
 %doc README.md
 %license luna-ui/LICENSE bDesign/data/LICENSE.txt
 %{_bindir}/bsuite
+%{_bindir}/b3[Dd]
 %{_bindir}/b[Cc]ad
 %{_bindir}/b[Dd]esign
 %{_bindir}/b[Ii]llust

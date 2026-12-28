@@ -9,4 +9,4 @@ Exec=b3d %f
 Icon=applications-graphics
 Terminal=false
 Categories=Graphics;3DGraphics;
-MimeType=application/x-bsuite-b3d;model/gltf-binary;model/gltf+json;model/obj;model/stl;
+MimeType=application/x-bsuite-b3d;model/gltf-binary;model/gltf+json;model/obj;model/stl;model/3mf;model/vnd.collada+xml;application/x-blender;model/x-vrm;application/x-vroid;model/x-fbx;model/x-ply;model/x-off;image/x-3ds;model/step;model/x-brep;application/x-extension-fcstd;application/x-bsuite-bcad;

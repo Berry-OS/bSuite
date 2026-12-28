@@ -213,8 +213,8 @@ static void scissor(void) {
 }
 /* ── PDF: the same drawing calls written down as vectors ─────────────── */
 typedef struct {
-  int cp, bold, next;
-  float adv;
+  int cp, bold, font, next;            /* font: 1 + index in FONT_WIDTHS, + 256 when letters come from the Japanese font */
+  float adv, sx, dx;                   /* thousandths of the size; the outline is squeezed by sx and moved by dx */
 } PGlyph;
 static struct {
   int on, nobj, npage, cpage, ngl, cgl, nim, cat;
@@ -378,10 +378,95 @@ static void arc(float cx, float cy, float r0, float r1, float a0, float a1, uint
 static void disc(float x, float y, float r, uint32_t c, float a) {
   arc(x, y, 0, r, 0, 6.2831853f, c, a);
 }
+/* Letters keep the widths of the font a cell asks for, whether it is installed or not, so that text ends and wraps where
+ * it does in other programs. */
+#include "../common/fontwidths.h"
+static int g_font;                                                 /* of the cell being measured or drawn; as PGlyph.font */
+static int font_code(int id, int bold, int italic) {
+  static struct {
+    int id, look, code;
+  } last[64];
+  const char *n = font_name(id);
+  int k = (id * 4 + bold * 2 + italic) & 63, look = bold * 2 + italic, code = 0;
+  if (!id) return 0;
+  if (last[k].id == id && last[k].look == look) return last[k].code;
+  if (!strncmp(n, "HGP", 3)) n = "HGP*";
+  for (int i = 0; i < COUNT(FONT_WIDTHS); i++) {
+    size_t m = strlen(n);
+    if (FONT_WIDTHS[i].look && !(FONT_WIDTHS[i].look == 1 ? bold : italic && !bold)) continue;
+    for (const char *p = FONT_WIDTHS[i].name; p; p = strchr(p, '|') ? strchr(p, '|') + 1 : NULL) if (!strncmp(p, n, m) && (!p[m] || p[m] == '|')) code = i + 1;
+  }
+  if ((unsigned char)*n >= 0x80 || !strncmp(n, "HG", 2) || !strncmp(n, "MS ", 3)) code |= 256;
+  else for (int i = 0; !code && i < COUNT(FONT_WIDTHS); i++) if (*FONT_WIDTHS[i].name == '*') code = i + 1;
+  last[k].id = id;
+  last[k].look = look;
+  return last[k].code = code;
+}
+static int jp_letter(int cp) {                                     /* printing: letters and digits of a Japanese font */
+  return F.on && g_font & 256 && g_cjk_font_info_ok && cp >= 32 && cp < 127;
+}
+static PGlyph letter(int cp, int bold) {
+  static PGlyph seen[2048];
+  int jp = jp_letter(cp), f = g_font;
+  unsigned k = ((unsigned)cp * 31 + (unsigned)f * 7 + (unsigned)bold * 1024 + (unsigned)jp * 512) & 2047;
+  PGlyph *q = &seen[k];
+  if (q->cp == cp && q->bold == (bold | jp * 2) && q->font == f && q->sx > 0) return *q;
+  char u[8];
+  u[utf8_put(cp, u)] = 0;
+  *q = (PGlyph) {
+    cp, bold | jp * 2, f, 0, 0, 1, 0
+  };
+  if (jp) {
+    int a = 0, l;
+    stbtt_GetCodepointHMetrics(&g_cjk_font_info, cp, &a, &l);
+    q->adv = 1000 * stbtt_ScaleForMappingEmToPixels(&g_cjk_font_info, 1) * (float)a;
+  } else q->adv = luna_measure_text(u, 1000, bold);
+  if (f & 255) {
+    const short *w = FONT_WIDTHS[(f & 255) - 1].w;
+    int a = 0, e = 0, fit = FONT_WIDTHS[(f & 255) - 1].fit;
+    while (w[e * 3 + 1]) e++;
+    while (a < e) {
+      int c = (a + e) / 2;
+      if ((uint16_t)w[c * 3] < cp) a = c + 1;
+      else e = c;
+    }
+    if ((uint16_t)w[a * 3] == cp && w[a * 3 + 1]) {
+      float v = (float)w[a * 3 + 1] / 2.048f, was = q->adv;
+      q->dx = (float)w[a * 3 + 2] / 2.048f;
+      if (fit && was > v && !w[a * 3 + 2]) q->sx = v / was;
+      else if (fit == 1) q->dx = (v - was) / 2;
+      q->adv = v;
+    }
+  }
+  return *q;
+}
+/* How cells place the lines of a font: the pitch, the ascent and descent in em, and how far the middle is moved down, in
+ * pixels. Measured, so that cells look the same as in other programs. */
+typedef struct {
+  const char *name;
+  float pitch, asc, desc, mid;
+} Lines;
+static const Lines *font_lines(int id) {
+  static const Lines T[] = {
+    { "Meiryo UI", 1.425f, 1.0f, .25f, 1.4f }, { "メイリオ", 1.5f, 1.06f, .3f, 2 }, { "Meiryo", 1.5f, 1.06f, .3f, 2 }, { "AR P", 1.458f, 1.0f, .25f, 1.1f }, { "小塚", 1.26f, .88f, .14f, .8f },
+    { "游", 1.3f, .88f, .2f, 1.2f }, { "Yu ", 1.3f, .88f, .2f, 1.2f }, { "Century", 1.25f, 1.0f, .22f, 1.1f }, { "HG", 1.115f, .859f, .145f, .8f }, { "ＤＦ", 1.115f, .859f, .26f, .8f }, { "MS ", 1.115f, .859f, .141f, .8f },
+    { "", 1.2f, .93f, .28f, 1.2f }, { "", 1.115f, .859f, .141f, .8f }                /* any other font; any other Japanese one */
+  };
+  const char *n = font_name(id);
+  for (int i = 0; i < COUNT(T) - 2; i++) if (!strncmp(n, T[i].name, strlen(T[i].name))) return &T[i];
+  return &T[COUNT(T) - 2 + ((unsigned char)*n >= 0x80)];
+}
 static float text_w(const char *s, float px, int bold) {
-  return luna_measure_text(s, px, bold);
+  float w = 0;
+  if (!g_font) return luna_measure_text(s, px, bold);
+  while (*s) {
+    int cp = utf8_next(&s);
+    if (cp >= 32) w += letter(cp, bold).adv * px / 1000;
+  }
+  return w;
 }
 static int g_italic;
+static float g_base = -1e9f;                     /* the baseline of the next text() when it is set, else it is centred */
 static Box g_soft;
 static int g_soft_on;                           /* clips text without a draw call of its own */
 static void glyph(float x0, float y0, float x1, float y1, float s0, float t0, float s1, float t1, float base, uint32_t c) {
@@ -416,14 +501,12 @@ static void glyph(float x0, float y0, float x1, float y1, float s0, float t0, fl
   }
 }
 static int pdf_glyph(int cp, int bold) {
-  unsigned k = ((unsigned)cp * 2654435761u >> 9 ^ (unsigned)bold) & 1023;
-  for (int i = F.hash[k] - 1; i >= 0; i = F.gl[i].next) if (F.gl[i].cp == cp && F.gl[i].bold == bold) return i;
+  bold |= jp_letter(cp) * 2;
+  unsigned k = ((unsigned)cp * 2654435761u >> 9 ^ (unsigned)bold ^ (unsigned)g_font << 2) & 1023;
+  for (int i = F.hash[k] - 1; i >= 0; i = F.gl[i].next) if (F.gl[i].cp == cp && F.gl[i].bold == bold && F.gl[i].font == g_font) return i;
   if (F.ngl == F.cgl) F.gl = xrealloc(F.gl, sizeof(PGlyph) * (size_t)(F.cgl = F.cgl ? F.cgl * 2 : 256));
-  char u[8];
-  u[utf8_put(cp, u)] = 0;
-  F.gl[F.ngl] = (PGlyph) {
-    cp, bold, F.hash[k] - 1, luna_measure_text(u, 1000, bold)
-  };
+  F.gl[F.ngl] = letter(cp, bold & 1);
+  F.gl[F.ngl].next = F.hash[k] - 1;
   return (F.hash[k] = ++F.ngl) - 1;
 }
 static void pdf_text(const char *s, float x, float y, float h, uint32_t c, float px, int bold) {
@@ -431,7 +514,7 @@ static void pdf_text(const char *s, float x, float y, float h, uint32_t c, float
   int font = -1;
   luna_get_font_metrics(px, bold, &m);
   pdf_look(c, 1);
-  buf_fmt(&F.c, "BT 1 0 %s -1 %.2f %.2f Tm ", g_italic ? "0.2" : "0", x, y + h / 2 - (m.ascent + m.descent) / 2);
+  buf_fmt(&F.c, "BT 1 0 %s -1 %.2f %.2f Tm ", g_italic ? "0.2" : "0", x, g_base > -1e8f ? g_base : y + h / 2 - (m.ascent + m.descent) / 2);
   while (*s) {
     int g = pdf_glyph(utf8_next(&s), bold);
     if (g / 256 != font) {
@@ -454,22 +537,24 @@ static void text(const char *s, float x, float y, float h, uint32_t c, float px,
     pdf_text(s, x + sp, y, h, c, px, bold);
     return;
   }
-  float base = snap(y + (h - px * 0.72f) / 2 + px * 0.72f), end = g_soft_on ? g_soft.x + g_soft.w : g_clip_on ? g_clip.x + g_clip.w : luna_window_width;
+  float base = snap(g_base > -1e8f ? g_base : y + (h - px * 0.72f) / 2 + px * 0.72f), end = g_soft_on ? g_soft.x + g_soft.w : g_clip_on ? g_clip.x + g_clip.w : luna_window_width;
   unsigned gen = g_dyn_generation;
   x += sp;
   while (*s && x < end) {
     int cp = utf8_next(&s), thick = bold && bold_is_synthetic(cp);        /* no bold face has it: widen the strokes */
     if (cp < 32) continue;
     g_font_bold_hint = bold;
-    LunaDynGlyph *d = cp == ' ' ? NULL : dyn_bake_glyph(cp, px);
+    LunaDynGlyph *d = cp == ' ' || cp == 0x3000 ? NULL : dyn_bake_glyph(cp, px);
+    PGlyph q = { .sx = 1 };
+    if (g_font) q = letter(cp, bold);
     if (d) {
-      float x0 = snap(x + d->xoff), y0 = snap(base + d->yoff), s0 = d->x0 / LUNA_DYN_ATLAS_W, t0 = d->y0 / LUNA_DYN_ATLAS_H, s1 = d->x1 / LUNA_DYN_ATLAS_W, t1 = d->y1 / LUNA_DYN_ATLAS_H;
+      float x0 = snap(x + d->xoff * q.sx + q.dx * px / 1000), y0 = snap(base + d->yoff), s0 = d->x0 / LUNA_DYN_ATLAS_W, t0 = d->y0 / LUNA_DYN_ATLAS_H, s1 = d->x1 / LUNA_DYN_ATLAS_W, t1 = d->y1 / LUNA_DYN_ATLAS_H;
       for (int k = 0; k <= thick; k++) {
         float e = (float)k * fmaxf(roundf(px / 24 * g_px), 1) / g_px;
-        glyph(x0 + e, y0, x0 + e + d->draw_w, y0 + d->draw_h, s0, t0, s1, t1, base, c);
+        glyph(x0 + e, y0, x0 + e + d->draw_w * q.sx, y0 + d->draw_h, s0, t0, s1, t1, base, c);
       }
     }
-    x += glyph_metric_advance(cp, px);
+    x += g_font ? q.adv * px / 1000 : glyph_metric_advance(cp, px);
     g_font_bold_hint = 0;
   }
   if (gen != g_dyn_generation) {
@@ -802,18 +887,21 @@ static void toast(const char *fmt, ...) {
   g_toast_until = luna_platform_time() + 3.5;
   g_ui_dirty = 1;
 }
+static float g_dev = 1;            /* printing: columns and rows count dots of the printer, this many to a pixel */
+#define DEV 6.25f                  /* 600 dpi */
 static float cell_px(const Style *st) {
-  return st->size * 4 / 3;
+  return st->size * 4 / 3 * g_dev;
 }
 static void autofit_row(int r) {
   Sheet *s = cur();
-  float h = DEF_ROWH;
+  float h = (float)def_height(s);
   for (int c = 0; c <= s->maxc; c++) {
     Cell *x = cell_get(s, r, c);
     if (!x || x->v.t == T_EMPTY || merge_at(s, r, c)) continue;
     const Style *st = &BK->styles[x->st];
-    float px = cell_px(st), lim = (float)col_width(s, c) - 6, lh = px * 1.3f;
+    float px = cell_px(st), lim = (float)col_width(s, c) - 6, lh = px * (st->font ? font_lines(st->font)->pitch * 1.08f : 1.3f);
     int lines = 1;
+    g_font = font_code(st->font, st->bold, st->italic);
     if (x->v.t == T_STR && (st->wrap || strchr(x->v.u.s, '\n'))) {
       int show_;
       lines = 0;
@@ -821,7 +909,8 @@ static void autofit_row(int r) {
     }
     h = fmaxf(h, (float)lines * lh + 3);
   }
-  row_info(s, r, 1)->h = h > DEF_ROWH + 0.5f ? (int)ceilf(fminf(h, 400)) : 0;
+  g_font = 0;
+  row_info(s, r, 1)->h = h > (float)def_height(s) + 0.5f ? (int)ceilf(fminf(h, 400)) : 0;
   rows_changed(s);
 }
 static void autofit_col(int c) {
@@ -1209,7 +1298,7 @@ static void cond_look(Sheet *s, int r, int c, const Cell *x, Look *o) {
 /* ── the grid ────────────────────────────────────────────────────────── */
 typedef struct {
   int r, c;
-  float x, y, w, h, tx, tw, cx0, cx1;
+  float x, y, w, h, tx, tw, cx0, cx1, px;
   char *t;
   const Style *st;
   Look k;
@@ -1260,10 +1349,16 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
   uint32_t col = NO_COLOR;
   cell_display(s, r, c, b, sizeof b, &col);
   const Style *st = t->st;
-  float px = cell_px(st) * g_zoom, pad = 3 * g_zoom, ind = (float)st->indent * 12 * g_zoom;
+  float one = g_zoom * g_dev, px = cell_px(st) * g_zoom, pad = 3 * one, ind = (float)st->indent * 12 * one;
   int num = cl->v.t == T_NUM, wrap = st->wrap || (cl->v.t == T_STR && strchr(b, '\n'));
   int al = st->halign ? st->halign : num ? HA_RIGHT : cl->v.t == T_BOOL || cl->v.t == T_ERR ? HA_CENTER : HA_LEFT;
+  g_font = font_code(st->font, t->bold, st->italic);
   float tw = wrap ? w : text_w(b, px, t->bold);
+  if (st->shrink && !wrap && tw > w - 2 * pad && w > 2 * pad) {     /* made smaller until it fits */
+    px *= (w - 2 * pad) / tw;
+    tw = w - 2 * pad;
+  }
+  t->px = px;
   if (num && !wrap && tw > w - pad) {                            /* does not fit: fewer digits or #### */
     if (!*st->fmt) for (int d = 9; d >= 0 && tw > w - pad; d--) {
         snprintf(b, sizeof b, "%.*g", d + 1, cl->v.u.n);
@@ -1278,6 +1373,7 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
       tw = text_w(b, px, t->bold);
     }
   }
+  g_font = 0;
   size_t n = strlen(b) + 1;
   if (g_npool + n > g_cpool) return;
   t->t = memcpy(g_pool + g_npool, b, n);
@@ -1347,9 +1443,30 @@ static Box pane_box(Sheet *s, int r, int c) {                      /* the part o
   float fw = (float)colx(s, s->frozen_c) * g_zoom, fh = (float)rowy(s, s->frozen_r) * g_zoom;
   return box(c < s->frozen_c ? b.x : b.x + fw, r < s->frozen_r ? b.y : b.y + fh, c < s->frozen_c ? fw : b.w - fw, r < s->frozen_r ? fh : b.h - fh);
 }
+static void paper_line(int hz, float x0, float y0, float x1, float y1, float t, uint32_t c) {
+  if (hz) rect(x0, y0, x1 - x0 + t, t, c, 1);
+  else rect(x0, y0, t, y1 - y0 + t, c, 1);
+}
 static void border(float x0, float y0, float x1, float y1, int st, uint32_t c) {
   int hz = y0 == y1;
-  float p = 1 / g_px, w = st == BS_MEDIUM ? 2 : st == BS_THICK ? 3 : 1;
+  if (F.on) {                                                    /* whole dots, from the edge of the cell on */
+    float one = g_zoom * g_dev / DEV, d = 1 / DEV;
+    float thin = fmaxf(floorf(8 * one * DEV + .5f), 1) * d;
+    float t = fmaxf(floorf((st == BS_HAIR ? 2 : st == BS_MEDIUM ? 16 : st == BS_THICK ? 24 : 8) * one * DEV + .5f), 1) * d;
+    if (hz) y0 = y1 = y0 + (thin - t) / 2;                       /* wider lines grow to both sides */
+    else x0 = x1 = x0 + (thin - t) / 2;
+    if (st == BS_DOUBLE) {
+      paper_line(hz, x0, y0 - t, x1, y1 - t, t, c);
+      paper_line(hz, x0, y0 + t, x1, y1 + t, t, c);
+    } else if (st == BS_DASHED) for (float q = hz ? x0 : y0, e = hz ? x1 : y1; q < e; q += t * 4) {
+        float l = fminf(t * 3, e - q);
+        if (hz) rect(q, y0, l, t, c, 1);
+        else rect(x0, q, t, l, c, 1);
+      }
+    else paper_line(hz, x0, y0, x1, y1, t, c);
+    return;
+  }
+  float p = 1 / g_px, w = st == BS_MEDIUM ? 2 : st == BS_THICK ? 3 : st == BS_HAIR ? p : 1;
   if (w < p) w = p;
   float a = hz ? snap(y0 - w / 2) : snap(x0 - w / 2);
   if (st == BS_DASHED) for (float q = hz ? x0 : y0, e = hz ? x1 : y1; q < e; q += 5) {
@@ -1389,7 +1506,7 @@ static void draw_cells(Sheet *s) {
     if (t->k.bar != NO_COLOR && t->k.frac > 0) rect_s(t->x + 2, t->y + 2, (t->w - 5) * t->k.frac, t->h - 5, t->k.bar, g_dark ? 0.55f : 0.85f);
     if (t->k.icon) {
       static const uint32_t ic[] = { 0, 0xC2473F, 0xE0A82E, 0x2E9B57 };
-      float cx = t->x + 10 * g_zoom, cy = t->y + t->h / 2, q = 4.5f * g_zoom, w = 1.8f * g_zoom;
+      float one = g_zoom * g_dev, cx = t->x + 10 * one, cy = t->y + t->h / 2, q = 4.5f * one, w = 1.8f * one;
       if (t->k.icon == 3) {
         line(cx, cy + q, cx, cy - q, w, ic[3], 1);
         line(cx - q * .8f, cy - q * .2f, cx, cy - q, w, ic[3], 1);
@@ -1423,9 +1540,15 @@ const Style *st = t->st;
 uint32_t f = t->fill, c = t->color;
 if (c == NO_COLOR) c = f == NO_COLOR ? TH->fg : lum(f) > 128 ? 0x1B1F1D : 0xFFFFFF;
 else if (g_dark && f == NO_COLOR && lum(c) < 110) c = mix(c, 0xFFFFFF, 0.45);
-float px = cell_px(st) * g_zoom, pad = 3 * g_zoom, lh = px * 1.3f;
+float one = g_zoom * g_dev, px = t->px, pad = 3 * one;
+const Lines *fl = st->font ? font_lines(st->font) : NULL;
+float lh = px * (fl ? fl->pitch : 1.3f);
+g_font = font_code(st->font, t->bold, st->italic);
 int wrap = st->wrap || strchr(t->t, '\n');
-float ty = st->valign == VA_TOP ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - lh) / 2 : t->y + t->h - lh - fmaxf(fminf(.1f * px, (t->h - lh) / 2), 0.5f * g_zoom);
+float ty = st->valign == VA_TOP ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - lh) / 2 : t->y + t->h - lh - fmaxf(fminf(.1f * px, (t->h - lh) / 2), 0.5f * one);
+/* the baseline of a line of the height q at y */
+#define BASE(y, q) (st->valign == VA_TOP ? (y) + fl->asc * px + 2 * one : st->valign == VA_MIDDLE ? (y) + (q) / 2 + .36f * px + fl->mid * one : (y) + (q) - fl->desc * px)
+float bl = fl ? BASE(t->y, t->h) : ty + lh / 2 + .36f * px;
 int need = wrap || t->tx < t->cx0 || t->tx + t->tw > t->cx1 || lh > t->h;
 if (need) {
   Box k = isect(pb, box(t->cx0, t->y, t->cx1 - t->cx0 - p, t->h));
@@ -1436,24 +1559,28 @@ if (need) {
   }
 }
 g_italic = st->italic;
+if (fl) g_base = bl;
 if (wrap) {
   int n = 0, show_, at = 0;
   float w = st->wrap ? t->w - 2 * pad : 1e9f;
   for (int e; t->t[at]; at += e, n++) e = wrap_line(t->t + at, px, t->bold, w, &show_);
-  float y = st->valign == VA_TOP || (float)n * lh > t->h ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - (float)n * lh) / 2 : t->y + t->h - (float)n * lh - 1;
+  float y = fl && st->valign == VA_TOP ? t->y : st->valign == VA_TOP || (!fl && (float)n * lh > t->h) ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - (float)n * lh) / 2 : t->y + t->h - (float)n * lh - (fl ? 0 : 1);
   char q[1024];
   for (at = 0; t->t[at]; y += lh) {
     int e = wrap_line(t->t + at, px, t->bold, w, &show_);
     snprintf(q, sizeof q, "%.*s", show_, t->t + at);
     float tw = text_w(q, px, t->bold);
+    if (fl) g_base = BASE(y, lh);
     text(q, st->halign == HA_CENTER ? t->x + (t->w - tw) / 2 : st->halign == HA_RIGHT ? t->x + t->w - pad - tw : t->x + pad, y, lh, c, px, t->bold);
     at += e;
   }
 } else text(t->t, t->tx, ty, lh, c, px, t->bold);
 g_italic = 0;
+g_font = 0;
+g_base = -1e9f;
 float dw = fmaxf(1, px / 14);
-if (!wrap && st->underline) rect_s(t->tx, ty + lh / 2 + px * 0.36f + 2 * g_zoom, t->tw, dw, c, 1);
-if (!wrap && st->strike) rect_s(t->tx, ty + lh / 2 + px * 0.06f, t->tw, dw, c, 1);
+if (!wrap && st->underline) rect_s(t->tx, bl + 2 * one, t->tw, dw, c, 1);
+if (!wrap && st->strike) rect_s(t->tx, bl - px * 0.3f, t->tw, dw, c, 1);
 if (need) {
   g_soft_on = 0;
   if (F.on) clip(pb);
@@ -1551,7 +1678,7 @@ static void axis_text(double v, char *o, size_t cap) {
 }
 static void draw_chart(Sheet *s, const Chart *c, int selected) {
   Box b = obj_box(s, &c->x);
-  float z = g_zoom, p = 1 / g_px, fs = 11 * z;
+  float z = g_zoom * g_dev, p = 1 / g_px, fs = 11 * z;
   uint32_t fg = TH->fg, dim = TH->dim;
   char t[256];
   rect_s(b.x + 2, b.y + 2, b.w, b.h, 0, 0.08f);
@@ -2330,23 +2457,24 @@ static void pdf_fonts(Buf *res) {                                  /* the outlin
       stbtt_vertex *v = NULL;
       int x0 = 0, y0 = 0, x1 = 0, y1 = 0, nv = 0, fat = 0;
       g_font_bold_hint = 0;
-      fat = q->bold && bold_is_synthetic(q->cp);
-      g_font_bold_hint = q->bold;
-      stbtt_fontinfo *fi = font_for_codepoint(q->cp);
+      fat = q->bold & 1 && (q->bold & 2 || bold_is_synthetic(q->cp));
+      g_font_bold_hint = q->bold & 1;
+      stbtt_fontinfo *fi = q->bold & 2 ? &g_cjk_font_info : font_for_codepoint(q->cp);
       g.n = 0;
       float k = fi ? 1000 * stbtt_ScaleForMappingEmToPixels(fi, 1) : 0;
       if (fi && q->cp > 32) {
         int gi = stbtt_FindGlyphIndex(fi, q->cp);
         if (stbtt_GetGlyphBox(fi, gi, &x0, &y0, &x1, &y1)) nv = stbtt_GetGlyphShape(fi, gi, &v);
       }
-      buf_fmt(&g, "%.3f 0 %.0f %.0f %.0f %.0f d1\n", q->adv, (float)x0 * k - 20, (float)y0 * k - 20, (float)x1 * k + 20, (float)y1 * k + 20);
+      float kx = k * q->sx, dx = q->dx;
+      buf_fmt(&g, "%.3f 0 %.0f %.0f %.0f %.0f d1\n", q->adv, (float)x0 * kx + dx - 20, (float)y0 * k - 20, (float)x1 * kx + dx + 20, (float)y1 * k + 20);
       float px = 0, py = 0;
       for (int j = 0; j < nv; j++) {
-        float x = v[j].x * k, y = v[j].y * k, a = v[j].cx * k, b = v[j].cy * k;
+        float x = v[j].x * kx + dx, y = v[j].y * k, a = v[j].cx * kx + dx, b = v[j].cy * k;
         if (v[j].type == STBTT_vmove) buf_fmt(&g, "%s%.0f %.0f m\n", j ? "h " : "", x, y);
         else if (v[j].type == STBTT_vline) buf_fmt(&g, "%.0f %.0f l\n", x, y);
         else if (v[j].type == STBTT_vcurve) buf_fmt(&g, "%.0f %.0f %.0f %.0f %.0f %.0f c\n", px + (a - px) * 2 / 3, py + (b - py) * 2 / 3, x + (a - x) * 2 / 3, y + (b - y) * 2 / 3, x, y);
-        else buf_fmt(&g, "%.0f %.0f %.0f %.0f %.0f %.0f c\n", a, b, v[j].cx1 * k, v[j].cy1 * k, x, y);
+        else buf_fmt(&g, "%.0f %.0f %.0f %.0f %.0f %.0f c\n", a, b, v[j].cx1 * kx + dx, v[j].cy1 * k, x, y);
         px = x;
         py = y;
       }
@@ -2409,7 +2537,8 @@ static int page_breaks(const Sheet *s, int rows, int a, int b, double room, doub
   double used = 1e300, max = room;
   for (int i = a; i <= b; i++) {
     double z = rows ? row_height(s, i) : col_width(s, i);
-    if (z > 0 && used + z > max + 0.01) {
+    int brk = !s->page.fit && i > a && (rows ? i < s->nrows && s->rows[i].brk : i < s->ncols && s->cols[i].brk);
+    if ((z > 0 && used + z > max + 0.01) || (brk && used > 0)) {
       if (n + 1 >= cap) *out = xrealloc(*out, sizeof(int) * (size_t)(cap = cap ? cap * 2 : 16));
       (*out)[n++] = i;
       used = 0;
@@ -2443,17 +2572,100 @@ static void page_pane(Sheet *s, Box b, int r, int c) {
   }
   unclip();
 }
-/* Writes the sheet as PDF; returns the number of pages, 0 with a message in err. */
-static int pdf_sheet(Sheet *s, const char *path, const char **err) {
+/* Columns and rows on paper: whole dots of a 600 dpi printer, each rounded for itself. */
+static int on_paper(float size, float k) {
+  return size > 0 ? (int)fmaxf(floorf(size * k * DEV + .5f), 1) : 0;
+}
+static void paper_size(Sheet *s, int r1, int c1) {
+  int nr = r1 + 1 > s->nrows ? r1 + 1 : s->nrows, nc = c1 + 1 > s->ncols ? c1 + 1 : s->ncols;
+  RowInfo *r = xcalloc((size_t)nr, sizeof *r);
+  ColInfo *c = xcalloc((size_t)nc, sizeof *c);
+  if (s->nrows) memcpy(r, s->rows, sizeof *r * (size_t)s->nrows);
+  if (s->ncols) memcpy(c, s->cols, sizeof *c * (size_t)s->ncols);
+  for (int i = 0; i < nr; i++) r[i].h = on_paper(row_height(s, i) ? exact_size(row_height(s, i), r[i].exact) : 0, s->pry > 0 ? s->pry : 1);
+  for (int i = 0; i < nc; i++) c[i].w = on_paper((float)col_width(s, i), s->prx > 0 ? s->prx : 1);
+  s->rows = r;
+  s->cols = c;
+  s->nrows = nr;
+  s->ncols = nc;
+  s->ry = NULL;
+}
+static void obj_scale(Sheet *s, double kx, double ky) {
+  for (int i = 0; i < s->nchart + s->npic; i++) {
+    double *q = i < s->nchart ? &s->charts[i].x : &s->pics[i - s->nchart].x;
+    q[0] *= kx;
+    q[1] *= ky;
+    q[2] *= kx;
+    q[3] *= ky;
+  }
+}
+static int pdf_paper(Sheet *s, const char **err);
+/* Adds the pages of a sheet to the PDF; returns their number, 0 with a message in err. */
+static int pdf_pages(Sheet *s, const char **err) {
+  double kx = (s->prx > 0 ? s->prx : 1) * DEV, ky = (s->pry > 0 ? s->pry : 1) * DEV;
+  RowInfo *r = s->rows;
+  ColInfo *c = s->cols;
+  double *ry = s->ry;
+  int nr = s->nrows, nc = s->ncols, nry = s->nry, n;
+  Range u = print_range(s);
+  int r1 = u.r1, c1 = u.c1;
+  for (int i = 0; i < s->nchart + s->npic; i++) {
+    double *q = i < s->nchart ? &s->charts[i].x : &s->pics[i - s->nchart].x;
+    r1 = fmax(r1, row_at(s, q[1] + q[3]));
+    c1 = fmax(c1, col_at(s, q[0] + q[2]));
+  }
+  ry = s->ry;
+  nry = s->nry;
+  paper_size(s, r1 < 0 ? 0 : r1, c1 < 0 ? 0 : c1);
+  obj_scale(s, kx, ky);
+  g_dev = DEV;
+  n = pdf_paper(s, err);
+  g_dev = 1;
+  obj_scale(s, 1 / kx, 1 / ky);
+  free(s->rows);
+  free(s->cols);
+  free(s->ry);
+  s->rows = r;
+  s->cols = c;
+  s->ry = ry;
+  s->nrows = nr;
+  s->ncols = nc;
+  s->nry = nry;
+  return n;
+}
+/* Text that runs over the last column is printed too: the columns it reaches count. */
+static int spill_col(Sheet *s, Range g) {
+  int c1 = g.c1;
+  for (int r = 0; r <= g.r1; r++) {
+    int c = g.c1;
+    const Cell *x = NULL;
+    while (c >= 0 && (!(x = cell_get(s, r, c)) || x->v.t == T_EMPTY)) c--;
+    if (c < 0 || x->v.t != T_STR || !row_height(s, r) || !col_width(s, c) || merge_at(s, r, c)) continue;
+    const Style *st = &BK->styles[x->st];
+    if (st->wrap || st->shrink || (st->halign != HA_GENERAL && st->halign != HA_LEFT)) continue;
+    char b[4096];
+    uint32_t col;
+    cell_display(s, r, c, b, sizeof b, &col);
+    if (strchr(b, '\n')) continue;
+    g_font = font_code(st->font, st->bold, st->italic);
+    float w = text_w(b, cell_px(st), st->bold) + (3 + (float)st->indent * 12) * g_dev;
+    g_font = 0;
+    while (w > (float)col_width(s, c) && c < MAX_COLS - 1) w -= (float)col_width(s, c++);
+    if (c > c1) c1 = c;
+  }
+  return c1;
+}
+static int pdf_paper(Sheet *s, const char **err) {
   PageSetup *p = &s->page;
-  Range g = used_range(s);
-  if (s->maxr < 0) g = mk_range(0, 0, -1, -1);
+  Range g = print_range(s);
+  if (g.r1 < 0 || g.c1 < 0) g = mk_range(0, 0, -1, -1);
   for (int i = 0; i < s->nchart + s->npic; i++) {
     double *q = i < s->nchart ? &s->charts[i].x : &s->pics[i - s->nchart].x;
     int r = row_at(s, q[1] + q[3]), c = col_at(s, q[0] + q[2]);
     if (r > g.r1) g.r1 = r;
     if (c > g.c1) g.c1 = c;
   }
+  if (!p->has_area) g.c1 = spill_col(s, g);
   if (p->has_area) {
     Range a = p->area;
     g = mk_range(a.r0, a.c0, a.r1 == MAX_ROWS - 1 ? g.r1 : a.r1, a.c1 == MAX_COLS - 1 ? g.c1 : a.c1);
@@ -2473,14 +2685,14 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
     mh = t;
   }
   double pw = mw / 25.4 * 96, ph = mh / 25.4 * 96, W = fmax(pw - (p->margin[0] + p->margin[1]) * 96, 40), HH = fmax(ph - (p->margin[2] + p->margin[3]) * 96, 40);
-  double hw = p->heads ? 40 : 0, hh = p->heads ? 20 : 0, tw = colx(s, g.c1 + 1) - colx(s, g.c0) + hw, z = p->scale > 0 ? p->scale / 100.0 : 1;
+  double hw = p->heads ? 40 * DEV : 0, hh = p->heads ? 20 * DEV : 0, tw = colx(s, g.c1 + 1) - colx(s, g.c0) + hw, z = (p->scale > 0 ? p->scale / 100.0 : 1) / DEV;
   int rep = p->rep1 >= p->rep0 && p->rep1 < g.r1 && p->rep0 >= 0, *rb = NULL, *cb = NULL, nr, nc;
   double rh = rep ? rowy(s, p->rep1 + 1) - rowy(s, p->rep0) : 0;
-  if (p->fit) z = p->fit_w > 0 ? fmin(1, W * p->fit_w / tw) : 1;
-  for (;; z *= 0.97) {
+  if (p->fit) z = p->fit_w > 0 ? fmax(floor(fmin(1, W * p->fit_w / tw * DEV) * 100), 10) / 100 / DEV : 1 / DEV;
+  for (;; z -= 0.01 / DEV) {                                       /* whole percents */
     nr = page_breaks(s, 1, g.r0, g.r1, HH / z - hh, rh, rep ? p->rep1 : MAX_ROWS, &rb);
     nc = page_breaks(s, 0, g.c0, g.c1, W / z - hw, 0, MAX_COLS, &cb);
-    if (!p->fit || z < 0.1 || ((p->fit_w <= 0 || nc <= p->fit_w) && (p->fit_h <= 0 || nr <= p->fit_h))) break;
+    if (!p->fit || z < 0.105 / DEV || ((p->fit_w <= 0 || nc <= p->fit_w) && (p->fit_h <= 0 || nr <= p->fit_h))) break;
   }
   if (!nr || !nc || (double)nr * nc > 20000) {
     free(rb);
@@ -2492,9 +2704,6 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
   float zoom = g_zoom, px = g_px;
   int dark = g_dark, fr = s->frozen_r, fc = s->frozen_c, gl = s->gridlines;
   double top = s->top, left = s->left;
-  memset(&F, 0, sizeof F);
-  for (int i = 0; i < 3; i++) pdf_new();
-  buf_str(&F.o, "%PDF-1.5\n%\xE2\xE3\xCF\xD3\n");
   F.on = 1;
   g_zoom = (float)z;
   g_px = 4;
@@ -2504,7 +2713,7 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
   for (int j = 0; j < nc; j++) for (int i = 0; i < nr; i++) {
       int r0 = rb[i], c0 = cb[j], two = rep && r0 > p->rep1;
       double w = fmin((colx(s, cb[j + 1]) - colx(s, c0)) * z, W - hw * z), h = fmin((rowy(s, rb[i + 1]) - rowy(s, r0)) * z, HH - (hh + (two ? rh : 0)) * z), th = two ? rh * z : 0;
-      double x = p->margin[0] * 96 + (p->center ? fmax((W - w - hw * z) / 2, 0) : 0), y = p->margin[2] * 96;
+      double x = p->margin[0] * 96 + (p->center ? fmax((W - w - hw * z) / 2 - 1.25, 0) : 0), y = p->margin[2] * 96 + (p->middle ? fmax((HH - h - (hh + (two ? rh : 0)) * z) / 2 - 1.25, 0) : 0);
       F.c.n = 0;
       F.col = 0xFFFFFFFFu;
       F.gs = 100;
@@ -2514,7 +2723,7 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
         if (k) page_pane(s, box((float)(x + hw * z), (float)(y + hh * z + th), (float)w, (float)h), r0, c0);
         if (p->heads) for (int q = 0; q < g_nr; q++) {
             char t[16];
-            float fs = 12 * g_zoom, ww = (float)(hw * z);
+            float fs = 12 * g_zoom * g_dev, ww = (float)(hw * z);
             snprintf(t, sizeof t, "%d", g_rows[q].i + 1);
             rect((float)x, g_rows[q].p, ww, g_rows[q].s, 0xF3F5F4, 1);
             frame((float)x, g_rows[q].p, ww, g_rows[q].s, 0.4f, 0x9AA39F, 1);
@@ -2523,7 +2732,7 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
       }
       if (p->heads) for (int q = 0; q < g_nc; q++) {
           char t[8];
-          float fs = 12 * g_zoom, hq = (float)(hh * z);
+          float fs = 12 * g_zoom * g_dev, hq = (float)(hh * z);
           col_name(g_cols[q].i, t);
           rect(g_cols[q].p, (float)y, g_cols[q].s, hq, 0xF3F5F4, 1);
           frame(g_cols[q].p, (float)y, g_cols[q].s, hq, 0.4f, 0x9AA39F, 1);
@@ -2540,8 +2749,25 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
   s->gridlines = gl;
   s->top = top;
   s->left = left;
-  pdf_finish();
-  FILE *f = fopen_utf8(path, "wb");
+  free(rb);
+  free(cb);
+  mark();
+  return nr * nc;
+}
+/* Writes a sheet, or every visible one when s is NULL, as PDF; returns the number of pages, 0 with a message in err. */
+static int pdf_sheet(Sheet *s, const char *path, const char **err) {
+  int pages = 0, act = BK->active;
+  memset(&F, 0, sizeof F);
+  for (int i = 0; i < 3; i++) pdf_new();
+  buf_str(&F.o, "%PDF-1.5\n%\xE2\xE3\xCF\xD3\n");
+  if (s) pages = pdf_pages(s, err);
+  else for (int i = 0; i < BK->nsheet; i++) if (!BK->sheets[i]->hidden) {
+        BK->active = i;                                                  /* the drawing code looks at the active sheet */
+        pages += pdf_pages(BK->sheets[i], err);
+      }
+  BK->active = act;
+  if (pages) pdf_finish();
+  FILE *f = pages ? fopen_utf8(path, "wb") : NULL;
   int ok = f && fwrite(F.o.p, 1, F.o.n, f) == F.o.n;
   if (f && fclose(f)) ok = 0;
   free(F.o.p);
@@ -2549,15 +2775,9 @@ static int pdf_sheet(Sheet *s, const char *path, const char **err) {
   free(F.at);
   free(F.page);
   free(F.gl);
-  free(rb);
-  free(cb);
   memset(&F, 0, sizeof F);
-  mark();
-  if (!ok) {
-    *err = "The file could not be written.";
-    return 0;
-  }
-  return nr * nc;
+  if (pages && !ok) *err = "The file could not be written.";
+  return ok ? pages : 0;
 }
 
 /* ── a chart as a PNG picture, for slides ────────────────────────────── */
@@ -3179,7 +3399,7 @@ static void open_link(const char *u) {
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_open, (int pic), {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = pic ? '.png,.jpg,.jpeg,.gif,.bmp' : '.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown';
+  const i = document.createElement('input'); i.type = 'file'; i.accept = pic ? '.png,.jpg,.jpeg,.gif,.bmp' : '.xlsx,.xlsm,.xls,.csv,.tsv,.txt,.md,.markdown';
   i.onchange = async () => { if (!i.files[0]) return; const p = '/' + i.files[0].name.split('/').join('_'); FS.writeFile(p, new Uint8Array(await i.files[0].arrayBuffer())); const n = lengthBytesUTF8(p) + 1, q = _malloc(n); stringToUTF8(p, q, n); _web_opened(q, pic); _free(q); };
   i.click();
 });
@@ -3290,7 +3510,7 @@ static void files_dialog(const char *name) {
     if (e->d_name[0] == '.') continue;
     snprintf(p, sizeof p, "%s/%s", g_dir, e->d_name);
     int dir = !stat(p, &st) && S_ISDIR(st.st_mode);
-    int pic = has_ext(p, ".png") || has_ext(p, ".jpg") || has_ext(p, ".jpeg") || has_ext(p, ".gif") || has_ext(p, ".bmp"), doc = has_ext(p, ".xlsx") || has_ext(p, ".xlsm") || has_ext(p, ".csv") || has_ext(p, ".tsv") || has_ext(p, ".md");
+    int pic = has_ext(p, ".png") || has_ext(p, ".jpg") || has_ext(p, ".jpeg") || has_ext(p, ".gif") || has_ext(p, ".bmp"), doc = has_ext(p, ".xlsx") || has_ext(p, ".xlsm") || has_ext(p, ".xls") || has_ext(p, ".csv") || has_ext(p, ".tsv") || has_ext(p, ".md");
     if (dir || (g_files_pic ? pic : doc)) snprintf(g_files[g_nfiles++], 256, "%.250s%s", e->d_name, dir ? "/" : "");
   }
   if (d) closedir(d);
@@ -3317,7 +3537,7 @@ static void ask_open(int pic) {
   NSOpenPanel *p = [NSOpenPanel openPanel];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-  p.allowedFileTypes = pic ? @[ @"png", @"jpg", @"jpeg", @"gif", @"bmp" ] : @[ @"xlsx", @"xlsm", @"csv", @"tsv", @"txt", @"md", @"markdown" ];
+  p.allowedFileTypes = pic ? @[ @"png", @"jpg", @"jpeg", @"gif", @"bmp" ] : @[ @"xlsx", @"xlsm", @"xls", @"csv", @"tsv", @"txt", @"md", @"markdown" ];
 #pragma clang diagnostic pop
   if ([p runModal] == NSModalResponseOK && p.URL) {
     if (pic) insert_picture(p.URL.fileSystemRepresentation);
@@ -3332,7 +3552,7 @@ static void ask_open(int pic) {
   o.lpstrFile = f;
   o.nMaxFile = 1024;
   o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
-  o.lpstrFilter = pic ? L"Pictures\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0" : L"Workbooks\0*.xlsx;*.xlsm;*.csv;*.tsv;*.txt;*.md;*.markdown\0All files\0*.*\0";
+  o.lpstrFilter = pic ? L"Pictures\0*.png;*.jpg;*.jpeg;*.gif;*.bmp\0" : L"Workbooks\0*.xlsx;*.xlsm;*.xls;*.csv;*.tsv;*.txt;*.md;*.markdown\0All files\0*.*\0";
   if (GetOpenFileNameW(&o) && WideCharToMultiByte(CP_UTF8, 0, f, -1, u, sizeof u, NULL, NULL)) {
     if (pic) insert_picture(u);
     else open_file(u);
@@ -7520,7 +7740,7 @@ static int usage(void) {
            "  bsheet --sample sales|budget      open a sample workbook\n"
            "  bsheet --eval FORMULA [FILE]      calculate and print\n"
            "  bsheet --cat FILE [SHEET]         print a sheet as tab-separated text\n"
-           "  bsheet --convert IN OUT           xlsx, csv, tsv, md, marp.md (slides)\n"
+           "  bsheet --convert IN OUT           xlsx, csv, tsv, pdf, md, marp.md (slides)\n"
            "  --dark  --lang en|ja  --shot OUT.png");
   return 0;
 }
@@ -7581,6 +7801,18 @@ static int app_main(int argc, char **argv) {
     }
     if (is(a, "--convert") && i + 2 < argc) {
       Book *b = book_load(n, err, sizeof err);
+      if (b && has_ext(argv[i + 2], ".pdf")) {                            /* every sheet as it prints */
+        const char *e = "";
+        char out[1100];
+        full_path(argv[i + 2], out, sizeof out);
+        to_exe_dir(argv[0]);
+        luna_prepare_font_metrics();
+        doc_init(&D, b);
+        book_recalc(b);
+        if (pdf_sheet(NULL, out, &e)) return 0;
+        fprintf(stderr, "%s\n", e);
+        return 1;
+      }
       if (!b || !book_save(b, b->active, argv[i + 2], err, sizeof err)) {
         fprintf(stderr, "%s\n", err);
         return 1;

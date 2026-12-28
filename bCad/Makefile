@@ -107,7 +107,13 @@ android: $(DEP)
 TESTS := solids features sketch doc parts random.0 random.777
 test: $(B)/unit
 	@mkdir -p $(B)/test
-	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%)
+	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%) run-cats
+run-cats: $(B)/cats                                          # the mesh formats of ../common, and that their shared blocks are the same
+	@python3 ../common/cats_sync.py --check
+	@$(B)/cats
+$(B)/cats: ../common/test_cats.c $(wildcard ../common/cats_*.h)
+	@mkdir -p $(B)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -fsanitize=address,undefined $< -o $@ -lm
 run-%: $(B)/unit
 	@$(B)/unit $(basename $*) $(B)/test $(patsubst .%,%,$(suffix $*))
 $(B)/unit: test.c $(ENG) cad.h $(wildcard ../common/*.h)

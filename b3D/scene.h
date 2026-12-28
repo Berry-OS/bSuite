@@ -235,6 +235,7 @@ int    scene_apply(Scene *s, const J *j, char *err, size_t cap);
 Scene *scene_open(const char *path, char *err, size_t cap);
 int    scene_save(Scene *s, const char *path, char *err, size_t cap);
 int    scene_import(Scene *s, const char *path, char *err, size_t cap);
+int    scene_import_as(Scene *s, const char *path, const J *opt, char *err, size_t cap);      /* a .vrm: opt = {pose, face, height, light, outline} */
 int    scene_export(Scene *s, const char *path, int selected, char *err, size_t cap);
 void   defs_text(Buf *o);
 
@@ -255,6 +256,7 @@ double render_part(const Render *r);                            /* 0 to 1 */
 unsigned char *render_rgba(Render *r, int final);               /* top row first; final: denoised */
 void   render_free(Render *r);
 void   render_device(const char *name);                     /* cpu, gpu or auto */
+void   render_threads(int n);                               /* 0: as it thinks best */
 typedef struct Past Past;                                       /* pictures of a film, in their order: each uses light found for the one before, and needs a third of the work */
 void   render_follow(Render *r, Past **past, int turn);
 void   render_forget(Past **past);

@@ -1064,6 +1064,206 @@ static void markdown_tests(void) {
   B = keep;
   S = ks;
 }
+#ifndef NO_FILES
+/* A small .xls made by hand: one FAT sector, the directory, one stream. */
+static uint8_t g_x[65536];
+static size_t g_xn;
+static void x8(int v) {
+  g_x[g_xn++] = (uint8_t)v;
+}
+static void x16(int v) {
+  x8(v);
+  x8(v >> 8);
+}
+static void x32(uint32_t v) {
+  x16((int)(v & 0xFFFF));
+  x16((int)(v >> 16));
+}
+static void xf64(double d) {
+  memcpy(g_x + g_xn, &d, 8);
+  g_xn += 8;
+}
+static void xs(const char *s) {
+  while (*s) x8(*s++);
+}
+static size_t xrec(int id) {                       /* xend() fills in the length */
+  x16(id);
+  x16(0);
+  return g_xn;
+}
+static void xend(size_t at) {
+  g_x[at - 2] = (uint8_t)(g_xn - at);
+  g_x[at - 1] = (uint8_t)((g_xn - at) >> 8);
+}
+#define XREC(id, ...) do { size_t at_ = xrec(id); __VA_ARGS__; xend(at_); } while (0)
+static void xcell(int r, int c, int xf) {
+  x16(r);
+  x16(c);
+  x16(xf);
+}
+static void xfml(int r, int c, double v, int n) {  /* the head of a formula with n bytes */
+  xcell(r, c, 0);
+  xf64(v);
+  x16(0);
+  x32(0);
+  x16(n);
+}
+static void xbof(int kind) {
+  XREC(0x809, x16(0x600); x16(kind); x32(0); x32(0); x32(0));
+}
+/* What only shows on paper or in other programs stays in the file. */
+static void paper_tests(void) {
+  Book *b = book_new(1), *r;
+  Sheet *s = b->sheets[0];
+  Style st = *cell_style(s, 0, 0);
+  char err[200] = "";
+  st.font = (uint16_t)font_id("Meiryo UI");
+  st.shrink = 1;
+  st.border[SIDE_B] = BS_HAIR;
+  cell_set_style(s, 1, 1, &st);
+  row_info(s, 4, 1)->brk = 1;
+  s->page.middle = 1;
+  CHECK(print_range(s).r1 == 1 && print_range(s).c1 == 1 && used_range(s).r1 < 0);
+  size_t n;
+  unsigned char *z = xlsx_write(b, &n);
+  r = xlsx_read(z, n, err, sizeof err);
+  free(z);
+  book_free(b);
+  CHECK(r != NULL);
+  if (!r) return;
+  s = r->sheets[0];
+  is_(__LINE__, font_name(cell_style(s, 1, 1)->font), "Meiryo UI", "font");
+  CHECK(cell_style(s, 1, 1)->shrink && cell_style(s, 1, 1)->border[SIDE_B] == BS_HAIR);
+  CHECK(s->nrows > 4 && s->rows[4].brk && s->page.middle);
+  book_free(r);
+}
+static void xls_tests(void) {
+  char err[200] = "", q[200];
+  size_t pos[2], base = 1536;                      /* sectors: 0 FAT, 1 directory, 2- stream */
+  memset(g_x, 0, sizeof g_x);
+  g_xn = base;
+  xbof(5);
+  XREC(0x31, x16(220); x16(2); x16(0x7FFF); x16(700); x16(0); x32(0); x8(5); x8(0); xs("Arial"));
+  XREC(0x31, x16(400); x16(0); x16(10); x16(400); x16(0); x32(0); x8(5); x8(0); xs("Arial"));
+  for (int i = 0; i < 2; i++) XREC(0xE0, x16(i); x16(i ? 56 : 0); x16(1); x16(i ? 0x12 : 0x20); x16(0); x16(i ? 0x0021 : 0); x16(0); x32(i ? 1u << 26 : 0); x16(i ? 13 | 65 << 7 : 0));
+  for (int i = 0; i < 2; i++) {
+    pos[i] = g_xn + 4;
+    XREC(0x85, x32(0); x16(0); x8(i ? 6 : 1); x8(0); xs(i ? "My tab" : "A"));
+  }
+  XREC(0x1AE, x16(2); x16(0x401));
+  XREC(0x17, x16(1); x16(0); x16(1); x16(1));
+  XREC(0x18, x16(0); x8(0); x8(4); x16(7); x32(0); x32(0); x8(0); xs("rate"); x8(0x3A); x16(0); x16(0); x16(0));
+  XREC(0xFC, x32(2); x32(2); x16(5); x8(0); xs("Hello"); x16(4); x8(1); x16(0x65E5); x16(0x672C));
+  XREC(0x3C, x8(0); xs("ok"));                     /* goes on with narrow letters */
+  XREC(0x0A, (void)0);
+  for (int i = 0; i < 2; i++) {
+    uint32_t p = (uint32_t)(g_xn - base);
+    memcpy(g_x + pos[i], &p, 4);
+    xbof(0x10);
+    if (i) XREC(0x203, xcell(0, 0, 0); xf64(2.5));
+    else {
+      XREC(0x7D, x16(1); x16(1); x16(20 * 256); x16(0); x16(0); x16(0));
+      XREC(0x208, x16(2); x16(0); x16(4); x16(600); x32(0); x32(0x40));
+      XREC(0xFD, xcell(0, 0, 0); x32(0));
+      XREC(0xFD, xcell(0, 1, 0); x32(1));
+      XREC(0xBD, x16(1); x16(0); x16(0); x32(3 << 2 | 2); x16(0); x32(450 << 2 | 3); x16(1));
+      XREC(0x203, xcell(2, 0, 1); xf64(46380));
+      XREC(0x06, xfml(3, 0, 7.5, 12); x8(0x44); x16(1); x16(0xC000); x8(0x44); x16(1); x16(0xC001); x8(0x03); x8(0x15));
+      XREC(0x06, xfml(3, 1, 7.5, 11); x8(0x1E); x16(3); x8(0x23); x16(1); x16(0); x8(0x05); x8(0x12); x8(0x15));
+      for (int k = 0; k < 2; k++) {                /* =A2*2 and one row lower */
+        XREC(0x06, xfml(4 + k, 0, 0, 5); x8(1); x16(4); x16(0));
+        if (!k) XREC(0x4BC, x16(4); x16(5); x8(0); x8(0); x16(0); x16(9); x8(0x4C); x16(0xFFFD); x16(0xC000); x8(0x1E); x16(2); x8(0x05));
+      }
+      XREC(0x06, xfml(6, 0, 0, 13); x8(0x25); x16(1); x16(1); x16(0xC000); x16(0xC001); x8(0x42); x8(1); x16(4));
+      XREC(0x205, xcell(7, 0, 0); x8(0x2A); x8(1));
+      XREC(0xE5, x16(1); x16(8); x16(9); x16(0); x16(1));
+    }
+    XREC(0x0A, (void)0);
+  }
+  size_t size = 60 * 512, end = base + size;       /* padded, so that it is no mini stream */
+  CHECK(g_xn < end);
+  uint8_t *h = g_x;
+  g_xn = 0;
+  x32(0xE011CFD0);
+  x32(0xE11AB1A1);
+  g_xn = 24;
+  x32(0x0003003E);
+  x32(0x0009FFFE);
+  h[32] = 6;
+  h[44] = 1;                                       /* one FAT sector, number 0 */
+  h[48] = 1;
+  h[57] = 0x10;
+  memset(h + 60, 0xFF, 4);
+  memset(h + 68, 0xFF, 4);
+  memset(h + 80, 0xFF, 432);
+  g_xn = 512;
+  x32(0xFFFFFFFD);
+  x32(0xFFFFFFFE);
+  for (int i = 2; i < 62; i++) x32(i == 61 ? 0xFFFFFFFE : (uint32_t)i + 1);
+  while (g_xn < 1024) x32(0xFFFFFFFF);
+  static const char *const nm[2] = { "Root Entry", "Workbook" };
+  for (int i = 0; i < 2; i++) {
+    uint8_t *d = h + 1024 + 128 * i;
+    size_t n = strlen(nm[i]);
+    for (size_t k = 0; k < n; k++) d[2 * k] = (uint8_t)nm[i][k];
+    d[64] = (uint8_t)(2 * n + 2);
+    d[66] = i ? 2 : 5;
+    g_xn = 1024 + 128 * (size_t)i + 116;
+    x32(i ? 2 : 0xFFFFFFFE);
+    x32(i ? (uint32_t)size : 0);
+  }
+  Book *r = xlsx_read(g_x, end, err, sizeof err);
+  if (!r) {
+    printf("FAIL xls: %s\n", err);
+    g_fail++;
+    return;
+  }
+  for (int pass = 0; pass < 2; pass++) {           /* then once more as .xlsx */
+    book_recalc(r);
+    CHECK(r->nsheet == 2 && !*r->lost);
+    is_(__LINE__, r->sheets[1]->name, "My tab", "sheet name");
+    Sheet *t = r->sheets[0];
+#define XT(rr, cc, w) do { cell_display(t, rr, cc, q, sizeof q, NULL); is_(__LINE__, q, w, "xls"); } while (0)
+    XT(0, 0, "Hello");
+    XT(0, 1, "日本ok");
+    XT(1, 0, "3");
+    XT(1, 1, "4.5");
+    XT(2, 0, "12月24日");
+    XT(3, 0, "7.5");
+    XT(3, 1, "7.5");
+    XT(4, 0, "6");
+    XT(5, 0, "92760");
+    XT(6, 0, "7.5");
+    XT(7, 0, "#N/A");
+#undef XT
+    const Style *st = cell_style(t, 2, 0);
+    CHECK(st->size == 20 && st->fill == 0xFFFF00 && st->color == 0xFF0000 && !st->bold && st->halign == HA_CENTER && st->border[SIDE_L] == BS_THIN && st->border[SIDE_R] == BS_MEDIUM);
+    CHECK(cell_style(t, 0, 0)->bold && cell_style(t, 0, 0)->italic);
+    CHECK(t->nmerge == 1 && t->merges[0].r1 == 9 && row_height(t, 2) == 40 && col_width(t, 1) == 160);
+    if (pass) break;
+    size_t n;
+    unsigned char *z = xlsx_write(r, &n);
+    book_free(r);
+    r = xlsx_read(z, n, err, sizeof err);
+    free(z);
+    CHECK(r);
+    if (!r) return;
+  }
+  book_free(r);
+  for (size_t i = 0; i < end; i += i < 4096 ? 7 : 601) {      /* damaged files */
+    uint8_t keep = g_x[i];
+    g_x[i] ^= 0xFF;
+    Book *w = xlsx_read(g_x, end, err, sizeof err);
+    if (w) {
+      book_recalc(w);
+      book_free(w);
+    }
+    g_x[i] = keep;
+    if ((w = xlsx_read(g_x, i, err, sizeof err))) book_free(w);
+  }
+  CHECK(!book_save(B, 0, "never.xls", err, sizeof err));
+}
+#endif
 int main(void) {
   B = book_new(1);
   S = B->sheets[0];
@@ -1076,6 +1276,8 @@ int main(void) {
   file_tests();
   object_tests();
   markdown_tests();
+  xls_tests();
+  paper_tests();
 #endif
   book_free(B);
   printf("%d checks, %d failed\n", g_run, g_fail);

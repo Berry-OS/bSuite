@@ -89,9 +89,9 @@ You’ll need GCC, GNU Make, binutils, pkg-config, and development files for GLF
   <a href="b3D/README.md"><img src="shots/b3D-render.png" width="49%" alt="The two friends on their island, rendered by b3D"></a>
 </p>
 
-[**bCad**](bCad/README.md) is parametric 3D CAD. Sketch, extrude, then go back and change any step: the later ones are rebuilt. It covers threads, sheet metal with flat patterns, assemblies with motion and interference checks, and drawings with dimensions. It reads STEP, FreeCAD, STL, OBJ and DXF and writes STEP, STL, 3MF, GLB, PDF and DXF.
+[**bCad**](bCad/README.md) is parametric 3D CAD. Sketch, extrude, then go back and change any step: the later ones are rebuilt. It covers threads, sheet metal with flat patterns, assemblies with motion and interference checks, and drawings with dimensions. It reads STEP, FreeCAD, STL, OBJ, FBX, `.blend` and DXF and writes STEP, STL, 3MF, GLB, PDF, DXF and more.
 
-[**b3D**](b3D/README.md) models, animates and renders, with controls close to Blender’s. Scripts written for Blender’s Python (`bpy`) run in it, and [blender-mcp](https://github.com/ahujasid/blender-mcp) connects without changes. Hair and clothes follow gravity and wind, little people come ready to pose, and on Linux and Windows the graphics cards speed up the path tracer. It opens bCad models, too.
+[**b3D**](b3D/README.md) models, animates and renders, with controls close to Blender’s. Scripts written for Blender’s Python (`bpy`) run in it, and [blender-mcp](https://github.com/ahujasid/blender-mcp) connects without changes. Hair and clothes follow gravity and wind, little people come ready to pose, and on Linux and Windows the graphics cards speed up the path tracer. It opens `.blend`, FBX, OBJ, STL and bCad models, too.
 
 ```sh
 ./bsuite bCad --convert samples/bearing-block.bcad block.glb
@@ -207,7 +207,7 @@ Install `rpm-build`, `desktop-file-utils` and `shared-mime-info` alongside the L
 
 ### Linux file associations
 
-After installation, right-click a document and choose **Open With**. The [desktop entries](platform/linux/) register the formats each editor can open. For example, SVG opens with bIllust, DOCX with bWord, XLSX with bSheet and PPTX with bPre. Both bPhoto and bIllust accept PNG files. The package also registers `.bcad` models, `.b3d` scenes, `.bdesign` layouts and `.bph` layered images. It leaves existing user defaults alone.
+After installation, right-click a document and choose **Open With**. The [desktop entries](platform/linux/) register the formats each editor can open. For example, SVG opens with bIllust, DOCX with bWord, XLSX with bSheet and PPTX with bPre. Both bPhoto and bIllust accept PNG files. The package also registers `.bcad` models, `.b3d` scenes, `.bdesign` layouts and `.bph` layered images. b3D is offered for VRM, VRoid, FBX, OBJ, STL, PLY, 3MF, glTF, COLLADA, 3DS, OFF, Blender, STEP, BREP and FreeCAD files. It leaves existing user defaults alone.
 
 To set a personal default, use your file manager or run a command such as `xdg-mime default bphoto.desktop image/png`. Check it with `xdg-mime query default image/png`.
 

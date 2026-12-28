@@ -309,7 +309,7 @@ char *doc_text(const Doc *d);
 int   doc_parse(Doc *d, const char *s, char *err, size_t cap);
 Doc  *doc_open(const char *path, char *err, size_t cap);
 int   doc_save(Doc *d, const char *path, char *err, size_t cap);
-int   doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap);        /* body 0: all visible */
+int   doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap);        /* body 0: all visible; err can hold a remark when it worked */
 int   doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap);           /* meshes; dxf into a sketch */
 void  doc_commit(Doc *d);
 int   doc_undo(Doc *d, int dir);
@@ -328,6 +328,7 @@ unsigned char *sheet_ink(const Sheet *s, double k, double ox, double oy, int w, 
 unsigned char *sheet_picture(const Sheet *s, int w, int *h);
 void  draw_keep(Doc *d, const Sheet *s);    /* the dimensions of the sheet become those of the document */
 extern int export_drawing;                  /* png and dxf show the drawing */
+extern int step_fine;                       /* flat pieces from which a mesh goes into STEP as triangles */
 int   doc_changed(const Doc *d);
 extern unsigned char *(*font_loader)(int k, size_t *n);         /* fonts for sketch text: k = 0, 1, ... until NULL */
 unsigned char *glyph(int cp, float px, int *w, int *h, int *x, int *y, float *adv);     /* a coverage bitmap, NULL for blanks */

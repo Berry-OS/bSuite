@@ -392,6 +392,52 @@ static void t_spacing(void) {
     doc_free(d);
   }
 }
+/* Older documents: the paragraph mark after a page break has a line of its own on the new page, spaces give way in
+ * paragraphs that are not justified; and files that say nothing about normal text or the page. */
+extern int zip_store;
+static void t_older(void) {
+  int i, k, n[2];
+  for (i = 0; i < 2; i++) {
+    Doc *d = doc_new();
+    d->s.pg.outdent = i;
+    ed_text(d, "a\f\rb");
+    n[i] = doc_layout(d)->nv;
+    doc_free(d);
+  }
+  OK(n[1] == n[0] + 1);
+  for (i = 0; i < 2; i++) {
+    Doc *d = doc_new();
+    CharFmt f = *fmt_get(d->s.p[0]->ef);
+    f.font = (uint16_t)str_id("Arial");
+    ed_text(d, "one two three four five six seven eight nine ten eleven");
+    Para *p = d->s.p[0];
+    for (k = 0; k < p->n; k++) p->t[k].f = fmt_id(&f);
+    p->pf.align = AL_LEFT;
+    d->s.pg.r = 1000;
+    d->s.rev++;
+    const Layout *L = doc_layout(d);
+    const PLine *l = vline(d, &L->v[0]);
+    d->s.pg.r = d->s.pg.w - d->s.pg.l - (int)(l->w * 20) + 60;            /* 3 pt too narrow for the text */
+    d->s.pg.press = i;
+    d->s.rev++;
+    n[i] = doc_layout(d)->nv;
+    doc_free(d);
+  }
+  OK(n[0] == 2 && n[1] == 1);
+  Doc *d = doc_new(), *q;
+  Buf b = {0};
+  ed_text(d, "text");
+  zip_store = 1;
+  docx_write(d, &b);
+  zip_store = 0;
+  doc_free(d);
+  static const char *const gone[] = { "<w:pgMar", "w:default=\"1\"", "w:val=\"Normal\"/><w:q", "w:val=\"Normal\"/><w:n" };
+  for (i = 0; i < 4; i++) for (size_t o = 0, m = strlen(gone[i]); o + m < b.n; o++) if (!memcmp(b.p + o, gone[i], m)) b.p[o + 3] = 'x';
+  q = docx_read((unsigned char *)b.p, b.n);
+  OK(q && q->s.pg.l == 1440 && q->s.pg.t == 1440 && q->s.st[ST_NORMAL].pf.align == AL_LEFT && q->s.st[ST_NORMAL].cf.hps == 20);
+  if (q) doc_free(q);
+  free(b.p);
+}
 static void t_random(int from, int seeds) {
   int s, k, e = 0;
   Frag *clip = NULL;
@@ -1850,6 +1896,167 @@ static const CharFmt *fmt_of(const Doc *d, const char *s, int k) {
 }, 0, &a, &b)) return fmt_get(0);
   return fmt_get(d->s.p[a.p]->t[a.o + k].f);
 }
+/* A Word 97 file made by hand: two paragraphs, the second centred with a bold word in it. */
+enum { DOC97 = 512 * 21 };
+static void put16(unsigned char *p, unsigned v) {
+  p[0] = (unsigned char)v;
+  p[1] = (unsigned char)(v >> 8);
+}
+static void put32(unsigned char *p, unsigned v) {
+  put16(p, v);
+  put16(p + 2, v >> 16);
+}
+static void doc97_make(unsigned char *f) {
+  static const char text[] = "Dear reader\rA bold word here\r";
+  static const struct {
+    const char *name;
+    int type, child, right, start, size;
+  } E[] = { {"Root Entry", 5, 1, -1, -2, 0}, {"WordDocument", 2, -1, 2, 2, 5120}, {"1Table", 2, -1, -1, 12, 4096} };
+  unsigned char *w = f + 512 * 3, *t = f + 512 * 13, *q;
+  unsigned n = sizeof text - 1, a = 1024, i, k;                    /* the text starts at 1024 */
+  memset(f, 0, DOC97);
+  memcpy(f, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", 8);
+  put16(f + 24, 0x3E);
+  put16(f + 26, 3);
+  put16(f + 28, 0xFFFE);
+  put16(f + 30, 9);
+  put16(f + 32, 6);
+  put32(f + 44, 1);
+  put32(f + 48, 1);
+  put32(f + 56, 4096);
+  put32(f + 60, 0xFFFFFFFEu);
+  put32(f + 68, 0xFFFFFFFEu);
+  memset(f + 76, 255, 436);
+  put32(f + 76, 0);
+  q = f + 512;                                                      /* which sector follows which */
+  memset(q, 255, 512);
+  put32(q, 0xFFFFFFFDu);
+  put32(q + 4, 0xFFFFFFFEu);
+  for (i = 2; i < 20; i++) put32(q + 4 * i, i == 11 || i == 19 ? 0xFFFFFFFEu : i + 1);
+  for (i = 0; i < 3; i++) {
+    q = f + 1024 + 128 * i;
+    for (k = 0; E[i].name[k]; k++) q[k * 2] = (unsigned char)E[i].name[k];
+    put16(q + 64, k * 2 + 2);
+    q[66] = (unsigned char)E[i].type;
+    q[67] = 1;
+    put32(q + 68, 0xFFFFFFFFu);
+    put32(q + 72, (unsigned)E[i].right);
+    put32(q + 76, (unsigned)E[i].child);
+    put32(q + 116, (unsigned)E[i].start);
+    put32(q + 120, (unsigned)E[i].size);
+  }
+  put16(w, 0xA5EC);
+  put16(w + 2, 0xC1);
+  put16(w + 10, 0x200);
+  put16(w + 32, 14);
+  put16(w + 62, 22);
+  put32(w + 76, n);
+  put16(w + 152, 0x5D);
+  for (i = 0; i < n; i++) w[a + 2 * i] = (unsigned char)text[i];
+  put32(w + 0x1A2, 0);                                              /* the pieces of the text */
+  put32(w + 0x1A6, 21);
+  t[0] = 2;
+  put32(t + 1, 16);
+  put32(t + 9, n);
+  put32(t + 15, a);
+  for (k = 0; k < 2; k++) {                                         /* where the formats are: page 4 letters, page 5 paragraphs */
+    put32(w + 0xFA + 8 * k, 64 + 16 * k);
+    put32(w + 0xFE + 8 * k, 12);
+    put32(t + 64 + 16 * k, a);
+    put32(t + 68 + 16 * k, a + 2 * n);
+    put32(t + 72 + 16 * k, 4 + k);
+  }
+  q = w + 512 * 4;
+  put32(q, a);
+  put32(q + 4, a + 2 * 14);
+  put32(q + 8, a + 2 * 18);
+  put32(q + 12, a + 2 * n);
+  q[17] = 200;
+  memcpy(q + 400, "\x03\x35\x08\x01", 4);
+  q[511] = 3;
+  q = w + 512 * 5;
+  put32(q, a);
+  put32(q + 4, a + 2 * 12);
+  put32(q + 8, a + 2 * n);
+  q[12] = 100;
+  q[25] = 110;
+  q[200] = 2;
+  memcpy(q + 220, "\x03\0\0\x61\x24\x01", 6);
+  q[511] = 2;
+}
+static void t_doc97(void) {
+  unsigned char *f = malloc(DOC97), *g = malloc(DOC97);
+  char err[300] = "", *s;
+  int i, k;
+  doc97_make(f);
+  Doc *d = doc97_read(f, DOC97, err, sizeof err);
+  OK(d != NULL);
+  if (d) {
+    s = doc_text(d);
+    OK(!strcmp(s, "Dear reader\nA bold word here") || !strcmp(s, "Dear reader\nA bold word here\n"));
+    free(s);
+    OK(d->s.n >= 2 && d->s.p[1]->pf.align == AL_CENTER && d->s.p[0]->pf.align == AL_LEFT);
+    OK(d->s.n >= 2 && !fmt_get(d->s.p[1]->t[0].f)->b && fmt_get(d->s.p[1]->t[2].f)->b && fmt_get(d->s.p[1]->t[5].f)->b && !fmt_get(d->s.p[1]->t[7].f)->b);
+    doc_free(d);
+  }
+  for (i = 0; i < 3000; i++) {                                      /* damaged ones may be refused, nothing worse */
+    memcpy(g, f, DOC97);
+    for (k = rnd(4); k >= 0; k--) {
+      static const int at[] = { 0, 512, 1024, 512 * 3, 512 * 3 + 0xA2, 512 * 7, 512 * 8, 512 * 13 };
+      g[at[rnd(8)] + rnd(128)] = (unsigned char)(rnd(3) ? rnd(256) : 255);
+    }
+    if ((d = doc97_read(g, i % 4 ? DOC97 : (size_t)(rnd(DOC97)), err, sizeof err))) {
+      doc_layout(d);
+      doc_free(d);
+    }
+  }
+  free(f);
+  free(g);
+}
+/* A text box is saved and read with its place, its look and its text. */
+static void t_shape(void) {
+  Doc *d = doc_new(), *q;
+  Buf b = {0};
+  Shape s;
+  int i, n = 0;
+  memset(&s, 0, sizeof s);
+  s.x = 30;
+  s.y = 40;
+  s.w = 120;
+  s.h = 50;
+  s.lw = 1.5f;
+  s.hrel = s.vrel = REL_PAGE;
+  s.kind = SH_ROUND;
+  s.fill = 0xFFEE88;
+  s.line = 0x2040C0;
+  s.valign = 1;
+  s.in[0] = s.in[2] = 6;
+  s.text = doc_new();
+  ed_text(s.text, "箱の中");
+  ed_text(d, "本文");
+  ed_object(d, K_SHAPE, shape_add(&s));
+  OK(doc_layout(d)->nsh == 1 && d->L->sh[0].x == 30 && d->L->sh[0].y == 40);
+  OK(shape_top(&s) > 5 && s.text->L->nv == 1);
+  docx_write(d, &b);
+  q = docx_read((unsigned char *)b.p, b.n);
+  OK(q != NULL);
+  if (q) for (i = 0; i < q->s.p[0]->n; i++) if (fmt_get(q->s.p[0]->t[i].f)->kind == K_SHAPE) {
+        const Shape *z = shape_get(fmt_get(q->s.p[0]->t[i].f)->obj);
+        char *t = z->text ? doc_text(z->text) : NULL;
+        n++;
+        OK(z->x == 30 && z->y == 40 && z->w == 120 && z->h == 50 && z->lw == 1.5f && z->kind == SH_ROUND && z->hrel == REL_PAGE && z->vrel == REL_PAGE);
+        OK(z->fill == s.fill && z->line == s.line && z->valign == 1 && z->in[0] == 6);
+        OK(t && !strncmp(t, "箱の中", 9));
+        free(t);
+      }
+  OK(n == 1);
+  b.n = 0;
+  pdf_write(d, &b);
+  OK(b.n > 500);
+  free(b.p);
+  doc_free(q);
+  doc_free(d);
+}
 static void t_pages(void) {
   int k;
   char err[300] = "";
@@ -1963,6 +2170,8 @@ static void t_files(const char *dir) {
   t_two();
   t_pack();
   t_pages();
+  t_doc97();
+  t_shape();
   for (i = 0; i < 5; i++) {
     snprintf(p, sizeof p, "%s/sample.%s", dir, ext[i]);
     if (!doc_save(d, p, err, sizeof err)) {
@@ -2020,7 +2229,6 @@ static void t_files(const char *dir) {
     doc_free(q);
   }
 }
-extern int zip_store;
 static void t_damage(int seed, int rounds) {                                            /* broken files must never crash (run with ASan) */
   Doc *d = sample(), *q;
   Buf f[7] = {{0}};
@@ -2073,7 +2281,7 @@ int main(int argc, char **argv) {
   const char *only = argc > 1 ? argv[1] : "", *dir = argc > 2 ? argv[2] : "build/test";
   int part = argc > 3 ? atoi(argv[3]) : 0;   /* parts can run side by side */
 #define RUN(n, call) if (!*only || !strcmp(only, n)) { int b0 = bad; call; printf("%-8s %s\n", n, bad == b0 ? "ok" : "FAILED"); }
-  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
+  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("older", t_older()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
   printf("%d checks, %d failed\n", checks, bad);
   return bad != 0;
 }

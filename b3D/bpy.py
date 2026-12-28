@@ -3409,19 +3409,16 @@ def _f(filepath="", copy=False, compress=False, **k):
         raise RuntimeError("Error: Unable to save an unsaved file with an empty or unset \"filepath\" property")
     if p.lower().endswith(".blend"):
         p = p[:-6] + ".b3d"
-        note(f"b3D cannot write .blend files; the scene is saved as {p}")
+        note(f"b3D keeps its scenes in .b3d files: saved as {p}. bpy.ops.wm.b3d_export(filepath=\"x.blend\") writes the meshes for Blender")
     os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
     S.op("save", path=p)
 @op("wm.open_mainfile")
 def _f(filepath="", **k):
-    p = bpy.path.abspath(filepath)
-    if p.lower().endswith(".blend"):
-        raise RuntimeError("Error: b3D cannot read .blend files; export glTF (.glb) from Blender instead")
-    S.op("open", path=p)
+    S.op("open", path=bpy.path.abspath(filepath))
 @op("wm.read_homefile", "wm.read_factory_settings")
 def _f(use_empty=False, **k): S.mode = "OBJECT"; S.local.clear(); S.mesh.clear(); S.op("new", empty=int(use_empty))
 @op("wm.append", "wm.link")
-def _f(**k): raise RuntimeError("Error: b3D cannot read .blend libraries")
+def _f(**k): raise RuntimeError("Error: b3D reads whole files only: bpy.ops.wm.b3d_import(filepath='x.blend')")
 @op("wm.redraw_timer", "wm.save_userpref", "ed.undo_push", "outliner.item_activate", "screen.animation_cancel", "screen.screen_full_area", "view3d.localview", "wm.console_toggle", "preferences.addon_enable", "ptcache.bake_all", "object.select_linked", "sculpt.sculptmode_toggle")
 def _f(**k): pass
 @op("ed.undo", "ed.redo")
@@ -3485,6 +3482,17 @@ def _f(use_offset=False):
 def _f(filepath="", **k): bpy.data.images.load(filepath)
 @op("image.save_as")
 def _f(filepath="", **k): RenderResult()._write(filepath)
+@op("import_scene.vrm")
+def _f(filepath="", pose="stand", face=None, height=0.0, light=0.7, outline=True, sway=True, wind=2.0, **k):
+    """of b3D: pose = t a stand wave chest sit, or {"base": "stand", "head": (x, y, z), "leftFingers": ...} in degrees about her left, up and the front;
+    face = "happy" or {"happy": 0.6, "blink": 1, "Fcl_MTH_A": 0.3}; height in metres; light = how much shines by itself, as in a drawing;
+    sway: hair and clothes that hang from the spring bones of the file get a CLOTH modifier, wind (m/s) moves them a little"""
+    p = bpy.path.abspath(filepath)
+    if not os.path.isfile(p):
+        raise RuntimeError(f"Error: Cannot read '{p}'")
+    if isinstance(pose, dict):
+        pose = {a: b if isinstance(b, str) else [float(x) for x in b] for a, b in pose.items()}
+    S.op("import", path=p, pose=pose, height=float(height), light=float(light), outline=int(bool(outline)), sway=int(bool(sway)), wind=float(wind), **({"face": face} if face else {}))
 def _imp(filepath="", files=None, directory="", **k):
     l = [os.path.join(directory, f["name"] if isinstance(f, dict) else f.name) for f in files] if files else [filepath]
     for p in l:
@@ -3498,24 +3506,25 @@ def _imp(filepath="", files=None, directory="", **k):
                 o.scale = o.scale * z
 def _exp(filepath="", use_selection=False, export_selected_objects=False, selected_only=False, export_format="", **k):
     p = bpy.path.abspath(filepath)
-    if export_format in ("GLB", "GLTF_SEPARATE", "GLTF_EMBEDDED") or p.lower().endswith(".gltf"):
-        if p.lower().endswith(".gltf"):
-            p = p[:-5] + ".glb"
-            note(f"glTF is written as one binary file: {p}")
-        elif not p.lower().endswith(".glb"):
-            p += ".glb"
+    if export_format and not p.lower().endswith((".glb", ".gltf")):
+        p += ".glb" if export_format == "GLB" else ".gltf"
+    if export_format == "GLB" and p.lower().endswith(".gltf"):
+        p = p[:-5] + ".glb"
+    elif export_format in ("GLTF_SEPARATE", "GLTF_EMBEDDED") and p.lower().endswith(".glb"):
+        p = p[:-4] + ".gltf"
     os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
     S.op("export", path=p, selected=int(bool(use_selection or export_selected_objects or selected_only)))
-for _n in ("import_scene.gltf", "wm.obj_import", "import_scene.obj", "wm.stl_import", "import_mesh.stl", "wm.ply_import", "import_mesh.ply", "wm.b3d_import"):
+for _n in ("import_scene.gltf", "wm.obj_import", "import_scene.obj", "wm.stl_import", "import_mesh.stl", "wm.ply_import", "import_mesh.ply", "import_scene.fbx", "wm.fbx_import", "wm.collada_import", "import_mesh.threemf", "import_scene.max3ds", "wm.b3d_import"):
     OPS[_n] = _imp
 def _ext(e):
     def f(filepath="", **k):
         return _exp(filepath if filepath.lower().endswith(e) or (e == ".glb" and filepath.lower().endswith(".gltf")) else filepath + e, **k)
     return f
-for _n, _e in (("export_scene.gltf", ".glb"), ("wm.obj_export", ".obj"), ("export_scene.obj", ".obj"), ("wm.stl_export", ".stl"), ("export_mesh.stl", ".stl"), ("wm.ply_export", ".ply"), ("export_mesh.ply", ".ply")):
+for _n, _e in (("export_scene.gltf", ".glb"), ("wm.obj_export", ".obj"), ("export_scene.obj", ".obj"), ("wm.stl_export", ".stl"), ("export_mesh.stl", ".stl"), ("wm.ply_export", ".ply"), ("export_mesh.ply", ".ply"), ("export_scene.fbx", ".fbx"), ("wm.collada_export", ".dae"), ("export_mesh.threemf", ".3mf")):
     OPS[_n] = _ext(_e)
-@op("import_scene.fbx", "export_scene.fbx", "wm.alembic_import", "wm.alembic_export", "wm.usd_import", "wm.usd_export", "wm.collada_import")
-def _f(**k): raise RuntimeError("Error: b3D reads glTF, OBJ, STL, PLY, STEP, BRep, FCStd and bCad files, and writes glTF, OBJ, STL and PLY")
+OPS["wm.b3d_export"] = _exp                                  # the end of the name says which format
+@op("wm.alembic_import", "wm.alembic_export", "wm.usd_import", "wm.usd_export")
+def _f(**k): raise RuntimeError("Error: b3D reads .blend, glTF, FBX, OBJ, STL, PLY, 3MF, COLLADA, 3DS, OFF, STEP, BRep, FCStd and bCad files, and writes .blend, glTF, FBX, OBJ, STL, PLY, 3MF, COLLADA and OFF")
 @op("rigidbody.object_add", "rigidbody.world_add", "object.particle_system_add", "object.effector_add", "object.quick_smoke", "object.quick_fur", "fluid.bake_all", "nla.bake", "object.gpencil_add", "object.metaball_add", "object.volume_add", "object.speaker_add", "object.lightprobe_add")
 def _f(**k): raise RuntimeError("Error: b3D has no simulation, particles, grease pencil, metaballs or volumes")
 
@@ -3647,7 +3656,8 @@ class BSeq:
             for w in q.verts + q.edges:
                 w.link_faces.remove(q)
         q.is_valid = False
-        self.l.remove(q)
+        if not getattr(self.bm, "_late", False):             # delete() takes them all out at once
+            self.l.remove(q)
     active = None
 class BLayers:
     def __init__(self, kind): self.kind, self.made = kind, {}
@@ -3884,6 +3894,14 @@ class BOps:
         v = [bm.verts.new(q.co) for q in verts]
         return {"verts": v, "edges": [bm._edge(a, b) for a, b in zip(verts, v)]}
     def delete(self, bm, geom=(), context="VERTS"):
+        bm._late = True
+        try:
+            self._delete(bm, geom, context)
+        finally:
+            bm._late = False
+            for s in (bm.verts, bm.edges, bm.faces):
+                s.l[:] = [q for q in s.l if q.is_valid]
+    def _delete(self, bm, geom, context):
         g = [q for q in geom if q.is_valid]
         if context == "VERTS":
             for q in _bv(g):
@@ -4323,6 +4341,382 @@ def mcp_line(line):
     if r is None:
         return {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": f"Method not found: {t}"}}
     return {"jsonrpc": "2.0", "id": m["id"], "result": r}
+
+# ── vroid: models of VRoid Studio 2 ───────────────────────────────────
+class _PB:
+    """a protobuf message without its description: [field, wire type, value] in their order; what is not touched is written back byte for byte"""
+    __slots__ = ("f",)
+    def __init__(self, raw=b""):
+        self.f, i, n = [], 0, len(raw)
+        def num(i):
+            r = s = 0
+            while True:
+                if i >= n or s > 63:
+                    raise ValueError("VRoid: damaged data")
+                c = raw[i]
+                r |= (c & 127) << s
+                i, s = i + 1, s + 7
+                if c < 128:
+                    return r, i
+        while i < n:
+            k, i = num(i)
+            w = k & 7
+            if w == 0:
+                v, i = num(i)
+            else:
+                if w == 2:
+                    e, i = num(i)
+                elif w in (1, 5):
+                    e = 8 if w == 1 else 4
+                else:
+                    raise ValueError("VRoid: damaged data")
+                if i + e > n or not k >> 3:
+                    raise ValueError("VRoid: damaged data")
+                v, i = raw[i:i + e], i + e
+            self.f.append([k >> 3, w, v])
+    @staticmethod
+    def _num(n):
+        o = bytearray()
+        while n > 127:
+            o.append(n & 127 | 128)
+            n >>= 7
+        o.append(n)
+        return o
+    def raw(self):
+        o = bytearray()
+        for f, w, v in self.f:
+            o += self._num(f << 3 | w)
+            if w == 0:
+                o += self._num(v & (1 << 64) - 1)
+            elif w == 2:
+                v = v.raw() if isinstance(v, _PB) else v
+                o += self._num(len(v))
+                o += v
+            else:
+                o += v
+        return bytes(o)
+    def _sub(self, e):
+        if not isinstance(e[2], _PB):
+            e[2] = _PB(e[2])
+        return e[2]
+    def all(self, f): return [self._sub(e) for e in self.f if e[0] == f and e[1] == 2]
+    def get(self, f, make=False):
+        for e in self.f:
+            if e[0] == f and e[1] == 2:
+                return self._sub(e)
+        if make:
+            m = _PB()
+            self.put(f, 2, m)
+            return m
+    def val(self, f, d=None): return next((e[2] for e in self.f if e[0] == f), d)
+    def text(self, f):
+        v = self.val(f, b"")
+        return (v.raw() if isinstance(v, _PB) else v).decode("utf-8", "replace") if not isinstance(v, int) else ""
+    def put(self, f, w, v):
+        """in the place of the one that is there, or else in the order of the numbers"""
+        for e in self.f:
+            if e[0] == f:
+                e[1], e[2] = w, v
+                return
+        self.f.insert(next((i for i, e in enumerate(self.f) if e[0] > f), len(self.f)), [f, w, v])
+    def add(self, f, v): self.f.insert(next((i for i, e in enumerate(self.f) if e[0] > f), len(self.f)), [f, 2, v])
+    def drop(self, f, m=None): self.f = [e for e in self.f if not (e[0] == f and (m is None or e[2] is m))]
+    def num(self, f):
+        v = self.val(f)
+        return struct.unpack("<f", v)[0] if isinstance(v, bytes) and len(v) == 4 else float(v or 0)
+    def set_num(self, f, x):                                 # a zero is not written
+        if x:
+            self.put(f, 5, struct.pack("<f", x))
+        else:
+            self.drop(f)
+
+def _vr_id(m, f):
+    """the 40 digits that a field points to"""
+    r = m.get(f)
+    return r.text(1) if r else ""
+
+# the neutral base record that every custom item carries
+_VR_BASE = "Co4CCAcSMTQ3YWZiOTEzZTk5OTQxMThiNGQxOTYzYzgwZmJiOWFkLmJhc2V0cmFuc2ZlcmFibGUiNkJhc2VfNDdhZmI5MTNlOTk5NDExOGI0ZDE5NjNjODBmYmI5YWQuYmFzZXRyYW5zZmVyYWJsZTIGIgRCYXNlOpYBCjZCYXNlXzQ3YWZiOTEzZTk5OTQxMThiNGQxOTYzYzgwZmJiOWFkLmJhc2V0cmFuc2ZlcmFibGUSKkluaXRpYWxJZC02NGFmY2NjZjllMjA0YWM3OGNmNGM4MjcwNTUwN2ZkYRowSW5pdGlhbFJldmlzaW9uLTgxOTNkYWI4MjZmYTRlNzk5ZjVmNDhhMTkxNmY4NGI4EhxUcmFuc2ZlcmFibGVUeXBlLkNvbW1vbi5CYXNlGpgBCgASABoAIgYKAhIAEgAqhQEiFA0AAABBFQAAQEEdAAAgQSUAACBBKlMKDxWamRk/LQAAyEE1AADIQhIZDc3MTL8VZmZmPx0K16M9LQAAyEE1AADIQhoUFWZmZj8dCtejPS0AAMhBNQAAyEIiDxVmZmY/LQAAyEE1AADIQjIQCAESBQ0AAMhCGgUNAADIQkIECgASAFIAMgAgAigC"
+class VRoidPart:
+    """one part of a model: a mapping of its settings to numbers, colours (r, g, b, a) and switches, and its pictures"""
+    def __init__(self, model, group):
+        self._m, self._g, self._keys, self._img = model, group, {}, {}
+        self.name = "Hair" if group is None else group.text(2).rsplit(".", 1)[-1]
+        if group is None:                                    # what all hair shares: main colour (OverlayColor), highlight (MaterialEmissionColor)
+            return self._materials(model._d.get(3))
+        own = {t.get(1).text(2): t for t in self._pieces()}
+        for t in group.all(5):
+            piece = own.get(t.text(2))
+            if piece is None:
+                continue
+            body = piece.get(3)
+            if t.val(3):                                     # a slider of the body or the face
+                k = t.get(3).text(1)
+                for e in body.get(5, True).all(2):
+                    if e.text(1) == k:
+                        self._name(self._keys, k, ("slider", e))
+            at = {}
+            for f in (2, 3, 5, 9):
+                for e in (body.get(2) or _PB()).all(f):
+                    at[f, e.text(1)] = e
+            for e in [t] + (t.get(9) or _PB()).all(2):       # what it names, itself or in a list
+                k = re.sub(r"^(BlendShape_BlendShape\.[^.]+\.|Level\d+[A-Za-z]*_)", "", e.text(1))
+                for f, to, kind in ((4, 2, "color"), (5, 3, "slider"), (6, 5, "image"), (7, 9, "flag"), (8, 3, "slider")):
+                    if e.val(f) and (to, _vr_id(e, f)) in at:
+                        self._bind(k, kind, body, at[to, _vr_id(e, f)])
+        for piece in own.values():                           # a part without a list, such as hair: what its materials name
+            body = piece.get(3)
+            if group.all(5) or not body.get(2):
+                continue
+            self._materials(body)
+    def _materials(self, body):
+        at = {(f, e.text(1)): e for f in (2, 3, 5) for e in body.get(2).all(f)}
+        for f, to, kind in ((2, 2, "color"), (3, 3, "slider"), (5, 5, "image")):
+            label = {}
+            for mt in body.get(2).all(1):
+                for e in mt.all({2: 10, 3: 11}.get(f, 99)):
+                    for x in e.f:
+                        for i in re.findall(rb"[0-9a-f]{40}", x[2].raw() if isinstance(x[2], _PB) else x[2]) if x[0] == 2 else ():
+                            label.setdefault(i.decode(), "Material" + e.text(1))
+            for (g, i), e in at.items():
+                if g == f:
+                    self._bind(label.get(i) or {2: "OverlayColor", 3: "Value", 5: "MainImage"}[f], kind, body, e)
+    def _bind(self, k, kind, body, r):
+        if kind == "image":
+            self._name(self._img, k, (body, r))
+        else:
+            self._name(self._keys, k, (kind if kind != "slider" else "value", r))
+    @staticmethod
+    def _name(d, k, v):
+        n, i = k, 2
+        while n in d:                                        # the same setting of the next layer
+            n, i = f"{k}#{i}", i + 1
+        d[n] = v
+    def _pieces(self):
+        want = [r.text(2) for r in self._g.all(4)]
+        return [t for w in want for t in self._m._d.all(4) if t.get(1).text(2) == w]
+    @property
+    def preset(self): return self._g.get(1).text(4) if self._g else ""
+    def keys(self): return list(self._keys)
+    def __iter__(self): return iter(self._keys)
+    def __len__(self): return len(self._keys)
+    def __contains__(self, k): return k in self._keys
+    def items(self): return [(k, self[k]) for k in self._keys]
+    def __repr__(self): return f"<VRoidPart {self.name}: {len(self._keys)} settings, {len(self._img)} pictures>"
+    def _at(self, d, k):
+        if k not in d:
+            raise KeyError(f"{self.name} has no '{k}'. It has: {', '.join(d)}")
+        return d[k]
+    def __getitem__(self, k):
+        kind, r = self._at(self._keys, k)
+        if kind == "color":
+            c = r.get(3) or _PB()
+            return tuple(c.num(i) for i in (1, 2, 3, 4))
+        return bool(r.val(3)) if kind == "flag" else r.num(2 if kind == "slider" else 3)
+    def __setitem__(self, k, v):
+        kind, r = self._at(self._keys, k)
+        if kind == "color":
+            if isinstance(v, str):                           # "#e8b9b4"
+                h = v.lstrip("#")
+                v = [int(h[i:i + 2], 16) / 255 for i in range(0, len(h), 2)]
+            c, v = _PB(), list(v) + [1.0] * (4 - len(v))
+            for i in range(4):
+                c.set_num(i + 1, float(v[i]))
+            r.put(3, 2, c)
+        elif kind == "flag":
+            if v:
+                r.put(3, 0, 1)
+            else:
+                r.drop(3)
+        else:
+            r.set_num(2 if kind == "slider" else 3, float(v))
+    def update(self, *a, **k):
+        for n, v in dict(*a, **k).items():
+            self[n] = v
+    def place(self, bone=None, location=None, rotation=None, scale=None):
+        """where an accessory sits: a bone such as J_Bip_C_Head, metres from it (x to the right hand, y up, z to the front), degrees (x, y, z), a size"""
+        for t in self._pieces():
+            at = t.get(3).get(4)
+            at = at and at.get(1) and at.get(1).get(2) and at.get(1).get(2).get(1)
+            if not at:
+                continue
+            if bone:
+                at.put(1, 2, bone.encode())
+            m = at.get(2, True)
+            if rotation is not None:                         # Unity's order: z, x, y
+                a = [math.radians(v) / 2 for v in rotation]
+                (sx, sy, sz), (cx, cy, cz) = map(math.sin, a), map(math.cos, a)
+                rotation = (cy * sx * cz + sy * cx * sz, sy * cx * cz - cy * sx * sz, cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz)
+            if scale is not None and not hasattr(scale, "__len__"):
+                scale = (scale,) * 3
+            for f, v in ((1, location), (2, rotation), (3, scale)):
+                if v is not None:
+                    c = _PB()
+                    for i, x in enumerate(v):
+                        c.set_num(i + 1, float(x))
+                    m.put(f, 2, c)
+    @property
+    def images(self): return list(self._img)
+    def _png(self, k):
+        """the message that holds the bytes of a picture, and the field"""
+        body, r = self._at(self._img, k)
+        src = r.get(5)
+        ref = src.get(1).text(2) if src and src.get(1) else ""
+        for e in (body.get(6) or _PB()).all(1):
+            if e.text(1) == ref:
+                return e, 2
+        def find(m, d):                                      # layers: the lowest one that has a picture
+            for e in m.f:
+                if e[1] == 2:
+                    v = e[2]
+                    if isinstance(v, bytes) and v[:4] == b"\x89PNG":
+                        return m, e[0]
+                    if d and len(v if isinstance(v, bytes) else v.raw()) > 60:
+                        try:
+                            x = find(v if isinstance(v, _PB) else m._sub(e), d - 1)
+                        except (ValueError, UnicodeDecodeError):
+                            continue
+                        if x:
+                            return x
+        x = find(r, 7)
+        if x:
+            return x
+        raise KeyError(f"{self.name}: '{k}' is a picture of VRoid Studio itself, which is not in the file")
+    def image(self, k):
+        """the PNG file of a picture"""
+        m, f = self._png(k)
+        return m.val(f)
+    def set_image(self, k, png):
+        """png: bytes or a path.  Of the same size as the old one, or VRoid Studio stretches it"""
+        if not isinstance(png, (bytes, bytearray)):
+            with open(png, "rb") as h:
+                png = h.read()
+        if png[:4] != b"\x89PNG":
+            raise ValueError("a PNG is needed")
+        m, f = self._png(k)
+        m.put(f, 2, bytes(png))
+    def save(self, path, name="", thumbnail=None):
+        """as a custom item of VRoid Studio (.vroidcustomitem), which its import button and VRoid.put read"""
+        import uuid, zipfile
+        if self._g is None:
+            raise ValueError("Hair is only the shared colours. Save HairFront, HairBack and so on")
+        ids, out = {}, []
+        for t in self._pieces():
+            ids[t.get(1).text(2)] = ("user_VRoid_CustomItem_%s.transferable" % uuid.uuid4().hex, "user/VRoid/CustomItem/%s.transferable" % uuid.uuid4().hex)
+        gid = "user_VRoid_CustomItem_%s.transferablegroup" % uuid.uuid4().hex
+        gname = "user/VRoid/CustomItem/%s.transferablegroup" % uuid.uuid4().hex
+        g = _PB(self._g.raw())
+        g.get(1).put(2, 2, gid.encode())
+        g.get(1).put(4, 2, gname.encode())
+        g.f = [e for e in g.f if not (e[0] == 4 and _PB(e[2] if isinstance(e[2], bytes) else e[2].raw()).text(2) not in ids)]
+        for r in g.all(4) + g.all(5):
+            if r.text(2) in ids:
+                r.put(2, 2, ids[r.text(2)][0].encode())
+        for t in self._pieces():
+            c = _PB(t.raw())
+            i, n = ids[c.get(1).text(2)]
+            c.get(1).put(2, 2, i.encode())
+            c.get(1).put(4, 2, n.encode())
+            out.append((i, c.raw()))
+        meta = json.loads(self._m._meta)
+        meta = {k: v for k, v in meta.items() if k.startswith(("metaData", "updateVroid", "baseModel", "avatarCat"))}
+        item = {"customItemMetaDataVersion": 4, "customItemSchemaVersion": 2, "customItemBinEncodingVersion": 1, "rootTransferableGroupResourceName": gname, "rootTransferableGroupId": gid,
+                "rootTransferableGroupRevision": g.get(1).get(7).text(3) if g.get(1).get(7) else "", "rootTransferableGroupTypeId": g.text(2), "displayName": name}
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("meta.json", json.dumps(meta, separators=(",", ":")))
+            z.writestr("v1customitem/meta.json", json.dumps(item, separators=(",", ":"), ensure_ascii=False))
+            for i, raw in out:
+                z.writestr("v1customitem/transferables/" + i, raw)
+            z.writestr("v1customitem/transferablegroups/" + gid, g.raw())
+            z.writestr("v1customitem/basetransferable.basetransferable", base64.b64decode(_VR_BASE))
+            z.writestr("thumbnails/thumbnail.png", thumbnail or self._m._thumb() )
+
+class VRoid:
+    """a .vroid file.  m = VRoid(path); m["Tops"]["ArmLong"] = 20; m["Tops"].set_image("MainImage", "knit.png"); m.save(path)"""
+    def __init__(self, path):
+        import zipfile
+        self.path = path
+        with zipfile.ZipFile(path) as z:
+            self._files = {i.filename: z.read(i) for i in z.infolist()}
+        if "v1model/data.bin" not in self._files:
+            raise ValueError("not a model of VRoid Studio 1 or 2: " + str(path))
+        self._meta = self._files["meta.json"]
+        self._d = _PB(self._files["v1model/data.bin"])
+    def _thumb(self):
+        return base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==")
+    @property
+    def parts(self):
+        d = {}
+        for g in self._d.all(5):
+            VRoidPart._name(d, g.text(2).rsplit(".", 1)[-1], g)
+        return d
+    def __iter__(self): return iter(["Hair", *self.parts])
+    def __contains__(self, name): return name == "Hair" or name in self.parts
+    def __getitem__(self, name):
+        p = self.parts
+        if name == "Hair":
+            return VRoidPart(self, None)
+        if name not in p:
+            raise KeyError(f"no part '{name}'. It has: {', '.join(p)}")
+        return VRoidPart(self, p[name])
+    def _forget(self, name):
+        """takes a part away, and its pieces when no other part needs them"""
+        g = self.parts.get(name)
+        if g is not None:
+            self._d.drop(5, g)
+            used = {r.text(2) for x in self._d.all(5) for r in x.all(4)}
+            for t in self._d.all(4):
+                if t.get(1).text(2) not in used:
+                    self._d.drop(4, t)
+    remove = _forget
+    def put(self, part, another=False):
+        """a part of another model, or the path of a .vroidcustomitem, in the place of the one of its kind;
+        another: beside it, for accessories"""
+        if not isinstance(part, VRoidPart):
+            import zipfile
+            with zipfile.ZipFile(part) as z:
+                l = [(i.filename, z.read(i)) for i in z.infolist()]
+            pieces = [_PB(b) for n, b in l if n.endswith(".transferable")]
+            group = _PB(next(b for n, b in l if n.endswith(".transferablegroup")))
+        else:
+            pieces, group = [_PB(t.raw()) for t in part._pieces()], _PB(part._g.raw())
+        name = group.text(2).rsplit(".", 1)[-1]
+        if another:                                          # with numbers of its own
+            import uuid
+            new = {}
+            for t in pieces + [group]:
+                h, i = t.get(1), uuid.uuid4().hex
+                new[h.text(2)] = f"user_VRoid_CustomItem_{i}.transferable" + ("group" if t is group else "")
+                h.put(2, 2, new[h.text(2)].encode())
+                h.put(4, 2, f"user/VRoid/CustomItem/{i}.transferable{'group' if t is group else ''}".encode())
+            for r in group.all(4) + group.all(5):
+                if r.text(2) in new:
+                    r.put(2, 2, new[r.text(2)].encode())
+        else:
+            self._forget(name)
+        have = {t.get(1).text(2) for t in self._d.all(4)}
+        for t in pieces:
+            if t.get(1).text(2) not in have:
+                self._d.add(4, t)
+        self._d.add(5, group)
+        return VRoidPart(self, group)
+    def save(self, path=None):
+        import zipfile
+        path = path or self.path
+        self._files["v1model/data.bin"] = self._d.raw()
+        tmp = str(path) + ".part"
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for n, b in self._files.items():
+                z.writestr(n, b)
+        os.replace(tmp, path)
+    def dump(self): return {n: dict(self[n].items()) for n in self}
+    def apply(self, d):
+        """{"Tops": {"ArmLong": 20}, ...}, as dump gives it"""
+        for n, s in d.items():
+            self[n].update(s)
+_vroid_mod = types.ModuleType("vroid", "models of VRoid Studio: read, change, take apart and put together. Sliders go from 0 to 1 for the body and the face, from 0 to 100 for clothes, and may go beyond")
+_vroid_mod.VRoid, _vroid_mod.VRoidPart, _vroid_mod.open, _vroid_mod._PB = VRoid, VRoidPart, VRoid, _PB
+sys.modules["vroid"] = _vroid_mod
 
 def main():
     global link

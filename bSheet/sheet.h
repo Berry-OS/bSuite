@@ -55,7 +55,7 @@ const char *err_name(int e);
 /* ── styles ─────────────────────────────────────────────────────────── */
 enum { HA_GENERAL, HA_LEFT, HA_CENTER, HA_RIGHT };
 enum { VA_BOTTOM, VA_MIDDLE, VA_TOP };
-enum { BS_NONE, BS_THIN, BS_MEDIUM, BS_THICK, BS_DASHED, BS_DOUBLE };
+enum { BS_NONE, BS_THIN, BS_MEDIUM, BS_THICK, BS_DASHED, BS_DOUBLE, BS_HAIR };
 enum { SIDE_L, SIDE_R, SIDE_T, SIDE_B };
 #define NO_COLOR 0xFFFFFFFFu   /* colours are 0xRRGGBB */
 typedef struct Style {
@@ -65,8 +65,12 @@ typedef struct Style {
   uint8_t border[4];
   uint8_t bold, italic, underline, strike, halign, valign, wrap, indent;
   uint8_t unlocked, conceal; /* on a protected sheet: may be edited; the formula is not shown */
+  uint8_t shrink, spare;     /* made smaller until it fits */
+  uint16_t font, spare2;     /* see font_name(); 0 = the font of the app */
   float size;                /* points, 11 = default */
 } Style;
+int font_id(const char *name);
+const char *font_name(int id);
 
 /* ── cells ──────────────────────────────────────────────────────────── */
 struct Ast;
@@ -111,14 +115,19 @@ static inline Fml *cell_fml(const Cell *c) {
 
 typedef struct {
   int w;
+  float exact;               /* the size in the file, where w is its whole pixels; else 0 */
   uint16_t st;
-  uint8_t hidden;
+  uint8_t hidden, brk;       /* brk: a page starts here */
 } ColInfo;
 typedef struct {
   int h;
+  float exact;
   uint16_t st;
-  uint8_t hidden, filtered;
+  uint8_t hidden, filtered, brk;
 } RowInfo;
+static inline float exact_size(int px, float exact) {
+  return exact > 0 && (int)(exact + .5f) == px ? exact : (float)px;
+}
 
 /* ── conditional formats, charts ────────────────────────────────────── */
 enum { CR_GT, CR_LT, CR_GE, CR_LE, CR_EQ, CR_NE, CR_BETWEEN, CR_CONTAINS, CR_DUPLICATE, CR_UNIQUE,
@@ -201,7 +210,7 @@ typedef struct Pivot {
 enum { PAPER_A4 = 9, PAPER_A3 = 8, PAPER_A5 = 11, PAPER_B4 = 12, PAPER_B5 = 13, PAPER_LETTER = 1, PAPER_LEGAL = 5 };
 typedef struct PageSetup {
   int paper, scale, fit_w, fit_h;        /* scale in %, or fit to pages when fit; 0 = as many as it takes */
-  uint8_t landscape, fit, grid, heads, center, has_area;
+  uint8_t landscape, fit, grid, heads, center, middle, has_area;
   Range area;
   int rep0, rep1;                        /* rows repeated on every page, 0-based; rep1 < rep0: none */
   double margin[4];                      /* inches: left, right, top, bottom */
@@ -220,7 +229,7 @@ typedef struct Protect {
 struct Sheet {
   Book *b;
   int id;
-  char name[64];
+  char name[100];            /* 31 characters in Excel */
   int hidden;
   uint32_t tab;
   CellCol *cc;
@@ -259,6 +268,8 @@ struct Sheet {
   const char *code;          /* name of its VBA module */
   int frozen_r, frozen_c, gridlines;
   int defw;                    /* px of a column nobody has resized; 0 = DEF_COLW */
+  int defh;                    /* the same for rows; 0 = DEF_ROWH */
+  float prx, pry;              /* on paper, columns and rows are this much of their size on the screen; 0 = the same */
   /* view state, kept with the sheet */
   int cur_r, cur_c, anc_r, anc_c;
   double top, left;
@@ -276,6 +287,8 @@ struct Book {
   int nsheet, active, next_id;
   Style *styles;
   int nstyle, cap_style;
+  uint16_t font0;            /* the first font of the file, at 11 pt, and the pixels of its digits; 0 = Calibri */
+  uint8_t digit;
   int *shash, cshash;
   Name *names;
   int nname;
@@ -335,6 +348,9 @@ Style style_default(void);
 ColInfo *col_info(Sheet *s, int c, int make);
 RowInfo *row_info(Sheet *s, int r, int make);
 int  col_width(const Sheet *s, int c);
+static inline int def_height(const Sheet *s) {
+  return s->defh ? s->defh : DEF_ROWH;
+}
 static inline int def_width(const Sheet *s) {
   return s->defw ? s->defw : DEF_COLW;
 }
@@ -361,6 +377,7 @@ Range *merge_at(const Sheet *s, int r, int c);
 char *range_to_tsv(const Sheet *s, Range g, char sep, int formulas);
 void tsv_paste(Sheet *s, int r, int c, const char *text, char sep, Range *out);
 Range used_range(const Sheet *s);
+Range print_range(const Sheet *s);                            /* with borders, fills and merged cells */
 Range data_region(const Sheet *s, int r, int c);
 
 void filter_set(Sheet *s, Range g);

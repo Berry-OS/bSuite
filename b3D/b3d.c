@@ -73,7 +73,7 @@ static const char *const el_id[E_COUNT] = { "view", "bar", "tree", "side", "line
 static int g_el[E_COUNT];
 static struct {                                              /* a picture that is being made: the view, F12, a sequence or a request from Python */
   Render *r;
-  int kind, w, h, show, f, f1, was;                          /* kind: 1 the view, 2 a still, 3 a sequence, 4 for the child */
+  int kind, w, h, show, f, f0, f1, was;                        /* kind: 1 the view, 2 a still, 3 a sequence, 4 for the child */
   double upto;
   unsigned tex;
   int tw, th;
@@ -91,7 +91,11 @@ static void touch(void) {
   g_ui |= 1;
   redraw();
 }
+#ifdef __EMSCRIPTEN__
+void web_download(const char *p);                             /* EM_JS: not static */
+#else
 static void web_download(const char *p);
+#endif
 #define V3A(a) v3((a)[0], (a)[1], (a)[2])
 static void more(V3 *lo, V3 *hi, V3 q) {
   *lo = v3(fmin(lo->x, q.x), fmin(lo->y, q.y), fmin(lo->z, q.z)), *hi = v3(fmax(hi->x, q.x), fmax(hi->y, q.y), fmax(hi->z, q.z));
@@ -2131,9 +2135,31 @@ static void render_stop(void) {                              /* the one in the v
   if (R.r && R.kind == 1) render_free(R.r), R.r = NULL, R.kind = 0;
   g_rkey = 0;
 }
+typedef struct { Render *r; int f, ok; char path[1200]; unsigned char *px; } Fr;        /* a picture of a film */
+static void *fr_write(void *p) {                             /* finish it and write it, while the card is at the next one */
+  Fr *q = p;
+  int w, h;
+  render_size(q->r, &w, &h);
+  q->px = render_rgba(q->r, 1);
+  q->ok = png_save(q->path, q->px, w, h);
+  return NULL;
+}
+static struct { Fr f; pthread_t t; int on; Past *past; } Seq;        /* the one that is being written; the light of the one before */
+static void render_put(const unsigned char *px);
+static int seq_wait(void) {                                  /* until it is written; then it is what the window shows */
+  if (!Seq.f.r) return 1;
+  if (Seq.on) pthread_join(Seq.t, NULL);
+  render_free(Seq.f.r), Seq.f.r = NULL;
+  render_put(Seq.f.px);
+  free(R.last), R.last = Seq.f.px, R.lw = R.w, R.lh = R.h;
+  if (Seq.f.ok) web_download(Seq.f.path);
+  else info("保存できません", Seq.f.path);
+  return Seq.f.ok;
+}
 static void render_kill(void) {
   if (R.r) render_free(R.r);
   R.r = NULL;
+  seq_wait(), render_forget(&Seq.past);
   if (R.kind == 4) {
     Buf b = {0};
     py_reply(0, &b, "中止しました");
@@ -2142,21 +2168,20 @@ static void render_kill(void) {
   R.kind = 0;
   touch();
 }
-static void render_tex(int final) {
-  unsigned char *px = render_rgba(R.r, final);
+static void render_put(const unsigned char *px) {
   if (!R.tex || R.tw != R.w || R.th != R.h) {
     if (R.tex) luna_p_glDeleteTextures(1, &R.tex);
     R.tex = tex_new(R.w, R.h, GL_RGBA), R.tw = R.w, R.th = R.h;
   }
-  if (final && R.kind > 1) {
-    free(R.last);
-    R.last = xalloc(4 * (size_t)R.w * (size_t)R.h), R.lw = R.w, R.lh = R.h;
-    memcpy(R.last, px, 4 * (size_t)R.w * (size_t)R.h);
-  }
   luna_p_glBindTexture(GL_TEXTURE_2D, R.tex);
   luna_p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, R.w, R.h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-  free(px);
   luna_invalidate_gl_state();
+}
+static void render_tex(int final) {
+  unsigned char *px = render_rgba(R.r, final);
+  render_put(px);
+  if (final && R.kind > 1) free(R.last), R.last = px, R.lw = R.w, R.lh = R.h;
+  else free(px);
 }
 static void render_go(int kind, int show) {
   char err[300] = "";
@@ -2175,7 +2200,8 @@ static void render_go(int kind, int show) {
   }
   render_size(R.r, &R.w, &R.h);
   R.kind = kind, R.show = show, R.upto = g_now;
-  render_tex(0);
+  if (kind == 3) render_follow(R.r, &Seq.past, R.f - R.f0);
+  if (kind != 3 || R.f == R.f0) render_tex(0);
   touch();
 }
 static void seq_name(char *o, size_t cap, int f) {           /* 0001 before the ending */
@@ -2213,7 +2239,11 @@ static void render_tick(void) {                              /* a part of the wo
     return;
   }
   done = render_step(R.r, R.kind == 1 ? .03 : .09);
-  if (done || g_now - R.upto > (R.kind == 1 ? .12 : .5)) R.upto = g_now, render_tex(done);
+  if (R.kind == 3 ? !done && R.f == R.f0 && g_now - R.upto > 1 : done || g_now - R.upto > (R.kind == 1 ? .12 : 1)) {      /* to show it may not take the time to make it */
+    double t = clock_s();
+    render_tex(done);
+    R.upto = g_now + 4 * (clock_s() - t);
+  }
   redraw();
   if (!done) return;
   if (R.kind == 1) {
@@ -2235,21 +2265,20 @@ static void render_tick(void) {                              /* a part of the wo
     j_free(g_job_arg), g_job_arg = NULL;
   }
   else {                                                     /* a frame of a sequence */
-    char p[1200];
-    unsigned char *px = render_rgba(R.r, 1);
-    int ok;
-    seq_name(p, sizeof p, R.f);
-    ok = png_save(p, px, R.w, R.h);
-    free(px);
-    render_free(R.r), R.r = NULL;
-    if (!ok) info("保存できません", p);
-    else web_download(p);
-    if (!ok || ++R.f > R.f1) {
-      R.kind = 0;
-      scene_frame(sc, R.was), update();
-      if (ok) toast("連番の画像を書き出しました");
+    int ok = seq_wait();
+    if (ok) {
+      Seq.f = (Fr) { .r = R.r }, R.r = NULL;
+      seq_name(Seq.f.path, sizeof Seq.f.path, R.f);
+      Seq.on = !pthread_create(&Seq.t, NULL, fr_write, &Seq.f);
+      if (!Seq.on) fr_write(&Seq.f);
+      if (++R.f > R.f1) ok = seq_wait();
     }
-    else render_go(3, 1);
+    if (ok && R.f <= R.f1) render_go(3, 1);
+    if (!ok || R.f > R.f1 || !R.r) {
+      render_kill();
+      scene_frame(sc, R.was), update();
+      if (ok && R.f > R.f1) toast("連番の画像を書き出しました");
+    }
   }
   touch();
 }
@@ -3176,7 +3205,7 @@ static void mcp_dialog(void) {
 enum { FK_OPEN, FK_IMPORT, FK_TEX, FK_ENV, FK_SCRIPT, FK_SAVE, FK_EXPORT, FK_IMG, FK_SEQ };
 __attribute__((unused)) static const char *const fk_name[] = { "開く", "読み込み", "画像を選ぶ", "環境画像を選ぶ", "スクリプトを開く", "保存", "書き出し", "画像を保存", "連番画像の名前" };
 static const char *const fk_cmd[] = { "open", "import", "tex", "env", "script", "saveto", "exportto", "imgto", "seqto" };
-static const char *const fk_ext[] = { "b3d glb gltf obj stl ply step stp fcstd brep brp bcad", "glb gltf obj stl ply step stp fcstd brep brp bcad b3d", "png jpg jpeg bmp tga hdr", "hdr png jpg jpeg", "py txt", "b3d", "glb gltf obj stl ply b3d", "png", "png" };
+static const char *const fk_ext[] = { "b3d blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step stp fcstd brep brp bcad", "blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step stp fcstd brep brp bcad b3d", "png jpg jpeg bmp tga hdr", "hdr png jpg jpeg", "py txt", "b3d", "glb gltf blend fbx obj stl ply 3mf dae off b3d", "png", "png" };
 static int g_fk, g_exsel;
 static char g_exext[8] = "glb";
 static int ext_in(const char *p, const char *list) {
@@ -3383,10 +3412,10 @@ static void export_to(const char *path) {
   else web_download(path), toast("書き出しました");
 }
 static void export_dialog(void) {
-  static const char *const w[] = { "glb", "gltf", "obj", "stl", "ply" }, *const l[] = { "glTF バイナリ (GLB)", "glTF", "OBJ", "STL (3D プリント)", "PLY" };
+  static const char *const w[] = { "glb", "gltf", "blend", "fbx", "obj", "stl", "3mf", "dae", "ply", "off" }, *const l[] = { "glTF バイナリ (GLB)", "glTF", "Blender (形と材質)", "FBX", "OBJ", "STL (3D プリント)", "3MF (3D プリント、色つき)", "COLLADA (DAE)", "PLY", "OFF" };
   Buf o = {0};
   dlg_head(&o, "書き出し");
-  segs(&o, "ex", w, l, 5, g_exext);
+  segs(&o, "ex", w, l, COUNT(w), g_exext);
   buf_fmt(&o, "<div class=\"segs\"><div class=\"seg%s\" id=\"exsel\" onclick=\"cmd\">選択したものだけ</div></div>", g_exsel ? " on" : "");
   dlg_open(DL_EXPORT, &o, "書き出す", NULL, NULL);
 }
@@ -3438,7 +3467,8 @@ static void status(char *o, size_t cap) {
   static const char *const w[] = { "", "移動", "回転", "拡大縮小", "差し込み", "ベベル", "太らせる", "ループカット", "スライド", "押し出し", "ブラシの太さ", "ブラシの強さ" };
   const Data *d = edited();
   *o = 0;
-  if (R.r && R.kind != 1) snprintf(o, cap, "レンダリング中 %.0f%%%s", render_part(R.r) * 100, R.kind == 3 ? "" : "　Esc で結果を閉じる");
+  if (R.r && R.kind == 3) snprintf(o, cap, "レンダリング中 %d / %d 枚目 %.0f%%", R.f - R.f0 + 1, R.f1 - R.f0 + 1, render_part(R.r) * 100);
+  else if (R.r && R.kind != 1) snprintf(o, cap, "レンダリング中 %.0f%%　Esc で結果を閉じる", render_part(R.r) * 100);
   else if (Q.kind) {
     char v[80] = "";
     if (Q.kind == Q_MOVE) snprintf(v, sizeof v, "%s, %s, %s", nf(Q.normal.x), nf(Q.normal.y), nf(Q.normal.z));
@@ -4201,7 +4231,7 @@ static void run(const char *c) {
   else if (PRE("seqto:")) {
     if (R.kind >= 2) return;
     snprintf(R.path, sizeof R.path, "%s", a);
-    R.f = sc->set.start, R.f1 = sc->set.end, R.was = sc->set.frame;
+    R.f = R.f0 = sc->set.start, R.f1 = sc->set.end, R.was = sc->set.frame;
     render_go(3, 1);
   }
   /* time */
@@ -4686,22 +4716,8 @@ static int host_line(const char *s, void (*tell)(const J *)) {
   return 1;
 }
 /* many frames: while one is traced, the next is prepared and the last one is finished and written */
-typedef struct { Render *r; int f, ok; const char *out; char err[300]; } Fr;
 static void *fr_trace(void *p) {
   while (!render_step(((Fr *)p)->r, 0)) {}
-  return NULL;
-}
-static void *fr_write(void *p) {
-  Fr *q = p;
-  char path[1100], num[16];
-  const char *a = strchr(q->out, '#');
-  int n = a ? (int)strspn(a, "#") : 0, w, h;
-  unsigned char *px = render_rgba(q->r, 1);
-  render_size(q->r, &w, &h);
-  snprintf(num, sizeof num, "%0*d", CLAMP(n, 1, 9), q->f);
-  snprintf(path, sizeof path, "%.*s%s%s", (int)(a - q->out), q->out, num, a + n);
-  if (!(q->ok = png_save(path, px, w, h))) snprintf(q->err, sizeof q->err, "画像を書き込めません: %s", path);
-  free(px);
   return NULL;
 }
 static int g_alone;                                          /* each picture by itself */
@@ -4710,7 +4726,9 @@ static int frames_out(const char *out, int f0, int f1) {
   static Fr a[3];
   char err[300] = "";
   J none = {0};
-  if (!strchr(out, '#') || !same_ext(out, "png")) return fputs("連番の出力名には #### を入れてください (例 cut_####.png)\n", stderr), 2;
+  const char *no = strchr(out, '#');
+  int digits = no ? (int)strspn(no, "#") : 0;
+  if (!no || !same_ext(out, "png")) return fputs("連番の出力名には #### を入れてください (例 cut_####.png)\n", stderr), 2;
   for (int f = f0; f <= f1 + 2; f++) {
     Fr *open = &a[(f - f0) % 3], *trace = &a[(f - f0 + 2) % 3], *write = &a[(f - f0 + 1) % 3];
     pthread_t t, w;
@@ -4723,12 +4741,13 @@ static int frames_out(const char *out, int f0, int f1) {
     if (nw) pthread_join(w, NULL);
     else if (write->r) fr_write(write);
     if (write->r) {
-      render_free(write->r), write->r = NULL;
-      if (!write->ok) return fprintf(stderr, "%s\n", write->err), 1;
+      render_free(write->r), free(write->px), write->r = NULL;
+      if (!write->ok) return fprintf(stderr, "画像を書き込めません: %s\n", write->path), 1;
       printf("%d\n", write->f), fflush(stdout);
     }
     if (f <= f1 && !made) return fprintf(stderr, "%s\n", err), 1;
-    *open = (Fr) { .r = made, .f = f, .out = out };
+    *open = (Fr) { .r = made, .f = f };
+    snprintf(open->path, sizeof open->path, "%.*s%0*d%s", (int)(no - out), out, MIN(digits, 9), f, no + digits);
   }
   render_forget(&past);
   return 0;
@@ -5189,12 +5208,13 @@ static int app_main(int argc, char **argv) {
   font_loader = disk_font;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
-      puts("b3d [作品.b3d]              (glb gltf obj stl ply step fcstd bcad も開けます)\n"
-           "b3d --convert 入力 出力...   (b3d glb gltf obj stl ply、png はレンダリング)\n"
+      puts("b3d [作品.b3d]              (blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad も開けます)\n"
+           "b3d --convert 入力 出力...   (b3d glb gltf blend fbx obj stl ply 3mf dae off、png はレンダリング)\n"
            "  --frame 番号  --samples 数  --size 幅x高さ      png の設定\n"
            "  --frames 開始-終了       連番の png (出力名の #### が番号になる)。1 枚ずつ描くより速い\n"
            "  --alone                  連番でも前のコマの光を使い回さず、1 枚ずつ最初から計算する\n"
            "  --device cpu|gpu|auto    描画に使うもの (普通は auto: OpenGL 4.3 が使えれば GPU も使う)\n"
+           "  --threads 本数           CPU のスレッド数 (普通は連番なら実コアの数、1 枚なら全部)\n"
            "b3d --info 作品.b3d         中身を JSON で出力\n"
            "b3d --python 台本.py [作品.b3d] [--save 出力] [-- 台本への引数...]    bpy のスクリプトを画面なしで実行\n"
            "b3d --mcp [作品.b3d]        標準入出力の MCP サーバー (画面なし)\n"
@@ -5212,6 +5232,7 @@ static int app_main(int argc, char **argv) {
       if (sscanf(argv[++i], "%d-%d", &f0, &f1) != 2) return fputs("--frames は 1-96 のように指定してください\n", stderr), 2;
     }
     else if (!strcmp(argv[i], "--device") && i + 1 < argc) render_device(argv[++i]);
+    else if (!strcmp(argv[i], "--threads") && i + 1 < argc) render_threads(atoi(argv[++i]));
     else if (!strcmp(argv[i], "--samples") && i + 1 < argc) samples = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--size") && i + 1 < argc) sscanf(argv[++i], "%dx%d", &w, &h);
     else if (!strcmp(argv[i], "--mcp")) mcp = 1;
@@ -5243,6 +5264,7 @@ static int app_main(int argc, char **argv) {
         fprintf(stderr, "%s\n", err);
         return 1;
       }
+      if (*err) fprintf(stderr, "%s\n", err), *err = 0;      /* read, with a remark */
     }
     else sc = scene_new(1);                                  /* a name that is still free is where the work goes */
     if (in && same_ext(in, "b3d")) snprintf(sc->path, sizeof sc->path, "%s", in);
