@@ -21,9 +21,14 @@ UI      := $(APPS)/luna-ui
 CATS    ?= thirdparty
 B       := build
 OPT     ?= -O2
+# Languages: the texts are English in the source and translated by lang.csv
+.DEFAULT_GOAL := all
+LANG_CSV := $(wildcard lang.csv)
+LANG_OUT := $(B)/lang.h
+include $(UI)/lang/lang.mk
 CORE_F  := $(OPT) -std=gnu11 -w -DNDEBUG -I$(CATS) -I$(UI)
-GUI_F   := $(OPT) -std=gnu11 -w -DNDEBUG -I$(UI)
-DEPS    := bpdf_core.h Makefile $(wildcard $(CATS)/cats/*.h) $(wildcard ../common/*.h $(UI)/*.h)
+GUI_F   := $(OPT) -std=gnu11 -w -DNDEBUG $(LANG_FLAGS) -I$(UI)
+DEPS    := bpdf_core.h Makefile $(LANG_HEADER) $(wildcard $(CATS)/cats/*.h) $(wildcard ../common/*.h $(UI)/*.h)
 ICONS   := $(UI)/fonts/LunaSymbols-Solid.otf
 OS      := $(shell uname -s)
 PREFIX  ?= /usr/local
@@ -292,7 +297,7 @@ endif
 
 cli: $(B)/bpdf-cli
 $(B)/bpdf-cli: bpdf.c $(B)/core.o
-	$(CC) $(OPT) -std=gnu11 -Wall -DBPDF_CLI_ONLY $(MAC_F) bpdf.c $(B)/core.o -o $@ $(LIBS)
+	$(CC) $(OPT) -std=gnu11 -Wall -DBPDF_CLI_ONLY $(LANG_FLAGS) $(MAC_F) bpdf.c $(B)/core.o -o $@ $(LIBS)
 $(B)/form-test: test.c $(B)/core.o
 	$(CC) $(OPT) -std=gnu11 -Wall $(MAC_F) test.c $(B)/core.o -o $@ $(LIBS)
 test: cli $(B)/form-test

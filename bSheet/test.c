@@ -1263,6 +1263,125 @@ static void xls_tests(void) {
   }
   CHECK(!book_save(B, 0, "never.xls", err, sizeof err));
 }
+/* A zip file of plain (stored) texts: name, text, name, text ..., NULL. */
+static unsigned char *pack(const char *const *t, size_t *len) {
+  static unsigned char z[40000];
+  unsigned char *p = z, dir[4000], *q = dir;
+  int k = 0;
+#define P2(p, v) (*p++ = (unsigned char)(v), *p++ = (unsigned char)((v) >> 8))
+#define P4(p, v) (P2(p, (v) & 0xFFFF), P2(p, (v) >> 16))
+  for (; t[0]; t += 2, k++) {
+    size_t at = (size_t)(p - z), nn = strlen(t[0]), n = strlen(t[1]);
+    uint32_t crc = ~0u;
+    for (size_t i = 0; i < n; i++) {
+      crc ^= (unsigned char)t[1][i];
+      for (int b = 0; b < 8; b++) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+    }
+    crc = ~crc;
+    P4(p, 0x04034B50u); P2(p, 20); P4(p, 0); P4(p, 0); P4(p, crc); P4(p, n); P4(p, n); P2(p, nn); P2(p, 0);
+    memcpy(p, t[0], nn); p += nn;
+    memcpy(p, t[1], n); p += n;
+    P4(q, 0x02014B50u); P2(q, 20); P2(q, 20); P4(q, 0); P4(q, 0); P4(q, crc); P4(q, n); P4(q, n); P2(q, nn); P4(q, 0); P4(q, 0); P4(q, 0); P4(q, at);
+    memcpy(q, t[0], nn); q += nn;
+  }
+  size_t at = (size_t)(p - z), n = (size_t)(q - dir);
+  memcpy(p, dir, n); p += n;
+  P4(p, 0x06054B50u); P4(p, 0); P2(p, k); P2(p, k); P4(p, n); P4(p, at); P2(p, 0);
+  *len = (size_t)(p - z);
+  return z;
+}
+
+/* What a printed page needs from the file: line kinds, tints, palette, rotation, looks inside a text, header and footer.
+ * All of it is there after opening and again after saving. */
+static void look_tests(void) {
+  static const char *const parts[] = {
+    "[Content_Types].xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>",
+    "_rels/.rels",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>",
+    "xl/workbook.xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+    "xl/_rels/workbook.xml.rels",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>",
+    "xl/styles.xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Arial\"/></font><font><sz val=\"24\"/><name val=\"Arial\"/></font></fonts>"
+    "<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF4472C4\" tint=\"0.5\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor indexed=\"9\"/></patternFill></fill></fills>"
+    "<borders count=\"15\"><border/>"
+    "<border><left/><right/><top/><bottom style=\"thin\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"medium\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"thick\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"dashed\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"double\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"hair\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"dotted\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"mediumDashed\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"dashDot\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"mediumDashDot\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"dashDotDot\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"mediumDashDotDot\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border><left/><right/><top/><bottom style=\"slantDashDot\"><color indexed=\"8\"/></bottom><diagonal/></border>"
+    "<border diagonalUp=\"1\" diagonalDown=\"1\"><left/><right/><top/><bottom/><diagonal style=\"thin\"><color rgb=\"FF00AA00\"/></diagonal></border></borders><cellXfs count=\"20\"><xf fontId=\"0\" fillId=\"0\" borderId=\"0\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"1\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"2\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"3\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"4\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"5\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"6\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"7\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"8\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"9\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"10\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"11\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"12\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"13\" applyBorder=\"1\"/><xf fontId=\"0\" fillId=\"0\" borderId=\"14\" applyBorder=\"1\"/>"
+    "<xf fontId=\"0\" fillId=\"2\" borderId=\"0\" applyFill=\"1\"/><xf fontId=\"0\" fillId=\"3\" borderId=\"0\" applyFill=\"1\"/>"
+    "<xf fontId=\"0\" fillId=\"0\" borderId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"90\"/></xf><xf fontId=\"0\" fillId=\"0\" borderId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"255\" horizontal=\"distributed\"/></xf><xf fontId=\"1\" fillId=\"0\" borderId=\"0\" applyFont=\"1\"/></cellXfs>"
+    "<colors><indexedColors><rgbColor rgb=\"00000000\"/><rgbColor rgb=\"00FFFFFF\"/><rgbColor rgb=\"00FF0000\"/><rgbColor rgb=\"0000FF00\"/><rgbColor rgb=\"000000FF\"/><rgbColor rgb=\"00FFFF00\"/><rgbColor rgb=\"00FF00FF\"/><rgbColor rgb=\"0000FFFF\"/><rgbColor rgb=\"00000000\"/><rgbColor rgb=\"00123456\"/></indexedColors></colors></styleSheet>",
+    "xl/worksheets/sheet1.xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetFormatPr defaultRowHeight=\"15\"/><sheetData>"
+    "<row r=\"1\"><c r=\"A1\" s=\"1\"/><c r=\"B1\" s=\"2\"/><c r=\"C1\" s=\"3\"/><c r=\"D1\" s=\"4\"/><c r=\"E1\" s=\"5\"/><c r=\"F1\" s=\"6\"/><c r=\"G1\" s=\"7\"/><c r=\"H1\" s=\"8\"/><c r=\"I1\" s=\"9\"/><c r=\"J1\" s=\"10\"/><c r=\"K1\" s=\"11\"/><c r=\"L1\" s=\"12\"/><c r=\"M1\" s=\"13\"/><c r=\"N1\" s=\"14\"/></row>"
+    "<row r=\"2\"><c r=\"A2\" s=\"15\"/><c r=\"B2\" s=\"16\"/><c r=\"C2\" s=\"17\"/><c r=\"D2\" s=\"18\"/></row>"
+    "<row r=\"3\" ht=\"15\"><c r=\"A3\" s=\"19\" t=\"inlineStr\"><is><t>big</t></is></c></row>"
+    "<row r=\"4\" ht=\"15\" customHeight=\"1\"><c r=\"A4\" s=\"19\" t=\"inlineStr\"><is><t>big</t></is></c></row>"
+    "<row r=\"5\"><c r=\"A5\" t=\"inlineStr\"><is><r><t>ab</t></r><r><rPr><b/><sz val=\"8\"/><color rgb=\"FFFF0000\"/><rFont val=\"Arial\"/></rPr><t>cd</t></r><r><rPr><vertAlign val=\"superscript\"/><sz val=\"11\"/><rFont val=\"Arial\"/></rPr><t>2</t></r></is></c></row>"
+    "</sheetData><pageMargins left=\"0.5\" right=\"0.5\" top=\"1\" bottom=\"1\" header=\"0.25\" footer=\"0.75\"/><headerFooter><oddHeader>&amp;L&amp;F&amp;C&amp;\"Arial,Bold\"&amp;14Title</oddHeader><oddFooter>&amp;P / &amp;N</oddFooter></headerFooter></worksheet>", NULL
+  };
+  char err[200] = "";
+  size_t n;
+  unsigned char *z = pack(parts, &n);
+  Book *b = xlsx_read(z, n, err, sizeof err);
+  CHECK(b != NULL);
+  if (!b) {
+    printf("%s\n", err);
+    return;
+  }
+  for (int pass = 0; pass < 2; pass++) {
+    Sheet *s = b->sheets[0];
+    static const uint8_t kind[] = {BS_THIN, BS_MEDIUM, BS_THICK, BS_DASHED, BS_DOUBLE, BS_HAIR, BS_DOTTED, BS_MDASHED, BS_DASHDOT, BS_MDASHDOT, BS_DASHDOTDOT, BS_MDASHDOTDOT, BS_SLANT};
+    for (int i = 0; i < 13; i++) CHECK(cell_style(s, 0, i)->border[SIDE_B] == kind[i] && !cell_style(s, 0, i)->border[SIDE_L]);
+    CHECK((cell_style(s, 0, 13)->diag & 3) == 3 && cell_style(s, 0, 13)->diag >> 2 == BS_THIN && cell_style(s, 0, 13)->dcolor == 0x00AA00);
+    uint32_t f = cell_style(s, 1, 0)->fill;                          /* half way to white, the hue stays */
+    CHECK(abs((int)(f >> 16) - 0xA1) <= 2 && abs((int)(f >> 8 & 255) - 0xB8) <= 2 && abs((int)(f & 255) - 0xE1) <= 2);
+    CHECK(cell_style(s, 1, 1)->fill == 0x123456);
+    CHECK(cell_style(s, 1, 2)->rot == 90 && cell_style(s, 1, 3)->rot == 255 && cell_style(s, 1, 3)->halign == HA_SPREAD);
+    CHECK(s->rows[3].fixed && !s->rows[2].fixed && row_height(s, 3) == 20);
+    const Rich *r = rich_text(cell_style(s, 4, 0), "abcd2");
+    CHECK(r && !rich_text(cell_style(s, 4, 0), "abcd3"));
+    int bold = -1, up = -1;
+    for (int i = 0; r && i < r->n; i++) {
+      if (r->run[i].bold && r->run[i].color == 0xFF0000 && r->run[i].size == 8) bold = r->run[i].at;
+      if (r->run[i].raise == 1) up = r->run[i].at;
+    }
+    CHECK(bold == 2 && up == 4);
+    CHECK(fabs(s->page.edge[0] - 0.25) < 1e-6 && fabs(s->page.edge[1] - 0.75) < 1e-6);
+    CHECK(s->page.hf[0] && !strcmp(s->page.hf[0], "&L&F&C&\"Arial,Bold\"&14Title") && s->page.hf[1] && !strcmp(s->page.hf[1], "&P / &N"));
+    if (pass) break;
+    z = xlsx_write(b, &n);
+    book_free(b);
+    b = xlsx_read(z, n, err, sizeof err);
+    free(z);
+    CHECK(b != NULL);
+    if (!b) return;
+  }
+  book_free(b);
+  b = book_new(1);                                                   /* dates in Japanese years */
+  char q[64];
+  cell_set_input(b->sheets[0], 0, 0, "=DATEVALUE(\"H24.4.1\")");
+  cell_set_input(b->sheets[0], 1, 0, "=DATEVALUE(\"平成24年4月1日\")");
+  book_recalc(b);
+  for (int i = 0; i < 2; i++) {
+    cell_display(b->sheets[0], i, 0, q, sizeof q, NULL);
+    is_(__LINE__, q, "41000", "era");
+  }
+  book_free(b);
+}
 #endif
 int main(void) {
   B = book_new(1);
@@ -1278,6 +1397,7 @@ int main(void) {
   markdown_tests();
   xls_tests();
   paper_tests();
+  look_tests();
 #endif
   book_free(B);
   printf("%d checks, %d failed\n", g_run, g_fail);

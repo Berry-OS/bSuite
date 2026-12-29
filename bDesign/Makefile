@@ -5,10 +5,15 @@
 # make [native] | linux | windows | macos | ios | ios-sim | web | web-run | android | test | clean
 
 UI      ?= ../luna-ui
+# Languages: the texts are English in the source and translated by lang.csv
+.DEFAULT_GOAL := native
+LANG_CSV := $(wildcard lang.csv)
+LANG_OUT := build/lang.h
+include $(UI)/lang/lang.mk
 SRC      = bd_core.c bdesign.c
-DEP      = $(SRC) bd.h $(wildcard ../common/*.h $(UI)/*.h) Makefile
+DEP      = $(SRC) bd.h $(LANG_HEADER) $(wildcard ../common/*.h $(UI)/*.h) Makefile
 CFLAGS  ?= -O2
-ALL      = -std=gnu11 -Wall -Wextra -Wno-unused-function -I$(UI) $(CFLAGS)
+ALL      = -std=gnu11 -Wall -Wextra -Wno-unused-function $(LANG_FLAGS) -I$(UI) $(CFLAGS)
 BUNDLE_ID ?= org.berryos.bdesign
 B        = build
 

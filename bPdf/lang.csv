@@ -1,0 +1,467 @@
+en,ja
+Pages,ページ
+Cancelled,中止しました
+The PDF has none of the pages you gave,指定したページは、この PDF にありません
+"Invalid page range (example: 1-3, 5, 8-)","ページの指定が正しくありません(例: 1-3, 5, 8-)"
+Not enough files,ファイルが足りません
+No system randomness: cannot encrypt,乱数を取得できないため暗号化できません
+This file could not be read as an EPUB,EPUB として読み込めませんでした
+Not a docx / xlsx / pptx file (the old doc / xls / ppt formats are not supported),docx / xlsx / pptx として読み込めませんでした(旧形式の doc / xls / ppt には対応していません)
+"Not a docx, xlsx or pptx file",docx / xlsx / pptx ではありません
+A page could not be rendered,ページを画像にできませんでした
+There are no images to extract,取り出せる画像がありません
+Enter the ranges (example: 1-3; 4-6),範囲を入力してください(例: 1-3; 4-6)
+This PDF has no bookmarks,この PDF にはしおりがありません
+You cannot delete every page,全ページを削除することはできません
+Every page counts as blank: lower the threshold,すべてのページが白紙と判定されました。しきい値を下げてください
+The margins or the number of cells are too large,余白や分割数が大きすぎます
+The margins are too large,余白が大きすぎます
+This PDF has no attachments,添付ファイルはありません
+The picture could not be read,画像を読み込めませんでした
+Enter a text or choose a picture,文字を入力するか画像を選んでください
+Choose a picture of the signature,署名の画像を選んでください
+The margins are larger than the page,切り取る幅がページより大きくなっています
+There are no bookmarks: enter the contents,しおりがありません。目次の内容を入力してください
+This PDF has no form fields,この PDF に入力欄はありません
+This PDF has no layers,この PDF にレイヤーはありません
+This file could not be read as CBZ / ZIP,CBZ / ZIP として読み込めませんでした
+It contains no pictures,画像が入っていません
+Enter the password that opens the file,開くためのパスワードを入力してください
+Enter the owner password,管理者パスワードを入力してください
+The two passwords are different,確認のパスワードが一致しません
+No such tool,ツールがありません
+Add at least two files,ファイルを 2 つ以上追加してください
+Add a file,ファイルを追加してください
+The tool failed,処理できませんでした
+There are no steps,手順がありません
+"This PDF needs a password, or the password is wrong",パスワードが必要か、入力したパスワードが違います
+This kind of encryption is not supported,この暗号化方式には対応していません
+This file could not be read as a PDF,PDF として読み込めませんでした
+No text found: this looks like a scan (OCR is not supported),文字情報がありません(スキャン画像の PDF と思われます。OCR には対応していません)
+%d images use a compression that is not supported,%d 個の画像は対応していない圧縮形式のため取り出せませんでした
+Straightened %d pages,%d ページの傾きを補正しました
+Removed pages: %s,削除したページ: %s
+none,なし
+Scaled down to stay within the largest page size of PDF,PDF の最大寸法を超えるため縮小しました
+Removed %u attachments,%u 個の添付ファイルを削除しました
+File,ファイル
+Size,サイズ
+Encrypted,暗号化
+yes,あり
+no,なし
+Images,画像
+Fonts,フォント
+Annotations and links,注釈・リンク
+Bookmarks,しおり
+Attachments,添付ファイル
+Form fields,フォーム項目
+Page,ページ
+landscape,横
+portrait,縦
+Different number of pages: %d and %d,ページ数が違います: %d と %d
+Pages with differences: %s,違いのあるページ: %s
+No visible differences,見た目の違いはありません
+"Line %d: write ""title | page"" (1 to %d)",%d 行目: 「タイトル | ページ番号」の形で書いてください(1〜%d)
+Removed %d annotations,%d 個の注釈を削除しました
+Filled in %d fields,%d 項目を入力しました
+Unknown fields: %s,見つからない項目: %s
+"Unsupported picture (JPG, PNG, BMP, GIF, PSD, TGA, PNM and SVG work)",対応していない画像です(JPG / PNG / BMP / GIF / PSD / TGA / PNM / SVG に対応)
+It cannot be made smaller: this is the original file,これ以上小さくできないため、元のファイルのままです
+recompressed images,再圧縮した画像
+%s; wrote %d pages anew,%s、%d ページを書き直しました
+Rebuilt the damaged cross references,壊れた相互参照表を作り直し
+The structure was intact,構造に破損は見つからず
+Scripts and automatic actions removed: %d,スクリプト・自動動作: %d 個を削除
+Removed the document information and metadata,文書情報とメタデータを削除しました
+Unknown tool: %s,不明なツール: %s
+Title,タイトル
+Author,作成者
+Subject,サブタイトル
+Keywords,キーワード
+Creator,作成アプリ
+Producer,PDF 変換
+CreationDate,作成日時
+ModDate,更新日時
+Password of the PDF (if it has one),PDF のパスワード(必要な場合)
+Typeface,書体
+Paper,用紙
+Landscape,横向き
+Font size (pt),文字の大きさ (pt)
+Margin (mm),余白 (mm)
+Bookmark every file by its name,ファイル名をしおりにする
+Take the second file from its last page (back sides scanned in reverse),2 番目のファイルは最後のページから(裏面を逆順にスキャンした場合)
+Split by,分け方
+Pages per file,何ページごと
+Ranges (separated by ;),範囲(; で区切る)
+New order,新しい順番
+Angle,角度
+Angle (clockwise),角度(時計回り)
+Enlarge the page so that nothing is cut off,はみ出さないように用紙を広げる
+"After page (0 = start, last = end)",何ページの後ろ(0 = 先頭、last = 最後)
+How many,枚数
+Counts as blank up to this much ink (%),白紙とみなす印字量 (%)
+Split,分割
+Only split double pages,見開きのページだけ分割する
+Right half first (right-to-left books),右のページを先にする(縦書きの本)
+Pages per sheet,1 枚に並べる数
+Order,並べる向き
+Right to left,右から左へ並べる
+Gap (mm),間隔 (mm)
+Draw borders,枠線を付ける
+Paper (landscape),用紙(横置き)
+Bound on the right,右とじ(縦書き)
+Gutter (mm),とじ代 (mm)
+Joining direction,つなぐ向き
+Sheets,貼り合わせる枚数
+Overlap (mm),のりしろ (mm)
+Cutting lines,切り取り線
+Resolution (dpi),解像度 (dpi)
+Ignore colour differences up to (%),無視する色の差 (%)
+Only output pages that differ,違いのあるページだけ出力する
+Page number format,書式
+Position,位置
+Swap sides on even pages,偶数ページは左右を入れ替える
+First number,最初の番号
+Digits (padded with 0),桁数(0 で埋める)
+Colour,色
+Distance from the edge (mm),端からの距離 (mm)
+Top left,左上
+Top centre,上中央
+Top right,右上
+Bottom left,左下
+Bottom centre,下中央
+Bottom right,右下
+Text,文字
+or a picture,または画像
+"Size (text: pt, picture: % of the width, 0 = automatic)",大きさ (文字: pt、画像: 幅の %、0 = 自動)
+Opacity (%),濃さ (%)
+Repeat over the whole page,全面に繰り返す
+Behind the contents,本文の下に置く
+Stamp,スタンプ
+Own text (instead),自由な文字(優先)
+With the date,日付を入れる
+Picture of the signature,署名・印影の画像
+Make the white background transparent,白い背景を透明にする
+Width (mm),幅 (mm)
+Distance from the side (mm),左右の端からの距離 (mm)
+Distance from top or bottom (mm),上下の端からの距離 (mm)
+Find the margins automatically (the values are what stays),余白を自動で検出する(下の値は残す余白)
+Left (mm),左 (mm)
+Top (mm),上 (mm)
+Right (mm),右 (mm)
+Bottom (mm),下 (mm)
+Bookmarks (indent for levels),しおり(字下げで階層)
+Heading,見出し
+Count the contents pages,目次のページ数を番号に加える
+Entries (empty = from the bookmarks),内容(空欄 = しおりから作る)
+Text colour,文字の色
+Links too,リンクも削除する
+Form fields too,入力欄も削除する
+name = value (check boxes: on / off),項目名 = 値(チェック欄は on / off)
+Make it uneditable afterwards,入力後に編集できなくする
+layer = on / off,レイヤー = on / off
+"Resolution (dpi, when fitting the picture)",解像度 (dpi、画像に合わせる場合)
+The first row is a header,1 行目は見出し
+Greyscale,グレースケール
+Quality (1-100),画質 (1-100)
+Mark the pages,ページの区切りを入れる
+File format,形式
+Skip pictures smaller than (px),これより小さい画像は除く (px)
+Compression,圧縮
+"Longest side of images (px, 0 = automatic)",画像の長辺の上限 (px、0 = 自動)
+JPEG quality (0 = automatic),JPEG 画質 (0 = 自動)
+Remove the document information,文書情報を削除する
+Orientation,向き
+Scale to fit,用紙に合わせて拡大・縮小する
+Allow printing,印刷を許可
+Allow copying text,文字のコピーを許可
+Allow changes,編集を許可
+Allow comments and filling in forms,注釈と入力を許可
+Password to open,開くパスワード
+Repeat it,もう一度入力
+Owner password (optional),管理者パスワード(任意)
+Current password (if it has one),いまのパスワード(必要な場合)
+Owner password,管理者パスワード
+Password,パスワード
+JavaScript and automatic actions,JavaScript と自動動作
+Document information and metadata,文書情報とメタデータ
+Comments and other annotations,コメントなどの注釈
+What,対象
+Merge,結合
+Combine several PDFs into one,複数の PDF を 1 つにまとめる
+"Split by page count, ranges or bookmarks",ページ数・範囲・しおりで分ける
+Extract pages,ページを抜き出す
+Make a PDF of the pages you need,必要なページだけの PDF を作る
+Delete pages,ページを削除
+Remove pages you do not need,いらないページを取り除く
+Reorder,並べ替え・複製
+"Change the order of pages, repeat pages",ページの順番を変える、複製する
+Rotate,回転
+Rotate pages in steps of 90°,90° 単位で回転する
+Rotate freely,自由な角度で回転
+Rotate by any angle,好きな角度で回転する
+Reverse,逆順
+Put the last page first,ページを最後から並べる
+Add blank pages,白紙を挿入
+Insert blank pages anywhere,好きな位置に白紙を入れる
+Remove blank pages,白紙を削除
+Find and remove empty pages,何も印字のないページを取り除く
+Divide pages,見開きを分割
+Cut each page into two halves,1 ページを左右・上下に分ける
+N-up,割り付け (N-up)
+Several pages on one sheet,1 枚に複数のページを並べる
+Booklet,小冊子
+Impose pages for a folded booklet,中とじ冊子の順に面付けする
+One long page,1 ページにつなげる
+Join all pages into a single one,全ページを長い 1 ページにする
+Poster,ポスター印刷
+Enlarge a page over several sheets,1 ページを複数の用紙に分けて拡大する
+Alternate merge,交互に結合
+"Interleave pages, e.g. scanned fronts and backs",表面と裏面のスキャンを 1 枚ずつ交互に
+Add attachments,ファイルを添付
+Attach the other files to the first PDF,最初の PDF に残りのファイルを添付する
+Extract attachments,添付を取り出す
+Save the files inside a PDF,添付ファイルを保存する
+Remove attachments,添付を削除
+Delete all files inside a PDF,添付ファイルをすべて取り除く
+PDF information,PDF の情報
+"Page sizes, properties and contents",ページ寸法・文書情報などを調べる
+Edit metadata,文書情報を編集
+"Change title, author and keywords",タイトルや作成者を変える
+Compare,2 つを比較
+Show two PDFs side by side with the differences,見た目の違いに色を付けて並べる
+To ZIP,ZIP にまとめる
+Put several files into one ZIP,複数のファイルを 1 つの ZIP に
+Page numbers,ページ番号
+Number the pages,番号を好きな位置と書式で入れる
+Header and footer,ヘッダー・フッター
+"Date, file name and page numbers",日付・ファイル名・ページ番号を入れる
+Watermark,透かし
+Put a faint text or picture on the pages,文字か画像を薄く重ねる
+"Approved, draft, confidential ...",承認済・社外秘などの印を押す
+Sign,署名・印影
+Place a picture of your signature,署名や印鑑の画像を置く
+Crop,トリミング
+"Trim margins, also automatically",余白を切り取る(自動検出つき)
+Edit bookmarks,しおりを編集
+"Add, change and delete bookmarks",しおりを追加・変更・削除する
+Table of contents,目次を作る
+A linked contents page from the bookmarks,しおりからリンク付きの目次を作る
+Fill in forms,フォームに入力
+Fill in the fields of a form,入力欄にまとめて値を入れる
+Invert colours,色を反転
+A dark version of the document,暗い背景で読みやすくする
+Background colour,背景色
+Give the pages a colour,ページの背景に色を付ける
+Change the colour of all text,すべての文字の色を変える
+Deskew,傾きを補正
+Straighten crooked scans,斜めにスキャンしたページをまっすぐに
+Remove annotations,注釈を削除
+Delete comments and highlights,コメント・マーカーなどを取り除く
+Layers,レイヤー
+Show or hide layers,レイヤーの表示を切り替える
+Images to PDF,画像 → PDF
+"From JPG, PNG, BMP, GIF, PSD and SVG",JPG・PNG・BMP・GIF・PSD・SVG から
+Text to PDF,テキスト → PDF
+From plain text,UTF-8 / Shift_JIS のテキストから
+Markdown to PDF,Markdown → PDF
+"With headings, tables and lists",見出し・表・リストを整形する
+HTML to PDF,HTML → PDF
+The text of a page (without its CSS),本文を PDF にする(CSS は反映しない)
+Office to PDF,Word / Excel / PowerPoint → PDF
+"Text, tables and pictures of docx, xlsx, pptx (simplified)",docx・xlsx・pptx の本文と画像(簡易変換)
+EPUB to PDF,EPUB → PDF
+Turn an e-book into a PDF,電子書籍を PDF にする
+CBZ / ZIP to PDF,CBZ / ZIP → PDF
+An archive of pictures as one PDF,画像の入った書庫をまとめる
+CSV to PDF,CSV → PDF
+Laid out as a table,表として整形する
+JSON to PDF,JSON → PDF
+Indented and readable,字下げして読みやすくする
+PDF to JPG,PDF → JPG
+Every page as a JPEG picture,ページを JPEG 画像にする
+PDF to PNG,PDF → PNG
+Every page as a PNG picture,ページを PNG 画像にする
+PDF to TIFF,PDF → TIFF
+All pages in one TIFF file,全ページを 1 つの TIFF にする
+PDF to BMP,PDF → BMP
+Every page as a BMP picture,ページを BMP 画像にする
+PDF to text,PDF → テキスト
+Extract the text,文字を取り出す
+PDF to Word,PDF → Word
+The text as an editable docx (simplified),本文を編集できる docx にする(簡易変換)
+PDF to Excel / CSV,PDF → Excel / CSV
+Tables as rows and columns,表を行と列に並べて取り出す
+PDF to JSON,PDF → JSON
+"Text with positions, and properties",文字と位置・文書情報を書き出す
+Extract images,画像を取り出す
+Save the pictures inside a PDF,中の画像を元の画質で保存する
+Turn the pages grey,見た目を白黒の濃淡にする
+Compress,圧縮
+Make the file smaller,ファイルを小さくする
+Page size,用紙サイズを統一
+Give all pages the same size,A4 などにそろえる
+Repair,修復
+Rebuild a damaged PDF,壊れた PDF を作り直す
+Rasterize,画像化
+Turn the pages into pictures,ページ全体を画像にする
+Encrypt,パスワードを付ける
+Protect a PDF with AES-256,AES-256 で暗号化する
+Decrypt,パスワードを外す
+Remove a password you know,パスワードを知っている PDF の保護を解く
+Permissions,権限を設定
+"Restrict printing, copying and changes",印刷・コピー・編集を制限する
+Sanitize,無害化
+"Remove scripts, attachments and hidden data",スクリプト・添付・隠れた情報を消す
+Remove metadata,文書情報を削除
+"Delete author, dates and the like",作成者や日時などを消す
+Flatten,フラット化
+Make annotations and fields part of the page,注釈と入力欄を本文に固定する
+Organize,整理する
+Edit,編集する
+To PDF,PDF に変換
+From PDF,PDF から変換
+Optimize,最適化・修復
+Secure,保護する
+"e.g. 1-3, 5, 8-, odd, even, last","例: 1-3, 5, 8-, odd, even, last"
+B4 (JIS),B4
+B5 (JIS),B5
+Letter,レター
+Legal,リーガル
+Top,上
+Left,左
+Centre,中央
+Right,右
+Bottom,下
+Sans serif,ゴシック
+Serif,明朝
+Postcard,はがき
+Number of pages,一定のページ数ごと
+Page ranges,範囲を指定
+Top-level bookmarks,しおり(第 1 階層)
+e.g. 1-3; 4-6; 7-,例: 1-3; 4-6; 7-
+"e.g. 3, 1, 2, 2, 5-","例: 3, 1, 2, 2, 5-"
+90° right,右へ 90°
+90° left,左へ 90°
+Left and right,左右に分ける
+Top and bottom,上下に分ける
+2 up,2 面
+4 up,4 面
+6 up,6 面
+8 up,8 面
+9 up,9 面
+16 up,16 面
+"2 up, stacked",2 面(上下)
+Across,横へ
+Down,縦へ
+Two original pages,元の 2 ページ分
+Vertical,縦
+Horizontal,横
+2 (2x1),2 枚 (2x1)
+2 (1x2),2 枚 (1x2)
+4 (2x2),4 枚 (2x2)
+6 (3x2),6 枚 (3x2)
+9 (3x3),9 枚 (3x3)
+16 (4x4),16 枚 (4x4)
+"e.g. {n} / {total}, - {n} -",例: {n} / {total}、- {n} -
+You can use {n} {total} {date} {file},{n} {total} {date} {file} が使えます
+承認済 (approved),承認済
+却下 (rejected),却下
+社外秘 (internal),社外秘
+下書き (draft),下書き
+写し (copy),写し
+Approved,APPROVED
+Rejected,REJECTED
+Confidential,CONFIDENTIAL
+Draft,DRAFT
+Paid,PAID
+Fit the picture,画像に合わせる
+Monospace,等幅
+Light (best quality),弱(高画質)
+Standard,標準
+Strong (smallest),強(最小)
+Leave the images alone,画像は変えない
+As each page is,ページごとに自動
+Portrait,縦
+Everything,すべて
+Form fields only,入力欄だけ
+Annotations only,注釈だけ
+Tools,ツール
+Editor,エディター
+Workflow,ワークフロー
+Search tools,ツールを検索
+Nothing found,見つかりませんでした
+"Everything for PDF, only on this device",PDF のすべてを、この端末の中だけで
+Your files are never sent anywhere. Drop a PDF here to open it in the editor.,ファイルはどこにも送信されません。PDF をここへドロップすると、エディターで開きます。
+All,すべて
+Files,ファイル
+"Click to choose, or drop files here",クリックして選択、またはドロップ
+Any file,すべてのファイル
+Text files,テキスト(UTF-8 / Shift_JIS)
+", two or more",・2 つ以上
+", several at once are fine",・複数を一度に処理できます
+There is nothing to set,設定はありません
+Choose a picture,画像を選ぶ
+e.g. Chapter 1 | 1,例: 第 1 章 | 1
+Working …,処理中…
+Stop,中止
+Done,できました
+Save,保存
+and more:,ほか
+Save all,すべて保存
+Use the result in another tool,この結果を別のツールで使う
+Options,設定
+Run,実行
+Chain tools: the result of each step goes into the next one.,ツールを順番につないで、まとめて実行します。前の手順の結果が次の手順に渡されます。
+Steps,手順
+Add a step,手順を追加
+Load,読み込む
+"Add steps and set them up here. Example: merge, page numbers, compress, encrypt",手順を追加すると、ここで設定できます。例: 結合 → ページ番号 → 圧縮 → パスワード
+Run all,すべて実行
+Wrong password,パスワードが違います
+Open a PDF to edit it,PDF を開いて編集
+"Read, search, annotate, sign and rearrange pages",閲覧・検索・注釈・署名・ページの並べ替えができます
+Open a PDF,PDF を開く
+Find in document,文書内を検索
+Use in a tool,ツールで使う
+Nothing to undo,取り消す操作はありません
+Enter at most %d characters,%d 文字以内で入力してください
+Could not update field,入力できませんでした
+This value is too long to edit,この欄の内容は長すぎて編集できません
+Copied,コピーしました
+Not found,見つかりませんでした
+Text to add,入れる文字
+A password is needed,パスワードが必要です
+There are unsaved changes,保存していない変更があります
+Discard them and open the other file?,変更を捨てて別のファイルを開きますか？
+Cancel,キャンセル
+Discard and open,捨てて開く
+Add a file first,ファイルを追加してください
+Steps with a picture cannot run in a workflow,画像を使う手順はワークフローでは実行できません
+There is no result,結果がありません
+Please wait until the tool has finished,処理が終わるまでお待ちください
+The result is ready as input: choose the next tool,結果を引き継ぎました。次のツールを選んでください
+The last page cannot be deleted,最後の 1 ページは削除できません
+Choose a tool,ツールを選んでください
+could not be read,読み込めませんでした
+This picture is not supported,対応していない画像です
+"Click where it should go, or drag to set the size",置きたい場所をクリックするか、ドラッグで大きさを決めてください
+Not a workflow file,ワークフローのファイルではありません
+Could not save,保存できませんでした
+Saved %d files,%d 個のファイルを保存しました
+Saved,保存しました
+Save here,ここに保存
+Install zenity or kdialog to choose files; you can also drop them on the window,ファイル選択には zenity か kdialog が必要です。ファイルはウィンドウへのドロップでも開けます
+Hand and fill forms,移動・フォーム入力
+Select and copy text,文字を選んでコピー
+Select and move annotations,注釈を選択・移動
+Add text,文字を入れる
+Highlight,マーカー
+Underline,下線
+Strike out,取り消し線
+Rectangle,四角
+Ellipse,楕円
+Line,直線
+Arrow,矢印
+Pen,ペン
+Picture or signature,画像・署名

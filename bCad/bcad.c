@@ -12,6 +12,9 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
+#define _(s) lang_tr(s)
+extern const char *(*text_tr)(const char *);           /* the texts of the engine, ../common/tr.h */
 #include "cad.h"
 #include <sys/stat.h>
 #include <time.h>
@@ -1232,18 +1235,18 @@ static void menu_open(float x, float y, float w) {
 /* every command: for the menus, the tool bars and the search */
 enum { K_SEL, K_LINE, K_RECT, K_CRECT, K_CIRCLE, K_ARC3, K_ARCC, K_SPLINE, K_POLY, K_SLOT, K_POINT, K_TEXT, K_TRIM, K_OFFSET, K_FILLET, K_PROJECT, K_DIM, K_CON };
 static const struct { const char *id, *label, *key; int icon; const char *menu; char bar; } cmds[] = {
-  { "c-new", "新規", "^N", 0xf15b, "file", 0 }, { "c-open", "開く…", "^O", 0xf07c, "file", 0 }, { "c-save", "保存", "^S", 0xf0c7, "file", 0 }, { "c-saveas", "別名で保存…", "^!S", 0, "file", 0 }, { "", "", "", 0, "file", 0 }, { "c-import", "読み込み (STEP, FreeCAD, STL, OBJ, DXF)…", "", 0xf56f, "file", 0 }, { "c-export", "書き出し…", "^E", 0xf56e, "file", 0 }, { "c-draw", "図面", "", 0xf568, "file", 0 }, { "", "", "", 0, "file", 0 }, { "c-quit", "終了", "^Q", 0, "file", 0 },
-  { "c-undo", "取り消し", "^Z", 0xf0e2, "edit", 0 }, { "c-redo", "やり直し", "^!Z", 0xf01e, "edit", 0 }, { "", "", "", 0, "edit", 0 }, { "c-del", "削除", "", 0xf1f8, "edit", 0 }, { "c-params", "パラメーター…", "", 0xf698, "edit", 0 }, { "c-unit", "単位をインチにする", "", 0, "edit", 0 }, { "c-density", "密度…", "", 0, "edit", 0 }, { "c-mass", "質量と寸法…", "", 0xf24e, "edit", 0 }, { "c-search", "コマンドを検索…", "S", 0xf002, "edit", 0 },
-  { "c-sketch", "スケッチ", "K", 0xf5ad, "create", 'm' }, { "n-1", "押し出し", "E", 0xf062, "create", 'm' }, { "n-2", "回転", "", 0xf2f1, "create", 'm' }, { "n-3", "スイープ", "", 0xf55b, "create", 'm' }, { "n-4", "ロフト", "", 0xf0b0, "create", 'm' }, { "", "", "", 0, "create", 'm' }, { "n-5", "直方体", "", 0xf1b2, "create", 'm' }, { "n-6", "円柱", "", 0xf1c0, "create", 'm' }, { "n-7", "球", "", 0xf111, "create", 'm' }, { "n-8", "円錐", "", 0xf0d8, "create", 'm' }, { "n-9", "トーラス", "", 0xf1ce, "create", 'm' }, { "", "", "", 0, "create", 'm' },
-  { "n-10", "穴", "H", 0xf192, "modify", 'm' }, { "n-21", "ねじ山", "", 0xf0ad, "modify", 'm' }, { "n-11", "フィレット", "F", 0xf0c8, "modify", 'm' }, { "n-12", "面取り", "", 0xf5ee, "modify", 'm' }, { "n-13", "シェル", "", 0xf49e, "modify", 'm' }, { "n-14", "組み合わせ", "", 0xf5fd, "modify", 'm' }, { "n-19", "分割", "", 0xf0c4, "modify", 'm' }, { "n-18", "移動", "M", 0xf0b2, "modify", 'm' }, { "", "", "", 0, "modify", 'm' }, { "n-15", "ミラー", "", 0xf07e, "modify", 'm' }, { "n-16", "直線パターン", "", 0xf00a, "modify", 'm' }, { "n-17", "円形パターン", "", 0xf110, "modify", 'm' }, { "n-20", "作業平面", "", 0xf279, "create", 'm' }, { "", "", "", 0, "", 'm' }, { "u-sheet", "板金", "", 0xf24d, "", 'm' }, { "u-asm", "組立", "", 0xf12e, "", 'm' }, { "c-draw", "図面", "", 0xf568, "", 'm' },
-  { "n-22", "板", "", 0xf24d, "sheet", 0 }, { "n-23", "フランジ (曲げ)", "", 0xf3be, "sheet", 0 }, { "n-24", "展開", "", 0xf5a0, "sheet", 0 },
-  { "c-part", "部品を挿入…", "", 0xf12e, "asm", 0 }, { "n-26", "合わせ", "J", 0xf0c1, "asm", 0 }, { "", "", "", 0, "asm", 0 }, { "c-play", "動きを再生", "", 0xf04b, "asm", 0 }, { "c-clash", "干渉を調べる", "", 0xf071, "asm", 0 }, { "c-parts", "部品表…", "", 0xf03a, "asm", 0 },
-  { "g-0", "選択", "", 0xf245, "", 'd' }, { "g-1", "寸法", "D", 0xf545, "", 'd' }, { "g-2", "注記", "N", 0xf27a, "", 'd' }, { "", "", "", 0, "", 'd' }, { "g-set", "用紙と表示…", "", 0xf1de, "", 'd' }, { "g-auto", "寸法を自動に戻す", "", 0xf0d0, "", 'd' }, { "g-exp", "図面を書き出す…", "", 0xf56e, "", 'd' },
-  { "v-home", "ホーム", "", 0xf015, "view", 0 }, { "v-fit", "全体を表示", "F6", 0xf065, "view", 0 }, { "v-top", "上", "", 0, "view", 0 }, { "v-front", "正面", "", 0, "view", 0 }, { "v-right", "右", "", 0, "view", 0 }, { "v-persp", "透視投影", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-mode-0", "面とエッジ", "", 0, "view", 0 }, { "v-mode-1", "面だけ", "", 0, "view", 0 }, { "v-mode-2", "半透明", "", 0, "view", 0 }, { "v-mode-3", "ワイヤーフレーム", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-sec-0", "断面 X", "", 0, "view", 0 }, { "v-sec-1", "断面 Y", "", 0, "view", 0 }, { "v-sec-2", "断面 Z", "", 0, "view", 0 }, { "v-secflip", "断面の向きを反転", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-grid", "グリッド", "", 0, "view", 0 }, { "v-snap", "グリッドに吸着", "", 0, "view", 0 }, { "v-origin", "原点の平面", "", 0, "view", 0 }, { "v-tree", "ブラウザー", "", 0, "view", 0 },
-  { "k-0", "選択", "", 0xf245, "", 's' }, { "k-1", "線", "L", 0xf715, "", 's' }, { "k-2", "長方形", "R", 0xf0c8, "", 's' }, { "k-3", "中心矩形", "", 0xf0fe, "", 's' }, { "k-4", "円", "C", 0xf111, "", 's' }, { "k-5", "3点円弧", "A", 0xf2f9, "", 's' }, { "k-6", "中心円弧", "", 0xf1da, "", 's' }, { "k-7", "スプライン", "", 0xf55b, "", 's' }, { "k-8", "多角形", "", 0xf312, "", 's' }, { "k-9", "長穴", "", 0xf205, "", 's' }, { "k-10", "点", "", 0xf192, "", 's' }, { "k-11", "文字", "", 0xf031, "", 's' }, { "", "", "", 0, "", 's' }, { "k-12", "トリム", "T", 0xf0c4, "", 's' }, { "k-13", "オフセット", "O", 0xf24d, "", 's' }, { "k-14", "角丸め", "", 0xf0c8, "", 's' }, { "k-15", "投影", "P", 0xf5fd, "", 's' }, { "c-cons", "補助線", "X", 0xf141, "", 's' }, { "k-16", "寸法", "D", 0xf545, "", 's' }, { "", "", "", 0, "", 's' },
-  { "q-0", "一致", "", 'C', "", 'q' }, { "q-1", "水平", "", 'H', "", 'q' }, { "q-2", "垂直", "", 'V', "", 'q' }, { "q-3", "平行", "", 0x2225, "", 'q' }, { "q-4", "直角", "", 0x22A5, "", 'q' }, { "q-5", "接線", "", 'T', "", 'q' }, { "q-6", "等しい", "", '=', "", 'q' }, { "q-7", "同心", "", 0x25CE, "", 'q' }, { "q-8", "同一直線", "", 0x2261, "", 'q' }, { "q-9", "中点", "", 'M', "", 'q' }, { "q-10", "対称", "", 0x2194, "", 'q' }, { "q-11", "固定", "", 0x25A0, "", 'q' }, { "q-12", "線上", "", 0x25CB, "", 'q' }, { "c-sketchend", "スケッチを終了", "", 0xf00c, "", 0 }
+  { "c-new", "New", "^N", 0xf15b, "file", 0 }, { "c-open", "Open…", "^O", 0xf07c, "file", 0 }, { "c-save", "Save", "^S", 0xf0c7, "file", 0 }, { "c-saveas", "Save as…", "^!S", 0, "file", 0 }, { "", "", "", 0, "file", 0 }, { "c-import", "Import (STEP, FreeCAD, STL, OBJ, DXF)…", "", 0xf56f, "file", 0 }, { "c-export", "Export…", "^E", 0xf56e, "file", 0 }, { "c-draw", "Drawing", "", 0xf568, "file", 0 }, { "", "", "", 0, "file", 0 }, { "c-quit", "Quit", "^Q", 0, "file", 0 },
+  { "c-undo", "Undo", "^Z", 0xf0e2, "edit", 0 }, { "c-redo", "Redo", "^!Z", 0xf01e, "edit", 0 }, { "", "", "", 0, "edit", 0 }, { "c-del", "Delete", "", 0xf1f8, "edit", 0 }, { "c-params", "Parameters…", "", 0xf698, "edit", 0 }, { "c-unit", "Use inches", "", 0, "edit", 0 }, { "c-density", "Density…", "", 0, "edit", 0 }, { "c-mass", "Mass and size…", "", 0xf24e, "edit", 0 }, { "c-search", "Search commands…", "S", 0xf002, "edit", 0 },
+  { "c-sketch", "Sketch", "K", 0xf5ad, "create", 'm' }, { "n-1", "Extrude", "E", 0xf062, "create", 'm' }, { "n-2", "Revolve", "", 0xf2f1, "create", 'm' }, { "n-3", "Sweep", "", 0xf55b, "create", 'm' }, { "n-4", "Loft", "", 0xf0b0, "create", 'm' }, { "", "", "", 0, "create", 'm' }, { "n-5", "Box", "", 0xf1b2, "create", 'm' }, { "n-6", "Cylinder", "", 0xf1c0, "create", 'm' }, { "n-7", "Sphere", "", 0xf111, "create", 'm' }, { "n-8", "Cone", "", 0xf0d8, "create", 'm' }, { "n-9", "Torus", "", 0xf1ce, "create", 'm' }, { "", "", "", 0, "create", 'm' },
+  { "n-10", "Hole", "H", 0xf192, "modify", 'm' }, { "n-21", "Thread", "", 0xf0ad, "modify", 'm' }, { "n-11", "Fillet", "F", 0xf0c8, "modify", 'm' }, { "n-12", "Chamfer", "", 0xf5ee, "modify", 'm' }, { "n-13", "Shell", "", 0xf49e, "modify", 'm' }, { "n-14", "Combine", "", 0xf5fd, "modify", 'm' }, { "n-19", "Split body", "", 0xf0c4, "modify", 'm' }, { "n-18", "Move", "M", 0xf0b2, "modify", 'm' }, { "", "", "", 0, "modify", 'm' }, { "n-15", "Mirror", "", 0xf07e, "modify", 'm' }, { "n-16", "Linear pattern", "", 0xf00a, "modify", 'm' }, { "n-17", "Circular pattern", "", 0xf110, "modify", 'm' }, { "n-20", "Work plane", "", 0xf279, "create", 'm' }, { "", "", "", 0, "", 'm' }, { "u-sheet", "Sheet metal", "", 0xf24d, "", 'm' }, { "u-asm", "Assembly", "", 0xf12e, "", 'm' }, { "c-draw", "Drawing", "", 0xf568, "", 'm' },
+  { "n-22", "Sheet", "", 0xf24d, "sheet", 0 }, { "n-23", "Flange (bend)", "", 0xf3be, "sheet", 0 }, { "n-24", "Flat pattern", "", 0xf5a0, "sheet", 0 },
+  { "c-part", "Insert part…", "", 0xf12e, "asm", 0 }, { "n-26", "Mate", "J", 0xf0c1, "asm", 0 }, { "", "", "", 0, "asm", 0 }, { "c-play", "Play the motion", "", 0xf04b, "asm", 0 }, { "c-clash", "Check for clashes", "", 0xf071, "asm", 0 }, { "c-parts", "Parts list…", "", 0xf03a, "asm", 0 },
+  { "g-0", "Select", "", 0xf245, "", 'd' }, { "g-1", "Dimension", "D", 0xf545, "", 'd' }, { "g-2", "Annotation", "N", 0xf27a, "", 'd' }, { "", "", "", 0, "", 'd' }, { "g-set", "Paper and views…", "", 0xf1de, "", 'd' }, { "g-auto", "Dimensions back to automatic", "", 0xf0d0, "", 'd' }, { "g-exp", "Export drawing…", "", 0xf56e, "", 'd' },
+  { "v-home", "Home", "", 0xf015, "view", 0 }, { "v-fit", "Show everything", "F6", 0xf065, "view", 0 }, { "v-top", "Top", "", 0, "view", 0 }, { "v-front", "Front view", "", 0, "view", 0 }, { "v-right", "Right", "", 0, "view", 0 }, { "v-persp", "Perspective", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-mode-0", "Faces and edges", "", 0, "view", 0 }, { "v-mode-1", "Faces only", "", 0, "view", 0 }, { "v-mode-2", "See-through", "", 0, "view", 0 }, { "v-mode-3", "Wireframe", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-sec-0", "Section X", "", 0, "view", 0 }, { "v-sec-1", "Section Y", "", 0, "view", 0 }, { "v-sec-2", "Section Z", "", 0, "view", 0 }, { "v-secflip", "Reverse the section", "", 0, "view", 0 }, { "", "", "", 0, "view", 0 }, { "v-grid", "Grid", "", 0, "view", 0 }, { "v-snap", "Snap to grid", "", 0, "view", 0 }, { "v-origin", "Origin planes", "", 0, "view", 0 }, { "v-tree", "Browser", "", 0, "view", 0 },
+  { "k-0", "Select", "", 0xf245, "", 's' }, { "k-1", "Line", "L", 0xf715, "", 's' }, { "k-2", "Rectangle", "R", 0xf0c8, "", 's' }, { "k-3", "Rectangle from centre", "", 0xf0fe, "", 's' }, { "k-4", "Circle", "C", 0xf111, "", 's' }, { "k-5", "Arc through 3 points", "A", 0xf2f9, "", 's' }, { "k-6", "Arc from centre", "", 0xf1da, "", 's' }, { "k-7", "Spline", "", 0xf55b, "", 's' }, { "k-8", "Polygon", "", 0xf312, "", 's' }, { "k-9", "Slot", "", 0xf205, "", 's' }, { "k-10", "Sketch point", "", 0xf192, "", 's' }, { "k-11", "Text", "", 0xf031, "", 's' }, { "", "", "", 0, "", 's' }, { "k-12", "Trim", "T", 0xf0c4, "", 's' }, { "k-13", "Offset", "O", 0xf24d, "", 's' }, { "k-14", "Round corner", "", 0xf0c8, "", 's' }, { "k-15", "Project", "P", 0xf5fd, "", 's' }, { "c-cons", "Construction line", "X", 0xf141, "", 's' }, { "k-16", "Dimension", "D", 0xf545, "", 's' }, { "", "", "", 0, "", 's' },
+  { "q-0", "Coincident", "", 'C', "", 'q' }, { "q-1", "Make horizontal", "", 'H', "", 'q' }, { "q-2", "Make vertical", "", 'V', "", 'q' }, { "q-3", "Parallel", "", 0x2225, "", 'q' }, { "q-4", "Perpendicular", "", 0x22A5, "", 'q' }, { "q-5", "Tangent", "", 'T', "", 'q' }, { "q-6", "Equal", "", '=', "", 'q' }, { "q-7", "Concentric", "", 0x25CE, "", 'q' }, { "q-8", "Collinear", "", 0x2261, "", 'q' }, { "q-9", "Midpoint", "", 'M', "", 'q' }, { "q-10", "Symmetric", "", 0x2194, "", 'q' }, { "q-11", "Fix", "", 0x25A0, "", 'q' }, { "q-12", "On the line", "", 0x25CB, "", 'q' }, { "c-sketchend", "Finish sketch", "", 0xf00c, "", 0 }
 };
-static const char *const top_menus[][2] = { { "file", "ファイル" }, { "edit", "編集" }, { "create", "作成" }, { "modify", "修正" }, { "sheet", "板金" }, { "asm", "組立" }, { "view", "表示" } };
+static const char *const top_menus[][2] = { { "file", "File" }, { "edit", "Edit" }, { "create", "Create" }, { "modify", "Modify" }, { "sheet", "Sheet metal" }, { "asm", "Assembly" }, { "view", "View" } };
 static int cmd_on(const char *c) {
   if (!strncmp(c, "v-mode-", 7)) return g_mode == atoi(c + 7);
   if (!strncmp(c, "v-sec-", 6)) return g_sec == atoi(c + 6);
@@ -1294,7 +1297,7 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   int e;
   buf_str(o, "<div class=\"dr\">");
   if (mid) buf_fmt(o, "<div class=\"btn\" id=\"d-mid\" onclick=\"cmd\">%s</div>", mid);
-  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">キャンセル</div>");
+  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">Cancel</div>");
   if (ok) buf_fmt(o, "<div class=\"btn pri\" id=\"d-ok\" onclick=\"cmd\">%s</div>", ok);
   buf_str(o, "</div>");
   g_dlg = kind;
@@ -1468,7 +1471,7 @@ static void feat_ok(void) {
   rebuild();
   commit();
   for (i = later + 1; i < D->marker; i++) if (*D->f[i].err) {
-      toast("後の工程に作り直せないものがあります。タイムラインの赤い印を確認してください");
+      toast(_("Some later steps could not be rebuilt. See the red marks on the timeline"));
       break;
     }
 }
@@ -1495,8 +1498,8 @@ static void set_ex(int k, const char *v) {
 }
 static void ref_name(const Ref *r, char *o, size_t cap) {
   const Feat *f = feat(r->f1);
-  const char *n = r->kind == R_XY ? "XY 平面" : r->kind == R_XZ ? "XZ 平面" : r->kind == R_YZ ? "YZ 平面" : r->kind == R_X ? "X 軸" : r->kind == R_Y ? "Y 軸" : r->kind == R_Z ? "Z 軸" : r->kind == R_BODY ? doc_look(D, r->body)->name : r->kind == R_FACE ? "面" : r->kind == R_EDGE ? "エッジ" : r->kind == R_LINE ? "線" : f ? f->name : "?";
-  snprintf(o, cap, r->kind == R_REGION ? "%s の領域" : "%s", n);
+  const char *n = r->kind == R_XY ? _("XY plane") : r->kind == R_XZ ? _("XZ plane") : r->kind == R_YZ ? _("YZ plane") : r->kind == R_X ? _("X axis") : r->kind == R_Y ? _("Y axis") : r->kind == R_Z ? _("Z axis") : r->kind == R_BODY ? doc_look(D, r->body)->name : r->kind == R_FACE ? _("Face") : r->kind == R_EDGE ? _("Edge") : r->kind == R_LINE ? _("Line") : f ? f->name : "?";
+  snprintf(o, cap, r->kind == R_REGION ? _("Region of %s") : "%s", n);
 }
 static void side_html(void) {                                /* the dialog of a feature */
   Feat *f = feat(g_ed);
@@ -1519,9 +1522,9 @@ static void side_html(void) {                                /* the dialog of a 
             else if (f->ref[k].kind != f->ref[first_].kind) same = 0;
           }
         ref_name(&f->ref[first_], u, sizeof u);
-        snprintf(t, sizeof t, "%s%s%d 個", same && (f->ref[first_].kind == R_EDGE || f->ref[first_].kind == R_FACE) ? u : "", same && (f->ref[first_].kind == R_EDGE || f->ref[first_].kind == R_FACE) ? " " : "", n);
+        snprintf(t, sizeof t, _("%s%s%d items"), same && (f->ref[first_].kind == R_EDGE || f->ref[first_].kind == R_FACE) ? u : "", same && (f->ref[first_].kind == R_EDGE || f->ref[first_].kind == R_FACE) ? " " : "", n);
       }
-      if (!n) snprintf(t, sizeof t, "%s", i == g_slot ? "画面で選んでください" : strstr(I->slot[i].key, "target") || !strcmp(I->slot[i].key, "bodies") ? "すべて" : I->slot[i].kinds & BIT(XY) && !slot_must(f, i) ? "XY 平面" : "なし");
+      if (!n) snprintf(t, sizeof t, "%s", i == g_slot ? _("Choose on the screen") : strstr(I->slot[i].key, "target") || !strcmp(I->slot[i].key, "bodies") ? _("All") : I->slot[i].kinds & BIT(XY) && !slot_must(f, i) ? _("XY plane") : _("None"));
       buf_fmt(&o, "<div class=\"fl\">%s</div><div class=\"slot%s\" id=\"sl-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", I->slot[i].label, i == g_slot ? " on" : "", i, ic(0xf245));
       hesc(&o, t);
       buf_str(&o, "</span>");
@@ -1546,7 +1549,7 @@ static void side_html(void) {                                /* the dialog of a 
       }
       buf_str(&o, "</div>");
     }
-  buf_str(&o, "<div id=\"serr\"></div></div><div class=\"sr\"><div class=\"btn\" id=\"e-no2\" onclick=\"cmd\">キャンセル</div><div class=\"btn pri\" id=\"e-ok\" onclick=\"cmd\">OK</div></div>");
+  buf_str(&o, "<div id=\"serr\"></div></div><div class=\"sr\"><div class=\"btn\" id=\"e-no2\" onclick=\"cmd\">Cancel</div><div class=\"btn pri\" id=\"e-ok\" onclick=\"cmd\">OK</div></div>");
   html(E_SIDE, o.p);
   free(o.p);
   if (first >= 0 && !MOBILE && I->ex[first].dim != 3 && f->kind != F_JOINT) {                               /* typing starts in the first value */
@@ -1740,12 +1743,12 @@ static int fields(const char **a, const char **b) {          /* values that can 
   *a = *b = "";
   if (!K.n) return 0;
   switch (K.tool) {
-  case K_LINE: *a = "長さ", *b = "角度"; return 2;
+  case K_LINE: *a = _("Length"), *b = _("Angle"); return 2;
   case K_RECT:
-  case K_CRECT: *a = "幅", *b = "高さ"; return 2;
+  case K_CRECT: *a = _("Width"), *b = _("Height"); return 2;
   case K_CIRCLE:
-  case K_POLY: *a = "直径"; return 1;
-  case K_SLOT: *a = K.n == 1 ? "長さ" : "幅"; return 1;
+  case K_POLY: *a = _("Diameter"); return 1;
+  case K_SLOT: *a = K.n == 1 ? _("Length") : _("Width"); return 1;
   }
   return 0;
 }
@@ -1864,7 +1867,7 @@ static void project_edge(double x, double y) {               /* an edge of a sol
   const Edge *e;
   Mesh *m;
   if (!pick(x, y, BIT(EDGE), s, D->marker, &r, NULL) || (i = body_index(s, &r)) < 0) {
-    toast("投影するエッジをクリックしてください");
+    toast(_("Click the edges to project"));
     return;
   }
   m = s->b[i].m;
@@ -1937,7 +1940,7 @@ static void dim_edit(int c) {
   SCon *q = &S()->c[c];
   V2 p = to_scr(v2(q->tx, q->ty));
   g_acti = c;
-  pop_open(p.x - 60, p.y - 16, A_DIM, q->kind == C_ANGLE ? "角度" : q->kind == C_DIAM ? "直径" : q->kind == C_RADIUS ? "半径" : "寸法", q->ex);
+  pop_open(p.x - 60, p.y - 16, A_DIM, q->kind == C_ANGLE ? _("Angle") : q->kind == C_DIAM ? _("Diameter") : q->kind == C_RADIUS ? _("Radius") : _("Dimension"), q->ex);
 }
 static void dim_place(V2 at) {
   Sketch *s = S();
@@ -1950,7 +1953,7 @@ static void dim_place(V2 at) {
   c = con_try(k, a, b, NONE, t, 1);
   pk_clear();
   if (c < 0) {
-    toast("この寸法は、ほかの拘束でもう決まっています");
+    toast(_("Other constraints already determine this dimension"));
     return;
   }
   s = S();
@@ -1980,7 +1983,7 @@ static int con_apply(void) {                                 /* with what is pic
       return 1;
     }
   }
-  toast(fit ? "もう決まっているか、ほかの拘束と両立しません" : "この拘束には使えない組み合わせです");
+  toast(fit ? _("Already determined, or it contradicts other constraints") : _("These cannot be combined with this constraint"));
   pk_clear();
   return 0;
 }
@@ -2018,7 +2021,7 @@ static void sketch_new(Ref plane) {
   char e[160];
   uint32_t id;
   if (!ref_plane(D, D->marker, &plane, &q)) {
-    toast("平らな面を選んでください");
+    toast(_("Choose a flat face"));
     return;
   }
   f = doc_add(D, F_SKETCH);
@@ -2082,7 +2085,7 @@ static void tool_click(double x, double y, int dbl) {
   case K_FILLET:
     if ((i = near_pt(to_sk(x, y), off_px(12), -1)) >= 0) {
       g_acti = i;
-      pop_open(x + 12, y - 16, A_CORNER, "半径", D->unit ? "0.2" : "5");
+      pop_open(x + 12, y - 16, A_CORNER, _("Radius"), D->unit ? "0.2" : "5");
     }
     return;
   case K_OFFSET:
@@ -2090,7 +2093,7 @@ static void tool_click(double x, double y, int dbl) {
       V2 f;
       ent_dist(s, i, to_sk(x, y), &f);
       g_acti = i;
-      pop_open(x + 12, y - 16, A_OFFSET, "距離 (負で反対側)", D->unit ? "0.2" : "5");
+      pop_open(x + 12, y - 16, A_OFFSET, _("Distance (negative = other side)"), D->unit ? "0.2" : "5");
     }
     return;
   case K_PROJECT: project_edge(x, y); return;
@@ -2104,9 +2107,9 @@ static void tool_click(double x, double y, int dbl) {
   case K_TEXT: {
     Buf o = {0};
     K.p[0] = u;
-    dlg_head(&o, "文字");
-    dlg_in(&o, "文字", "d-a", "bCad");
-    dlg_in(&o, "高さ", "d-b", D->unit ? "0.4" : "10");
+    dlg_head(&o, _("Text"));
+    dlg_in(&o, _("Text"), "d-a", "bCad");
+    dlg_in(&o, _("Height"), "d-b", D->unit ? "0.4" : "10");
     g_target = 0;
     dlg_open(DL_TEXT, &o, "OK", NULL, "d-a");
     return;
@@ -2409,11 +2412,11 @@ static void draw_tool(const Sketch *s) {                     /* what the next cl
   }
   u = tool_pos(g_sn.p);
   if (g_sn.pt >= 0 || g_sn.org || g_sn.mid >= 0 || g_sn.on >= 0) ring2(to_scr(g_sn.p), 6, 1.5, 0x7CE38B, 1);
-  if (g_sn.mid >= 0) text2(to_scr(g_sn.p).x + 16, to_scr(g_sn.p).y - 12, "中点", 0x7CE38B, 0);
+  if (g_sn.mid >= 0) text2(to_scr(g_sn.p).x + 16, to_scr(g_sn.p).y - 12, _("Midpoint"), 0x7CE38B, 0);
   if (K.n) {
     if (K.tool == K_LINE || (K.tool == K_SLOT && K.n == 1) || (K.tool >= K_ARC3 && K.tool <= K_ARCC && K.n == 1)) {
       ln(to_scr(a), to_scr(u), 2, c, 1);
-      if (g_sn.hor || g_sn.ver) text2((to_scr(a).x + to_scr(u).x) / 2, (to_scr(a).y + to_scr(u).y) / 2 - 14, g_sn.hor ? "水平" : "垂直", 0x7CE38B, 1);
+      if (g_sn.hor || g_sn.ver) text2((to_scr(a).x + to_scr(u).x) / 2, (to_scr(a).y + to_scr(u).y) / 2 - 14, g_sn.hor ? _("Make horizontal") : _("Make vertical"), 0x7CE38B, 1);
     }
     else if (K.tool == K_RECT || K.tool == K_CRECT) {
       V2 b = K.tool == K_CRECT ? v2(2 * a.x - u.x, 2 * a.y - u.y) : a;
@@ -2548,7 +2551,7 @@ static void draw_sketch(void) {
 
 /* ── files ─────────────────────────────────────────────────────────── */
 enum { FK_OPEN, FK_IMPORT, FK_PART, FK_PARTUP, FK_SAVE, FK_EXPORT, FK_PSAVE };
-static const char *const fk_cmd[] = { "open", "import", "part", "partup", "saveas", "export", "psave" }, *const fk_name[] = { "開く", "読み込み", "部品を挿入", "部品を更新", "名前を付けて保存", "書き出し", "部品をファイルに保存" };
+static const char *const fk_cmd[] = { "open", "import", "part", "partup", "saveas", "export", "psave" }, *const fk_name[] = { "Open", "Import", "Insert part", "Update part", "Save as", "Export", "Save part to a file" };
 static int g_fk;
 static uint32_t g_exbody;
 static void set_doc(Doc *d) {
@@ -2572,7 +2575,7 @@ static void open_file(const char *path) {
   char err[300] = "";
   Doc *d = doc_open(path, err, sizeof err);
   if (!d) {
-    info("開けません", err);
+    info(_("Cannot open"), err);
     return;
   }
   set_doc(d);
@@ -2588,7 +2591,7 @@ static void import_file(const char *path) {
   if (g_ed) feat_cancel();
   if (!doc_import(D, path, g_sk ? doc_find(D, g_sk) : -1, err, sizeof err)) {
     if (!g_sk) doc_undo(D, 0);
-    info("読み込めません", err);
+    info(_("Cannot import"), err);
   }
   else if (*err) {                                           /* read, with a remark */
     toast(err);
@@ -2627,11 +2630,11 @@ static int save_to(const char *path) {
   ok = doc_save(D, p, err, sizeof err);
   D->marker = m;
   if (!ok) {
-    info("保存できません", err);
+    info(_("Cannot save"), err);
     return 0;
   }
   web_download(p);
-  toast("保存しました");
+  toast(_("Saved"));
   touch();
   return 1;
 }
@@ -2641,10 +2644,10 @@ static void export_to(const char *path) {
   export_drawing = g_exdraw;
   ok = doc_export(D, path, g_exbody, err, sizeof err);
   export_drawing = 0;
-  if (!ok) info("書き出せません", err);
+  if (!ok) info(_("Cannot export"), err);
   else {
     web_download(path);
-    toast(*err ? err : "書き出しました");
+    toast(*err ? err : _("Exported"));
   }
 }
 #ifndef _WIN32
@@ -2684,17 +2687,17 @@ static void files_dialog(const char *name) {                 /* our own file bro
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
   dlg_head(&o, fk_name[g_fk]);
-  buf_str(&o, "<div class=\"dl\">");
+  buf_str(&o, "<div class=\"dl\" translate=\"no\">");
   hesc(&o, g_dir);
-  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">上のフォルダー</span></div>", ic(0xf062));
+  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">Up one folder</span></div>", ic(0xf062));
   for (i = 0; i < g_nfiles; i++) {
-    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
+    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\" translate=\"no\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
     hesc(&o, g_files[i]);
     buf_str(&o, "</span></div>");
   }
   buf_str(&o, "</div>");
-  if (g_fk >= FK_SAVE) dlg_in(&o, "ファイル名", "d-a", name);
-  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? "保存" : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
+  if (g_fk >= FK_SAVE) dlg_in(&o, _("File name"), "d-a", name);
+  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? _("Save") : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
 }
 #endif
 static void picked(const char *p) {
@@ -2707,7 +2710,7 @@ static void ask_file(int kind, const char *ext) {
   char *dot;
   int out = kind >= FK_SAVE;
   g_fk = kind;
-  snprintf(name, sizeof name, "%.300s", *D->path ? base_name(D->path) : "名称未設定");
+  snprintf(name, sizeof name, "%.300s", *D->path ? base_name(D->path) : _("Untitled"));
   if ((dot = strrchr(name, '.')) && dot != name) *dot = 0;
   if (out) {
     strcat(name, ".");
@@ -2759,38 +2762,38 @@ static int guard(const char *then) {                         /* 1 = go ahead, 0 
   Buf o = {0};
   if (!doc_changed(D)) return 1;
   snprintf(g_after, sizeof g_after, "%s", then);
-  dlg_head(&o, "変更を保存しますか？");
-  buf_str(&o, "<div class=\"dm\">保存しないと、「");
-  hesc(&o, *D->path ? base_name(D->path) : "名称未設定");
-  buf_str(&o, "」への変更は失われます。</div>");
-  dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
+  dlg_head(&o, _("Save changes?"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("If you do not save, your changes to “"));
+  hesc(&o, *D->path ? base_name(D->path) : _("Untitled"));
+  buf_fmt(&o, "%s</div>", _("” are lost."));
+  dlg_open(DL_SAVE, &o, _("Save"), _("Don't save"), NULL);
   return 0;
 }
 
 /* ── larger dialogs ────────────────────────────────────────────────── */
-static const struct { const char *ext, *label; int draw; } ex_fmt[] = { { "step", "STEP (ほかの CAD)", 0 }, { "stl", "STL (3D プリント)", 0 }, { "3mf", "3MF (3D プリント、色つき)", 0 }, { "obj", "OBJ", 0 }, { "glb", "GLB (3D 表示)", 0 }, { "gltf", "glTF", 0 }, { "fbx", "FBX", 0 }, { "dae", "COLLADA (DAE)", 0 }, { "blend", "Blender", 0 }, { "ply", "PLY", 0 }, { "off", "OFF", 0 }, { "png", "PNG 画像", 0 }, { "dxf", "DXF (スケッチ)", 0 }, { "pdf", "PDF 図面", 1 }, { "svg", "SVG 図面", 1 }, { "dxf", "DXF 図面", 1 }, { "png", "PNG 図面", 1 } };
+static const struct { const char *ext, *label; int draw; } ex_fmt[] = { { "step", "STEP (other CAD)", 0 }, { "stl", "STL (3D printing)", 0 }, { "3mf", "3MF (3D printing, with colours)", 0 }, { "obj", "OBJ", 0 }, { "glb", "GLB (3D viewing)", 0 }, { "gltf", "glTF", 0 }, { "fbx", "FBX", 0 }, { "dae", "COLLADA (DAE)", 0 }, { "blend", "Blender", 0 }, { "ply", "PLY", 0 }, { "off", "OFF", 0 }, { "png", "PNG image", 0 }, { "dxf", "DXF (sketch)", 0 }, { "pdf", "PDF drawing", 1 }, { "svg", "SVG drawing", 1 }, { "dxf", "DXF drawing", 1 }, { "png", "PNG drawing", 1 } };
 #define EX_DRAW 13
 static void export_dialog(void) {
   Buf o = {0};
   int i;
-  dlg_head(&o, "書き出し");
+  dlg_head(&o, _("Export"));
   buf_str(&o, "<div class=\"segs\">");
   if (W.on && g_seg < EX_DRAW) g_seg = EX_DRAW;
   for (i = W.on ? EX_DRAW : 0; i < COUNT(ex_fmt); i++) buf_fmt(&o, "<div class=\"seg%s\" id=\"s-%d\" onclick=\"cmd\">%s</div>", i == g_seg ? " on" : "", i, ex_fmt[i].label);
   buf_str(&o, "</div><div class=\"dl\">");
   if (g_exbody) {
-    buf_str(&o, "対象: ");
+    buf_str(&o, _("Of: "));
     hesc(&o, doc_look(D, g_exbody)->name);
   }
-  else buf_str(&o, "対象: 表示中のすべてのボディ");
+  else buf_str(&o, _("Of: all visible bodies"));
   buf_str(&o, "</div>");
-  dlg_open(DL_EXPORT, &o, "書き出す", NULL, NULL);
+  dlg_open(DL_EXPORT, &o, _("Export now"), NULL, NULL);
 }
 static void params_dialog(int more) {
   Buf o = {0};
   int i;
-  dlg_head(&o, "パラメーター");
-  buf_str(&o, "<div class=\"dl\">寸法の欄で名前を使えます。例: 幅 * 2 + 5 mm。名前を空にすると削除します</div><div class=\"list pr\" id=\"plist\">");
+  dlg_head(&o, _("Parameters"));
+  buf_str(&o, "<div class=\"dl\">Names can be used in dimension fields, e.g. Width * 2 + 5 mm. Empty the name to delete a parameter</div><div class=\"list pr\" id=\"plist\">");
   for (i = 0; i < D->npar + more; i++) {
     int old = i < D->npar;
     buf_fmt(&o, "<div class=\"cols\"><input class=\"di pn\" type=\"text\" id=\"pn-%d\" value=\"", i);
@@ -2820,7 +2823,7 @@ static void params_ok(void) {
   }
   D->npar = 0;
   for (i = 0; i < n; i++) if (*p[i].n && !doc_set_param(D, p[i].n, *p[i].e ? p[i].e : "0")) {
-      snprintf(t, sizeof t, "「%s」は名前に使えません", p[i].n);
+      snprintf(t, sizeof t, _("“%s” cannot be used as a name"), p[i].n);
       bad = 1;
     }
   for (i = 0; i < D->npar && !bad; i++) if (!doc_eval(D, D->par[i].ex, 0, &v, err, sizeof err)) {
@@ -2856,18 +2859,18 @@ static void mass_dialog(void) {
     if (hidden(s->b[i].id) || (g_nsel && g_sel[0].kind == R_BODY && sel_find(&r) < 0)) continue;
     m = mesh_mass(s->b[i].m);
     sum += m.vol / 1000 * D->density;
-    snprintf(t, sizeof t, "%s\n　体積 %s %s³　表面積 %s %s²\n", doc_look(D, s->b[i].id)->name, nf(m.vol * k * k * k), u, nf(m.area * k * k), u);
+    snprintf(t, sizeof t, _("%s\n   volume %s %s³   surface %s %s²\n"), doc_look(D, s->b[i].id)->name, nf(m.vol * k * k * k), u, nf(m.area * k * k), u);
     buf_str(&o, t);
-    snprintf(t, sizeof t, "　質量 %s g (密度 %s g/cm³)\n　大きさ %s × %s × %s %s\n　重心 %s, %s, %s%s\n", nf(m.vol / 1000 * D->density), nf(D->density), nf((m.hi.x - m.lo.x) * k), nf((m.hi.y - m.lo.y) * k), nf((m.hi.z - m.lo.z) * k), u, nf(m.c.x * k), nf(m.c.y * k), nf(m.c.z * k), m.exact ? "" : " (曲面は近似)");
+    snprintf(t, sizeof t, _("   mass %s g (density %s g/cm³)\n   size %s × %s × %s %s\n   centre of mass %s, %s, %s%s\n"), nf(m.vol / 1000 * D->density), nf(D->density), nf((m.hi.x - m.lo.x) * k), nf((m.hi.y - m.lo.y) * k), nf((m.hi.z - m.lo.z) * k), u, nf(m.c.x * k), nf(m.c.y * k), nf(m.c.z * k), m.exact ? "" : _(" (curved faces are approximated)"));
     buf_str(&o, t);
   }
-  if (!sum) buf_str(&o, "ボディがありません");
-  else buf_fmt(&o, "合計の質量 %s g", nf(sum));
-  info("質量と寸法", o.p);
+  if (!sum) buf_str(&o, _("There is no body"));
+  else buf_fmt(&o, _("Total mass %s g"), nf(sum));
+  info(_("Mass and size"), o.p);
   free(o.p);
 }
 static int found(const char *label, const char *id, const char *q) {
-  return !*q || strstr(label, q) || strstr(id, q) || (!strncmp(id, "n-", 2) && strstr(feat_info[atoi(id + 2)].id, q));
+  return !*q || strstr(label, q) || strstr(_(label), q) || strstr(id, q) || (!strncmp(id, "n-", 2) && strstr(feat_info[atoi(id + 2)].id, q));
 }
 static void search_list(void) {
   static char was[64];
@@ -2888,7 +2891,7 @@ static void search_list(void) {
       n++;
     }
   if (!n) {
-    buf_str(&o, "<div class=\"dl\">見つかりません</div>");
+    buf_str(&o, "<div class=\"dl\">Not found</div>");
     g_seg = -1;
   }
   luna_dom_set_inner_html(e, o.p);
@@ -2901,7 +2904,7 @@ static void row(Buf *o, const char *id, int icon, const char *name, const char *
   buf_fmt(o, "<div class=\"rw%s%s%s\"><div class=\"rl\" id=\"%s\" onclick=\"cmd\">", on ? " on" : "", hid ? " hid" : "", err ? " err" : "", id);
   if (sw) buf_fmt(o, "<div class=\"sw\" style=\"background:#%06X\"></div>", sw & 0xFFFFFF);
   else buf_fmt(o, "<span class=\"ic\">%s</span>", ic(icon));
-  buf_str(o, "<span class=\"ml\">");
+  buf_str(o, "<span class=\"ml\" translate=\"no\">");
   hesc(o, name);
   buf_str(o, "</span></div>");
   if (eye) buf_fmt(o, "<div class=\"ey\" id=\"%s\" onclick=\"cmd\"><span class=\"ic\">%s</span></div>", eye, ic(hid ? 0xf070 : 0xf06e));
@@ -2911,19 +2914,19 @@ static void tree_html(Buf *o) {
   const State *s = doc_state(D);
   char a[32], b[32], t[80];
   int i, k;
-  snprintf(t, sizeof t, "パラメーター (%d)", D->npar);
+  snprintf(t, sizeof t, _("Parameters (%d)"), D->npar);
   row(o, "c-params", 0xf698, t, NULL, 0, 0, 0, 0);
-  row(o, "v-origin", 0xf05b, "原点の平面", "v-origin2", !g_origin, 0, 0, 0);
+  row(o, "v-origin", 0xf05b, _("Origin planes"), "v-origin2", !g_origin, 0, 0, 0);
   for (k = 0; k < 2; k++) {
     int n = 0;
     for (i = 0; i < D->nf; i++) if (D->f[i].kind == (k ? F_PLANE : F_SKETCH)) {
         Ref r = mk_ref(R_FEAT, D->f[i].id);
-        if (!n++) buf_fmt(o, "<div class=\"rh\">%s</div>", k ? "作業平面" : "スケッチ");
+        if (!n++) buf_fmt(o, "<div class=\"rh\">%s</div>", k ? _("Work plane") : _("Sketch"));
         snprintf(a, sizeof a, "f-%u", D->f[i].id), snprintf(b, sizeof b, "e-%u", D->f[i].id);
         row(o, a, feat_info[D->f[i].kind].icon, D->f[i].name, b, D->f[i].hide, sel_find(&r) >= 0 || g_sk == D->f[i].id, *D->f[i].err && i < D->marker, 0);
       }
   }
-  if (s->n) buf_fmt(o, "<div class=\"rh\">ボディ (%d)</div>", s->n);
+  if (s->n) (buf_fmt(o, "<div class=\"rh\">"), buf_fmt(o, _("Bodies (%d)"), s->n), buf_fmt(o, "</div>"));
   for (i = 0; i < s->n; i++) {
     Ref r = mk_ref(R_BODY, s->b[i].id);
     const Look *l = doc_look(D, s->b[i].id);
@@ -2934,7 +2937,7 @@ static void tree_html(Buf *o) {
 static void line_html(Buf *o) {
   int i;
   for (i = 0; i <= D->nf; i++) {
-    if (i == D->marker) buf_str(o, "<div class=\"mkr\" title=\"ここまでを計算しています\"></div>");
+    if (i == D->marker) buf_fmt(o, "<div class=\"mkr\" title=\"%s\"></div>", _("Calculated up to here"));
     if (i < D->nf) {
       const Feat *f = &D->f[i];
       Ref r = mk_ref(R_FEAT, f->id);
@@ -2947,7 +2950,7 @@ static void line_html(Buf *o) {
       buf_fmt(o, "\"><span class=\"ic\">%s</span></div>", ic(feat_info[f->kind].icon));
     }
   }
-  if (!D->nf) buf_str(o, "<div class=\"tip\">作業の履歴がここに並びます。ダブルクリックで編集、右クリックでメニュー</div>");
+  if (!D->nf) buf_str(o, "<div class=\"tip\">The history of your work appears here. Double-click to edit, right-click for the menu</div>");
 }
 static void bar_html(void) {
   Buf o = {0};
@@ -2962,10 +2965,10 @@ static void bar_html(void) {
       }
       if (!strcmp(cmds[i].id, "q-0")) buf_str(&o, "<div class=\"qs\">");
       key_text(cmds[i].key, key);
-      if (cmds[i].bar == 'q') buf_fmt(&o, "<div class=\"q%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\">%s</div>", K.tool == K_CON && K.con == atoi(cmds[i].id + 2) ? " on" : "", cmds[i].id, cmds[i].label, cmds[i].label);
+      if (cmds[i].bar == 'q') buf_fmt(&o, "<div class=\"q%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\">%s</div>", K.tool == K_CON && K.con == atoi(cmds[i].id + 2) ? " on" : "", cmds[i].id, _(cmds[i].label), cmds[i].label);
       else {
         int on = (g_sk && !strncmp(cmds[i].id, "k-", 2) && K.tool == atoi(cmds[i].id + 2)) || (W.on && isdigit((unsigned char)cmds[i].id[2]) && W.tool == atoi(cmds[i].id + 2));
-        buf_fmt(&o, "<div class=\"bb%s\" id=\"%s\" onclick=\"cmd\" title=\"%s%s%s%s\"><span class=\"ic\">%s</span><span class=\"bl\">%s</span></div>", on ? " on" : "", cmds[i].id, cmds[i].label, *key ? " (" : "", key, *key ? ")" : "", ic(cmds[i].icon), cmds[i].label);
+        buf_fmt(&o, "<div class=\"bb%s\" id=\"%s\" onclick=\"cmd\" title=\"%s%s%s%s\"><span class=\"ic\">%s</span><span class=\"bl\">%s</span></div>", on ? " on" : "", cmds[i].id, _(cmds[i].label), *key ? " (" : "", key, *key ? ")" : "", ic(cmds[i].icon), cmds[i].label);
       }
     }
   if (g_sk) buf_str(&o, "</div>");
@@ -2988,18 +2991,18 @@ static void sel_info(char *o, size_t cap) {                  /* what is selected
       double l = e->circle ? e->r * (e->sweep > 0 ? e->sweep : 2 * M_PI * e->closed) : e->len;
       len += l > 0 ? l : e->len;
       ne++;
-      if (g_nsel == 1) snprintf(o, cap, e->circle ? "エッジ　長さ %s %s　直径 %s" : "エッジ　長さ %s %s", nf(in_unit(l > 0 ? l : e->len)), u, nf(in_unit(e->r * 2)));
+      if (g_nsel == 1) snprintf(o, cap, e->circle ? _("Edge   length %s %s   diameter %s") : _("Edge   length %s %s"), nf(in_unit(l > 0 ? l : e->len)), u, nf(in_unit(e->r * 2)));
     }
     else if (r->kind == R_FACE && (k = ref_face(s->b[b].m, r)) >= 0) {
       const Face *f = &mesh_topo(s->b[b].m)->f[k];
       const Surf *q = &s->b[b].m->s[f->s];
       ar += f->area;
       nf_++;
-      if (g_nsel == 1) snprintf(o, cap, q->kind == SF_CYL ? "円筒面　面積 %s %s²　直径 %s" : q->kind == SF_PLANE ? "平面　面積 %s %s²" : "曲面　面積 %s %s²", nf(in_unit(in_unit(f->area))), u, nf(in_unit(q->r * 2)));
+      if (g_nsel == 1) snprintf(o, cap, q->kind == SF_CYL ? _("Cylinder   area %s %s²   diameter %s") : q->kind == SF_PLANE ? _("Flat face   area %s %s²") : _("Curved face   area %s %s²"), nf(in_unit(in_unit(f->area))), u, nf(in_unit(q->r * 2)));
     }
     else if (r->kind == R_BODY && g_nsel == 1) {
       Mass m = mesh_mass(s->b[b].m);
-      snprintf(o, cap, "%s　体積 %s %s³　質量 %s g", doc_look(D, s->b[b].id)->name, nf(in_unit(in_unit(in_unit(m.vol)))), u, nf(m.vol / 1000 * D->density));
+      snprintf(o, cap, _("%s   volume %s %s³   mass %s g"), doc_look(D, s->b[b].id)->name, nf(in_unit(in_unit(in_unit(m.vol)))), u, nf(m.vol / 1000 * D->density));
     }
   }
   if (g_nsel == 2 && nf_ == 2) {
@@ -3008,15 +3011,15 @@ static void sel_info(char *o, size_t cap) {                  /* what is selected
     a = &s->b[b0].m->s[s->b[b0].m->topo->f[f0].s], c = &s->b[b1].m->s[s->b[b1].m->topo->f[f1].s];
     if (a->kind == SF_PLANE && c->kind == SF_PLANE) {
       V3 n0 = s->b[b0].m->topo->f[f0].n, n1 = s->b[b1].m->topo->f[f1].n;
-      if (fabs(vdot(n0, n1)) > 1 - 1e-9) snprintf(o, cap, "2 つの面　間隔 %s %s", nf(in_unit(fabs(vdot(vsub(s->b[b0].m->topo->f[f0].c, s->b[b1].m->topo->f[f1].c), n0)))), u);
-      else snprintf(o, cap, "2 つの面　角度 %s°", nf(180 - acos(CLAMP(vdot(n0, n1), -1, 1)) / DEG));
+      if (fabs(vdot(n0, n1)) > 1 - 1e-9) snprintf(o, cap, _("2 faces   distance %s %s"), nf(in_unit(fabs(vdot(vsub(s->b[b0].m->topo->f[f0].c, s->b[b1].m->topo->f[f1].c), n0)))), u);
+      else snprintf(o, cap, _("2 faces   angle %s°"), nf(180 - acos(CLAMP(vdot(n0, n1), -1, 1)) / DEG));
     }
-    else if (a->kind == SF_CYL && c->kind == SF_CYL && vlen(vcross(a->ax, c->ax)) < 1e-6) snprintf(o, cap, "2 つの円筒　軸の間隔 %s %s", nf(in_unit(vlen(vcross(vsub(c->o, a->o), a->ax)))), u);
+    else if (a->kind == SF_CYL && c->kind == SF_CYL && vlen(vcross(a->ax, c->ax)) < 1e-6) snprintf(o, cap, _("2 cylinders   distance of the axes %s %s"), nf(in_unit(vlen(vcross(vsub(c->o, a->o), a->ax)))), u);
   }
-  if (!*o && ne + nf_ > 1) snprintf(o, cap, "%s%s%s%s%s", ne ? "長さの合計 " : "", ne ? nf(in_unit(len)) : "", ne && nf_ ? "　" : "", nf_ ? "面積の合計 " : "", nf_ ? nf(in_unit(in_unit(ar))) : "");
+  if (!*o && ne + nf_ > 1) snprintf(o, cap, "%s%s%s%s%s", ne ? _("Total length ") : "", ne ? nf(in_unit(len)) : "", ne && nf_ ? "　" : "", nf_ ? _("Total area ") : "", nf_ ? nf(in_unit(in_unit(ar))) : "");
   if (!*o && g_nsel) {
     ref_name(&g_sel[0], o, cap);
-    if (g_nsel > 1) snprintf(o, cap, "%d 個を選択", g_nsel);
+    if (g_nsel > 1) snprintf(o, cap, _("%d selected"), g_nsel);
   }
 }
 
@@ -3078,7 +3081,7 @@ static void draw_begin(void) {
   s = doc_state(D);
   for (i = 0; i < s->n; i++) n += !hidden(s->b[i].id) && s->b[i].m->nt;
   if (!n) {
-    toast("図面にするボディがありません");
+    toast(_("There is no body to draw"));
     return;
   }
   g_wait = g_nsel = g_hovon = 0;
@@ -3104,7 +3107,7 @@ static void draw_sync(void) {
     draw_make();
     if (W.s.w <= 0) {
       draw_end();
-      toast("図面にするボディがありません");
+      toast(_("There is no body to draw"));
     }
     else if (w != W.s.w) draw_fit();
   }
@@ -3178,11 +3181,11 @@ static void draw_pop(int i) {
   const Dim *q = &W.s.dim[i];
   const DView *w = &W.s.v[q->view];
   W.sel = i;
-  pop_open(PX(w->cx + q->x) - 90, PY(w->cy + q->y) + 12, A_DTEXT, q->kind == DM_NOTE ? "注記" : "文字 (<> は寸法値)", q->kind == DM_NOTE || *q->text ? q->text : "<>");
+  pop_open(PX(w->cx + q->x) - 90, PY(w->cy + q->y) + 12, A_DTEXT, q->kind == DM_NOTE ? _("Annotation") : "文字 (<> は寸法値)", q->kind == DM_NOTE || *q->text ? q->text : "<>");
 }
 static void draw_delete(void) {
   if (W.sel < 0 || W.sel >= W.s.ndim) {
-    toast("消す寸法を選んでください");
+    toast(_("Choose the dimension to delete"));
     return;
   }
   memmove(W.s.dim + W.sel, W.s.dim + W.sel + 1, sizeof *W.s.dim * (size_t)(W.s.ndim - W.sel - 1));
@@ -3263,7 +3266,7 @@ static void draw_release(int k, double x, double y) {
   else if (W.np) {
     Dim q;
     if (!draw_new(x, y, &q)) {
-      toast("ここからは寸法を作れません。点か、もう一つのエッジを選んでください");
+      toast(_("No dimension can be made from this. Choose a point or another edge"));
       return;
     }
     W.np = 0;
@@ -3278,11 +3281,11 @@ static void draw_release(int k, double x, double y) {
 }
 static void draw_context(double x, double y) {
   W.sel = draw_hit(x, y);
-  if (W.sel >= 0) mi("g-text", "文字を変更…", "", 0xf303, 0), mi("c-del", "削除", "Del", 0xf1f8, 0), mi("", "", "", 0, 0);
-  mi("g-1", "寸法を加える", "D", 0xf545, 0);
-  mi("g-2", "注記を加える", "N", 0xf27a, 0);
-  mi("g-set", "用紙と表示…", "", 0xf1de, 0);
-  mi("v-fit", "全体を表示", "F6", 0xf065, 0);
+  if (W.sel >= 0) mi("g-text", _("Change text…"), "", 0xf303, 0), mi("c-del", _("Delete"), "Del", 0xf1f8, 0), mi("", "", "", 0, 0);
+  mi("g-1", _("Add dimension"), "D", 0xf545, 0);
+  mi("g-2", _("Add annotation"), "N", 0xf27a, 0);
+  mi("g-set", _("Paper and views…"), "", 0xf1de, 0);
+  mi("v-fit", _("Show everything"), "F6", 0xf065, 0);
   touch();
 }
 static Draw g_dset;
@@ -3303,27 +3306,27 @@ static void draw_set_read(void) {
   snprintf(g_dset.note, sizeof g_dset.note, "%.95s", val("ds-note"));
 }
 static void draw_set_dialog(void) {
-  static const char *const paper[] = { "自動", "A4", "A3", "A2", "A1" }, *const sec[] = { "なし", "正面から", "右から", "上から" }, *const what[] = { "隠れ線", "立体の図", "中心線", "部品表" };
+  static const char *const paper[] = { "Automatic", "A4", "A3", "A2", "A1" }, *const sec[] = { "None", "From the front", "From the right", "From above" }, *const what[] = { "Hidden lines", "3D view", "Centre lines", "Parts list" };
   const int off[] = { g_dset.no_hidden, g_dset.no_iso, g_dset.no_centre, g_dset.no_parts };
   Buf o = {0};
   char t[40] = "";
   int i;
   if (g_dset.scale >= 1) snprintf(t, sizeof t, "%.5g:1", g_dset.scale);
   else if (g_dset.scale > 0) snprintf(t, sizeof t, "1:%.5g", 1 / g_dset.scale);
-  dlg_head(&o, "用紙と表示");
-#define SEGS(name, id, list, cond) do { buf_str(&o, "<div class=\"segs\"><div class=\"dl\" style=\"width:64px;padding-top:5px\">" name "</div>"); for (i = 0; i < COUNT(list); i++) buf_fmt(&o, "<div class=\"seg%s\" id=\"g-" id "%d\" onclick=\"cmd\">%s</div>", (cond) ? " on" : "", i, list[i]); buf_str(&o, "</div>"); } while (0)
-  SEGS("用紙", "p", paper, i == g_dset.paper);
-  SEGS("断面図", "c", sec, i == g_dset.section);
-  SEGS("表示", "w", what, !off[i]);
+  dlg_head(&o, _("Paper and views"));
+#define SEGS(name, id, list, cond) do { buf_fmt(&o, "<div class=\"segs\"><div class=\"dl\" style=\"width:64px;padding-top:5px\">%s</div>", name); for (i = 0; i < COUNT(list); i++) buf_fmt(&o, "<div class=\"seg%s\" id=\"g-" id "%d\" onclick=\"cmd\">%s</div>", (cond) ? " on" : "", i, list[i]); buf_str(&o, "</div>"); } while (0)
+  SEGS(_("Paper"), "p", paper, i == g_dset.paper);
+  SEGS(_("Section view"), "c", sec, i == g_dset.section);
+  SEGS(_("View"), "w", what, !off[i]);
   buf_str(&o, "<div class=\"cols\" style=\"margin:0\">");
-  dlg_in(&o, "尺度 (例 1:2、空は自動)", "ds-scale", t);
-  dlg_in(&o, "切る位置 (空は中央)", "ds-at", g_dset.at);
+  dlg_in(&o, _("Scale (e.g. 1:2, empty = automatic)"), "ds-scale", t);
+  dlg_in(&o, _("Position of the cut (empty = middle)"), "ds-at", g_dset.at);
   buf_str(&o, "</div><div class=\"cols\" style=\"margin:0\">");
-  dlg_in(&o, "名称", "ds-title", g_dset.title);
-  dlg_in(&o, "図番", "ds-number", g_dset.number);
-  dlg_in(&o, "作成者", "ds-by", g_dset.by);
+  dlg_in(&o, _("Drawing title"), "ds-title", g_dset.title);
+  dlg_in(&o, _("Drawing number"), "ds-number", g_dset.number);
+  dlg_in(&o, _("Author"), "ds-by", g_dset.by);
   buf_str(&o, "</div>");
-  dlg_in(&o, "注記", "ds-note", g_dset.note);
+  dlg_in(&o, _("Annotation"), "ds-note", g_dset.note);
   dlg_open(DL_DRAW, &o, "OK", NULL, NULL);
 }
 static void draw_set_ok(void) {
@@ -3435,11 +3438,11 @@ static void draw_paper(void) {
 static void draw_status(char *o, size_t cap) {
   int i, bad = 0;
   for (i = 0; i < W.s.ndim; i++) bad += W.s.dim[i].bad;
-  if (W.tool == 1) snprintf(o, cap, W.np == 0 ? "寸法: エッジか点をクリック" : W.np == 1 ? "数字を置く場所か、もう一つのエッジか点をクリック" : "数字を置く場所をクリック");
-  else if (W.tool == 2) snprintf(o, cap, W.np ? "注記を置く場所をクリック" : "注記: 指すエッジか点をクリック");
-  else if (W.sel >= 0) snprintf(o, cap, "ドラッグで動かす、ダブルクリックで文字を変更、Del で削除");
-  else snprintf(o, cap, "図面　%s", D->draw.manual ? "寸法は手で直したものです" : "寸法は自動です。直すと、その並びのまま残ります");
-  if (bad) snprintf(o + strlen(o), cap - strlen(o), "　　● 付け先のエッジが無くなった寸法が %d 個あります", bad);
+  if (W.tool == 1) snprintf(o, cap, W.np == 0 ? _("Dimension: click an edge or a point") : W.np == 1 ? _("Click where the number goes, or another edge or point") : _("Click where the number goes"));
+  else if (W.tool == 2) snprintf(o, cap, W.np ? _("Click where the annotation goes") : _("Annotation: click the edge or point it belongs to"));
+  else if (W.sel >= 0) snprintf(o, cap, _("Drag to move, double-click to change the text, Del to delete"));
+  else snprintf(o, cap, _("Drawing   %s"), D->draw.manual ? _("The dimensions were changed by hand") : _("The dimensions are automatic. Once you change them they stay as you arrange them"));
+  if (bad) snprintf(o + strlen(o), cap - strlen(o), _("   ● Dimensions that have lost their edge: %d"), bad);
 }
 
 /* ── what the pointer does ─────────────────────────────────────────── */
@@ -3481,13 +3484,13 @@ static void part_file(const char *path, int again) {
   if (i < 0) {
     doc_undo(D, 0);
     rebuild();
-    info("部品にできません", err);
+    info(_("Cannot be made a part"), err);
     return;
   }
   if (again) {
     rebuild();
     commit();
-    toast(*D->f[i].err ? D->f[i].err : "部品を更新しました");
+    toast(*D->f[i].err ? D->f[i].err : _("Updated the part"));
     return;
   }
   feat_begin(D->f[i].id, 1);
@@ -3516,7 +3519,7 @@ static void play(int on) {
     if (g_ed || g_sk) return;
     for (i = 0; i < D->marker; i++) n += D->f[i].kind == F_JOINT && !D->f[i].off && D->f[i].opt[1];
     if (!n) {
-      toast("動く「合わせ」がありません。「動き」を「回す」か「滑らせる」にします");
+      toast(_("No mate can move. Set its Motion to Turn or Slide"));
       return;
     }
     if (W.on) draw_end();
@@ -3553,7 +3556,7 @@ static void clash_dialog(void) {
   int i, n;
   if (g_ed || g_sk) return;
   if (doc_state(D)->n < 2) {
-    toast("ボディが 2 つ以上あるときに使えます");
+    toast(_("Available with two or more bodies"));
     return;
   }
   n = doc_clash(D, &c);
@@ -3564,7 +3567,7 @@ static void clash_dialog(void) {
     char t[200];
     double k = D->unit ? 1 / 25.4 : 1;
     if (i < 12) {
-      snprintf(t, sizeof t, "%s と ", doc_look(D, c[i].a)->name);
+      snprintf(t, sizeof t, _("%s and "), doc_look(D, c[i].a)->name);
       buf_str(&o, t);
       snprintf(t, sizeof t, "%s: %s %s³\n", doc_look(D, c[i].b)->name, nf(c[i].vol * k * k * k), D->unit ? "in" : "mm");
       buf_str(&o, t);
@@ -3572,8 +3575,8 @@ static void clash_dialog(void) {
     if (sel_find(&a) < 0) sel_toggle(a);
     if (sel_find(&b) < 0) sel_toggle(b);
   }
-  if (n > 12) buf_fmt(&o, "ほか %d 組\n", n - 12);
-  info(n ? "重なっている部品があります" : "干渉はありません", n ? o.p : "表示中のボディどうしに重なりはありません (触れているだけのところは数えません)");
+  if (n > 12) buf_fmt(&o, _("and %d more pairs\n"), n - 12);
+  info(n ? _("Parts overlap") : _("No clashes"), n ? o.p : _("The visible bodies do not overlap (merely touching does not count)"));
   free(o.p);
   free(c);
 }
@@ -3582,37 +3585,37 @@ static void parts_dialog(void) {
   Buf o = {0};
   int i, n = doc_parts(D, &r);
   double sum = 0;
-  dlg_head(&o, "部品表");
-  buf_str(&o, "<div class=\"list pr\"><div class=\"cols\"><div class=\"ml dl\">部品名</div><div class=\"pv\">個数</div><div class=\"pv\">1 個 g</div><div class=\"pv\">合計 g</div></div>");
+  dlg_head(&o, _("Parts list"));
+  buf_str(&o, "<div class=\"list pr\"><div class=\"cols\"><div class=\"ml dl\">Part name</div><div class=\"pv\">Quantity</div><div class=\"pv\">Each g</div><div class=\"pv\">Total g</div></div>");
   for (i = 0; i < n; i++) {
     double m = r[i].m.vol / 1000 * D->density;
     sum += m * r[i].n;
-    buf_str(&o, "<div class=\"cols\"><div class=\"ml\">");
+    buf_str(&o, "<div class=\"cols\"><div class=\"ml\" translate=\"no\">");
     hesc(&o, r[i].name);
     buf_fmt(&o, "</div><div class=\"pv\">%d</div><div class=\"pv\">%s</div><div class=\"pv\">%s</div></div>", r[i].n, nf(m), nf(m * r[i].n));
   }
-  buf_fmt(&o, "</div><div class=\"dm\">%s%s%s</div>", n ? "合計 " : "表示中のボディがありません", n ? nf(sum) : "", n ? " g　同じ形は 1 行にまとめています。図面にも載ります" : "");
+  buf_fmt(&o, "</div><div class=\"dm\">%s%s%s</div>", n ? _("Total ") : _("There is no visible body"), n ? nf(sum) : "", n ? _(" g   Equal shapes share one line. The list also appears on the drawing") : "");
   dlg_open(DL_INFO, &o, "OK", NULL, NULL);
   free(r);
 }
 static void part_items(void) {
-  mi("w-dup", "同じ部品をもう一つ", "", 0xf24d, 0);
-  mi("w-part", "部品をファイルから更新…", "", 0xf021, 0);
-  mi("w-psave", "部品をファイルに保存…", "", 0xf0c7, 0);
+  mi("w-dup", _("One more of this part"), "", 0xf24d, 0);
+  mi("w-part", _("Update part from file…"), "", 0xf021, 0);
+  mi("w-psave", _("Save part to a file…"), "", 0xf0c7, 0);
 }
 static void ctx_body(uint32_t id) {
   char c[40];
   g_target = id;
   g_nmenu = 0;
-  mi("y-name", "名前の変更…", "", 0xf303, 0);
-  mi("y-color", "色…", "", 0xf53f, 0);
-  mi("y-hide", doc_look(D, id)->hide ? "表示" : "隠す", "", 0xf06e, 0);
-  mi("y-only", "これだけを表示", "", 0, 0);
+  mi("y-name", _("Rename it…"), "", 0xf303, 0);
+  mi("y-color", _("Colour…"), "", 0xf53f, 0);
+  mi("y-hide", doc_look(D, id)->hide ? _("View") : _("Hide"), "", 0xf06e, 0);
+  mi("y-only", _("Show only this"), "", 0, 0);
   mi("", "", "", 0, 0);
-  mi("c-mass", "質量と寸法…", "", 0xf24e, 0);
-  mi("y-export", "このボディを書き出す…", "", 0xf56e, 0);
+  mi("c-mass", _("Mass and size…"), "", 0xf24e, 0);
+  mi("y-export", _("Export this body…"), "", 0xf56e, 0);
   snprintf(c, sizeof c, "t2-%u", id & 0xFFFFF);
-  mi(c, "作った工程を編集", "", 0, 0);
+  mi(c, _("Edit the step that made it"), "", 0, 0);
   if (feat(id & 0xFFFFF) && feat(id & 0xFFFFF)->kind == F_PART) part_items();
 }
 static void ctx_feat(uint32_t id) {
@@ -3620,19 +3623,19 @@ static void ctx_feat(uint32_t id) {
   int i = doc_find(D, id);
   g_target = id;
   g_nmenu = 0;
-  mi("w-edit", "編集…", "", 0xf044, 0);
-  if (f->sk) mi("w-plane", "平面の変更…", "", 0xf0c8, 0);
-  mi("w-name", "名前の変更…", "", 0xf303, 0);
+  mi("w-edit", _("Edit…"), "", 0xf044, 0);
+  if (f->sk) mi("w-plane", _("Change plane…"), "", 0xf0c8, 0);
+  mi("w-name", _("Rename it…"), "", 0xf303, 0);
   if (f->kind == F_PART) part_items();
-  mi("w-off", "抑制 (計算しない)", "", 0, f->off);
-  if (f->sk || f->kind == F_PLANE) mi("w-hide", "隠す", "", 0, f->hide);
+  mi("w-off", _("Suppress (do not calculate)"), "", 0, f->off);
+  if (f->sk || f->kind == F_PLANE) mi("w-hide", _("Hide"), "", 0, f->hide);
   mi("", "", "", 0, 0);
-  if (i > 0) mi("w-left", "一つ前へ移す", "", 0xf060, 0);
-  if (i < D->nf - 1) mi("w-right", "一つ後へ移す", "", 0xf061, 0);
-  mi("w-roll", "ここまで巻き戻す", "", 0xf04a, 0);
-  if (D->marker < D->nf) mi("w-rollend", "最後まで進める", "", 0xf04e, 0);
+  if (i > 0) mi("w-left", _("Move one step earlier"), "", 0xf060, 0);
+  if (i < D->nf - 1) mi("w-right", _("Move one step later"), "", 0xf061, 0);
+  mi("w-roll", _("Roll back to here"), "", 0xf04a, 0);
+  if (D->marker < D->nf) mi("w-rollend", _("Go to the end"), "", 0xf04e, 0);
   mi("", "", "", 0, 0);
-  mi("w-del", "削除", "", 0xf1f8, 0);
+  mi("w-del", _("Delete"), "", 0xf1f8, 0);
 }
 static void context(double x, double y) {
   int i, e;
@@ -3664,16 +3667,16 @@ static void context(double x, double y) {
       pk_clear();
       pk_toggle(h);
     }
-    if (K.n) mi("k-end", "ここで終わる", "Enter", 0, 0);
-    if (g_npk) mi("c-del", "削除", "Del", 0xf1f8, 0);
-    if (g_npk) mi("c-cons", "補助線にする / 戻す", "X", 0xf141, 0);
-    mi("k-16", "寸法", "D", 0xf545, 0);
-    mi("k-0", "選択", "Esc", 0xf245, 0);
-    mi("c-sketchend", "スケッチを終了", "", 0xf00c, 0);
+    if (K.n) mi("k-end", _("Finish here"), "Enter", 0, 0);
+    if (g_npk) mi("c-del", _("Delete"), "Del", 0xf1f8, 0);
+    if (g_npk) mi("c-cons", _("Construction line on / off"), "X", 0xf141, 0);
+    mi("k-16", _("Dimension"), "D", 0xf545, 0);
+    mi("k-0", _("Select"), "Esc", 0xf245, 0);
+    mi("c-sketchend", _("Finish sketch"), "", 0xf00c, 0);
   }
   else if (g_ed) {
     mi("e-ok", "OK", "Enter", 0xf00c, 0);
-    mi("e-no", "キャンセル", "Esc", 0xf00d, 0);
+    mi("e-no", _("Cancel"), "Esc", 0xf00d, 0);
   }
   else {
     Ref r;
@@ -3684,15 +3687,15 @@ static void context(double x, double y) {
         g_nsel = 0;
         sel_toggle(f);
         mi("", "", "", 0, 0);
-        mi("c-sketch", "この面にスケッチ", "", 0xf5ad, 0);
-        mi("n-1", "この面を押し出し", "", 0xf062, 0);
+        mi("c-sketch", _("Sketch on this face"), "", 0xf5ad, 0);
+        mi("n-1", _("Extrude this face"), "", 0xf062, 0);
       }
     }
     else {
-      mi("c-sketch", "新しいスケッチ", "K", 0xf5ad, 0);
-      mi("v-home", "ホーム", "", 0xf015, 0);
-      mi("v-fit", "全体を表示", "F6", 0xf065, 0);
-      mi("c-search", "コマンドを検索…", "S", 0xf002, 0);
+      mi("c-sketch", _("New sketch"), "K", 0xf5ad, 0);
+      mi("v-home", _("Home"), "", 0xf015, 0);
+      mi("v-fit", _("Show everything"), "F6", 0xf065, 0);
+      mi("c-search", _("Search commands…"), "S", 0xf002, 0);
     }
   }
   menu_open((float)x, (float)y, 190);
@@ -4227,7 +4230,7 @@ static void feat_edit(uint32_t id) {
   Feat *f = feat(id);
   if (!f || g_ed || g_sk) return;
   if (doc_find(D, id) >= D->marker || f->off) {
-    toast("巻き戻しの後ろか、抑制された工程です");
+    toast(_("This step is after the roll-back or suppressed"));
     return;
   }
   if (f->sk) sketch_begin(id, 0);
@@ -4275,7 +4278,7 @@ static void pop_ok(void) {
         feat(g_sk)->sk = old;
         snprintf(old->c[g_acti].ex, sizeof old->c[g_acti].ex, "%s", was);
         solve(-1, 0, 0);
-        toast("この値では形が成り立ちません");
+        toast(_("These values give no valid shape"));
       }
       else {
         sk_free(old);
@@ -4284,11 +4287,11 @@ static void pop_ok(void) {
     }
   }
   else if (s && g_act == A_CORNER) {
-    if (!sk_fillet(s, g_acti, x)) toast("丸められるのは 2 本の線の角だけです (半径が大きすぎる場合もあります)");
+    if (!sk_fillet(s, g_acti, x)) toast(_("Only a corner of 2 lines can be rounded (the radius may also be too large)"));
     else sk_done();
   }
   else if (s && g_act == A_OFFSET) {
-    if (!sk_offset(s, g_acti, x)) toast("オフセットできません");
+    if (!sk_offset(s, g_acti, x)) toast(_("Cannot offset"));
     else sk_done();
   }
 }
@@ -4317,7 +4320,7 @@ static void dlg_ok(void) {
     int p;
     snprintf(t, sizeof t, "%.299s", val("d-a"));
     if (!doc_eval(D, val("d-b"), 1, &h, err, sizeof err) || h <= 0) {
-      toast("高さを確かめてください");
+      toast(_("Check the height"));
       return;
     }
     dlg_close();
@@ -4430,8 +4433,8 @@ static void run(const char *c0) {
   else if (PRE("part:") || PRE("partup:")) part_file(strchr(c, ':') + 1, PRE("partup:"));
   else if (PRE("psave:")) {
     const Feat *f = feat(g_target);
-    if (f && f->data && file_write(c + 6, f->data, strlen(f->data))) web_download(c + 6), toast("保存しました");
-    else info("保存できません", c + 6);
+    if (f && f->data && file_write(c + 6, f->data, strlen(f->data))) web_download(c + 6), toast(_("Saved"));
+    else info(_("Cannot save"), c + 6);
   }
   else if (PRE("saveas:")) {
     if (save_to(c + 7) && *g_after) {
@@ -4476,12 +4479,12 @@ static void run(const char *c0) {
   else if (IS("c-undo")) undo(-1);
   else if (IS("c-redo")) undo(1);
   else if (IS("c-params")) params_dialog(1);
-  else if (IS("c-unit")) set_unit(!D->unit), toast(D->unit ? "単位のない数はインチになります" : "単位のない数は mm になります");
-  else if (IS("c-density")) pop_open(g_view.x + g_view.w / 2 - 90, g_view.y + 60, A_DENSITY, "密度 g/cm³", nf(D->density));
+  else if (IS("c-unit")) set_unit(!D->unit), toast(D->unit ? _("Numbers without a unit are now inches") : _("Numbers without a unit are now mm"));
+  else if (IS("c-density")) pop_open(g_view.x + g_view.w / 2 - 90, g_view.y + 60, A_DENSITY, _("Density g/cm³"), nf(D->density));
   else if (IS("c-mass")) mass_dialog();
   else if (IS("c-search")) {
     Buf o = {0};
-    dlg_head(&o, "コマンドを検索");
+    dlg_head(&o, _("Search commands"));
     dlg_in(&o, "", "d-a", "");
     buf_str(&o, "<div class=\"list\" id=\"slist\"></div>");
     g_ui |= 4;
@@ -4496,7 +4499,7 @@ static void run(const char *c0) {
           if (k >= 0) doc_del(D, k);
         }
         else if (g_sel[i].kind == R_FACE || g_sel[i].kind == R_BODY) {
-          toast("ボディは、タイムラインの工程を消すと無くなります");
+          toast(_("Delete the step on the timeline to remove a body"));
           return;
         }
       g_nsel = 0;
@@ -4526,7 +4529,7 @@ static void run(const char *c0) {
     if (!s) return;
     for (i = 0; i < g_npk; i++) if (ISE(g_pk[i])) s->e[~g_pk[i]].cons ^= 1;
     if (g_npk) sk_done();
-    else toast("補助線にする線を選んでください");
+    else toast(_("Choose the lines to make construction lines"));
   }
   else if (IS("c-draw")) {
     if (W.on) draw_end();
@@ -4655,7 +4658,7 @@ static void run(const char *c0) {
   }
   else if (PRE("y-")) {
     Look *l = doc_look(D, g_target);
-    if (IS("y-name")) pop_open(g_mx, g_my, A_BNAME, "名前", l->name);
+    if (IS("y-name")) pop_open(g_mx, g_my, A_BNAME, _("Name"), l->name);
     else if (IS("y-hide")) l->hide = !l->hide, commit();
     else if (IS("y-only")) {
       const State *s = doc_state(D);
@@ -4666,7 +4669,7 @@ static void run(const char *c0) {
     else if (IS("y-color")) {
       static const uint32_t pal[] = { 0x8FA8C4, 0xC9A77C, 0x86B39B, 0xB79AC0, 0xC48A86, 0x8DB4BE, 0xB5B27F, 0xD9DCE1, 0x8A8F98, 0x3D4350, 0xD0453E, 0xE58A2B, 0xEBC43A, 0x55A860, 0x2F8F9D, 0x3A6FD0, 0x7A52C7, 0xD35D9C };
       Buf o = {0};
-      dlg_head(&o, "ボディの色");
+      dlg_head(&o, _("Body colour"));
       buf_str(&o, "<div class=\"segs\">");
       for (i = 0; i < COUNT(pal); i++) buf_fmt(&o, "<div class=\"cw%s\" id=\"cw-%06X\" onclick=\"cmd\" style=\"background:#%06X\"></div>", pal[i] == l->color ? " on" : "", pal[i], pal[i]);
       buf_str(&o, "</div>");
@@ -4688,14 +4691,14 @@ static void run(const char *c0) {
     else
     if (IS("w-edit")) feat_edit(g_target);
     else if (IS("w-plane")) feat_begin(g_target, 0);
-    else if (IS("w-name")) pop_open(g_mx, g_my - 40, A_FNAME, "名前", f->name);
+    else if (IS("w-name")) pop_open(g_mx, g_my - 40, A_FNAME, _("Name"), f->name);
     else {
       if (IS("w-off")) f->off = !f->off, doc_touch(D, k);
       else if (IS("w-hide")) f->hide = !f->hide;
       else if (IS("w-roll")) D->marker = k + 1;
       else if (IS("w-rollend")) D->marker = D->nf;
       else if (IS("w-del")) doc_del(D, k), g_nsel = 0;
-      else if (!doc_move(D, k, IS("w-left") ? k - 1 : k + 1)) toast("前後の工程に使われているので動かせません");
+      else if (!doc_move(D, k, IS("w-left") ? k - 1 : k + 1)) toast(_("It cannot move, because steps next to it use it"));
       rebuild();
       commit();
     }
@@ -4719,7 +4722,7 @@ static void run(const char *c0) {
   else if (IS("v-sec")) run(g_sec < 0 ? "v-sec-1" : g_sec == 1 ? "v-sec-0" : g_sec == 0 ? "v-sec-2" : "v-sec-2");
   else if (IS("v-secflip")) g_secflip = !g_secflip, touch();
   else if (IS("v-grid")) g_grid = !g_grid, touch();
-  else if (IS("v-snap")) g_snap = !g_snap, touch(), toast(g_snap ? "グリッドに吸着します" : "グリッドに吸着しません");
+  else if (IS("v-snap")) g_snap = !g_snap, touch(), toast(g_snap ? _("Snapping to the grid") : _("Not snapping to the grid"));
   else if (IS("v-origin") || IS("v-origin2")) g_origin = !g_origin, touch();
   else if (IS("v-tree")) g_tree = !g_tree, show(E_TREE, g_tree), touch();
   else if (PRE("s-")) g_seg = atoi(c + 2), export_dialog();
@@ -4780,32 +4783,32 @@ static void overlay(void) {
   }
 }
 static void status(char *o, size_t cap) {
-  static const char *const hint[] = { "クリックで選択、点や線をドラッグ。寸法はダブルクリックで変更", "始点をクリック。長さを数字で入力、Tab で角度、Enter で確定", "角をクリック。幅を数字で入力、Tab で高さ、Enter で確定", "中心をクリック。幅 Tab 高さ Enter", "中心をクリック。直径を数字で入力して Enter", "始点、終点、通る点の順にクリック", "中心、始点、終点の順にクリック", "通る点を順にクリック。Enter で終わり", "中心をクリック。↑↓ で辺の数、直径を入力して Enter", "中心線の両端と幅をクリック。数字でも入力できます", "点を置く場所をクリック", "文字を置く場所をクリック", "消す部分をクリック", "ずらす線をクリックして距離を入力", "角の点をクリックして半径を入力", "投影するエッジをクリック", "線、円、2 点などをクリックし、数字を置く場所をクリック", "" };
+  static const char *const hint[] = { "Click to select, drag points and lines. Double-click a dimension to change it", "Click the start. Type the length, Tab for the angle, Enter to confirm", "Click a corner. Type the width, Tab for the height, Enter to confirm", "Click the centre. Width, Tab, height, Enter", "Click the centre. Type the diameter and press Enter", "Click the start, the end and a point in between", "Click the centre, the start and the end", "Click the points in order. Enter to finish", "Click the centre. ↑↓ change the number of sides; type the diameter and press Enter", "Click both ends of the centre line and the width. Numbers can be typed as well", "Click where the point goes", "Click where the text goes", "Click the parts to remove", "Click the line to offset and type the distance", "Click a corner point and type the radius", "Click the edge to project", "Click a line, a circle or 2 points, then click where the number goes", "" };
   const Sketch *s = S();
   const Feat *f = feat(g_ed);
   *o = 0;
   if (W.on) draw_status(o, cap);
   else if (s) {
     if (K.tool == K_CON) {
-      for (int i = 0; i < COUNT(cmds); i++) if (cmds[i].bar == 'q' && atoi(cmds[i].id + 2) == K.con) snprintf(o, cap, "拘束「%s」: 点や線をクリック", cmds[i].label);
+      for (int i = 0; i < COUNT(cmds); i++) if (cmds[i].bar == 'q' && atoi(cmds[i].id + 2) == K.con) snprintf(o, cap, _("Constraint “%s”: click points or lines"), _(cmds[i].label));
     }
-    else if (K.tool == K_POLY) snprintf(o, cap, "%d 角形　%s", g_sides, hint[K.tool]);
-    else snprintf(o, cap, "%s", hint[K.tool]);
-    snprintf(o + strlen(o), cap - strlen(o), s->bad ? "　　● 矛盾する拘束があります" : s->dof ? "　　● 残りの自由度 %d" : "　　● 完全に拘束されています", s->dof);
+    else if (K.tool == K_POLY) snprintf(o, cap, _("Polygon with %d sides   %s"), g_sides, _(hint[K.tool]));
+    else snprintf(o, cap, "%s", _(hint[K.tool]));
+    snprintf(o + strlen(o), cap - strlen(o), s->bad ? _("    ● Some constraints contradict each other") : s->dof ? _("    ● Degrees of freedom left: %d") : _("    ● Fully constrained"), s->dof);
   }
-  else if (g_wait) snprintf(o, cap, "スケッチを描く平面か、平らな面をクリック");
+  else if (g_wait) snprintf(o, cap, _("Click a plane or a flat face to sketch on"));
   else if (f && !*f->err && *f->note) snprintf(o, cap, "%s", f->note);
-  else if (f) snprintf(o, cap, "%s", *f->err ? f->err : feat_info[f->kind].slot[g_slot].key ? feat_info[f->kind].slot[g_slot].label : "");
+  else if (f) snprintf(o, cap, "%s", *f->err ? f->err : feat_info[f->kind].slot[g_slot].key ? _(feat_info[f->kind].slot[g_slot].label) : "");
   else if (g_nsel) sel_info(o, cap);
-  else if (!D->nf) snprintf(o, cap, "「スケッチ」か「直方体」から始めます。S でコマンドを検索");
-  else snprintf(o, cap, "左か右ドラッグで回転、中ドラッグで移動、ホイールで拡大");
+  else if (!D->nf) snprintf(o, cap, _("Start with Sketch or Box. Press S to search commands"));
+  else snprintf(o, cap, _("Left or right drag turns, middle drag moves, the wheel zooms"));
 }
 static void ui_sync(void) {
   static char ts[2][500];
   static char *last[2];
   char t[2][500];
   int i, all = g_ui & 2;
-  snprintf(t[0], 500, "%s%.300s", doc_changed(D) ? "● " : "", *D->path ? base_name(D->path) : "名称未設定");
+  snprintf(t[0], 500, "%s%.300s", doc_changed(D) ? "● " : "", *D->path ? base_name(D->path) : _("Untitled"));
   status(t[1], 500);
   for (i = 0; i < 2; i++) if (all || strcmp(t[i], ts[i])) {
       luna_set_text(g_el[i ? E_STAT : E_TITLE], t[i]);
@@ -5111,13 +5114,15 @@ static char *page(void) {
   int i;
   buf_fmt(&o, "<!DOCTYPE html><html><head><title>" NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"logo\">bC</div><div class=\"tb nar\" id=\"p-burger\" onclick=\"cmd\"><span class=\"ic\">%s</span></div>", ic(0xf0c9));
   for (i = 0; i < COUNT(top_menus); i++) buf_fmt(&o, "<div class=\"tab\" id=\"p-%s\" onclick=\"cmd\">%s</div>", top_menus[i][0], top_menus[i][1]);
-  buf_fmt(&o, "<div id=\"title\"></div><div class=\"tb\" id=\"c-search\" onclick=\"cmd\" title=\"コマンドを検索 (S)\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"取り消し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"やり直し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"保存\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-export\" onclick=\"cmd\">書き出し</div></div>", ic(0xf002), ic(0xf0e2), ic(0xf01e), ic(0xf0c7));
-  buf_fmt(&o, "<div id=\"tools\"><div id=\"bar\"></div><div id=\"mode\" class=\"off\" onclick=\"cmd\"><span class=\"ic\">%s</span>終了</div></div><div id=\"view\"><div id=\"tree\"></div><div id=\"side\" class=\"off\"></div></div><div id=\"time\"><div id=\"line\"></div></div>", ic(0xf00c));
-  buf_fmt(&o, "<div id=\"bottom\"><div id=\"stat\"></div><div class=\"b\" id=\"v-home\" onclick=\"cmd\" title=\"ホーム\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-fit\" onclick=\"cmd\" title=\"全体を表示 (F6)\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-mode\" onclick=\"cmd\" title=\"表示の切り替え\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-sec\" onclick=\"cmd\" title=\"断面\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-persp\" onclick=\"cmd\" title=\"透視投影\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-grid\" onclick=\"cmd\" title=\"グリッド\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-tree\" onclick=\"cmd\" title=\"ブラウザー\"><span class=\"ic\">%s</span></div></div></div>", ic(0xf015), ic(0xf065), ic(0xf1b2), ic(0xf042), ic(0xf06e), ic(0xf00a), ic(0xf03a));
+  buf_fmt(&o, "<div id=\"title\" translate=\"no\"></div><div class=\"tb\" id=\"c-search\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-export\" onclick=\"cmd\">Export</div></div>", _("Search commands (S)"), ic(0xf002), _("Undo"), ic(0xf0e2), _("Redo"), ic(0xf01e), _("Save"), ic(0xf0c7));
+  buf_fmt(&o, "<div id=\"tools\"><div id=\"bar\"></div><div id=\"mode\" class=\"off\" onclick=\"cmd\"><span class=\"ic\">%s</span>Quit</div></div><div id=\"view\"><div id=\"tree\"></div><div id=\"side\" class=\"off\"></div></div><div id=\"time\"><div id=\"line\"></div></div>", ic(0xf00c));
+  buf_fmt(&o, "<div id=\"bottom\"><div id=\"stat\" translate=\"no\"></div><div class=\"b\" id=\"v-home\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-fit\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-mode\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-sec\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-persp\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-grid\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"v-tree\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div></div></div>", _("Home"), ic(0xf015), _("Show everything (F6)"), ic(0xf065), _("Display mode"), ic(0xf1b2), _("Section"), ic(0xf042), _("Perspective"), ic(0xf06e), _("Grid"), ic(0xf00a), _("Browser"), ic(0xf03a));
   buf_str(&o, "<div id=\"menu\" class=\"off\"></div><div id=\"pop\" class=\"off\"></div><div id=\"back\" class=\"off\"><div id=\"dlg\"></div></div><div id=\"toast\" class=\"off\"></div></body></html>");
   return o.p;
 }
 LunaAppConfig luna_app_config(void) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   static char *h;
   LunaAppConfig c;
   font_loader = ui_font;
@@ -5298,6 +5303,8 @@ static void format_help(void) {                              /* the file format,
        "    to ...                  the other end, where there is one. left and right: ends of a line, sides of a circle; foot: square to the first");
 }
 static int app_main(int argc, char **argv) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   char err[400] = "";
   int i, refs = 0, inf = 0, nout = 0, nset = 0, rc = 0, clash = 0;
   double play = -1;
@@ -5305,17 +5312,7 @@ static int app_main(int argc, char **argv) {
   font_loader = disk_font;
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
-      puts("bcad [模型.bcad]\n"
-           "bcad --convert 入力 出力...  (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\n"
-           "bcad --info 模型.bcad        体積、質量、大きさ、エラーを JSON で出力\n"
-           "bcad --refs 模型.bcad        面とエッジの名前も出力 (.bcad に書く参照)\n"
-           "bcad --clash 模型.bcad       --info に部品表と部品どうしの干渉を加える\n"
-           "bcad --format              .bcad の書き方\n"
-           "  --set 名前=式              パラメーターを変えてから変換や出力をする\n"
-           "  --drawing                 png と dxf も寸法入りの図面にする (svg と pdf はいつも図面)\n"
-           "  --play 0..1               「動き」のある合わせを、始まり (0) から終わり (1) の間の位置にする\n"
-           "  --view iso|top|front|right|back|left|bottom   png を見る向き\n"
-           "bcad --shot 画面.png [模型.bcad]");
+      puts(_("bcad [MODEL.bcad]\nbcad --convert IN OUT...      (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\nbcad --info MODEL.bcad        volume, mass, size and errors as JSON\nbcad --refs MODEL.bcad        also the names of faces and edges (references for .bcad)\nbcad --clash MODEL.bcad       --info with the parts list and the clashes between parts\nbcad --format                 how .bcad files are written\n  --set NAME=EXPR             change a parameter before converting or printing\n  --drawing                   png and dxf as drawings with dimensions as well (svg and pdf always are)\n  --play 0..1                 put mates with a motion between their start (0) and end (1)\n  --view iso|top|front|right|back|left|bottom   the view for png\nbcad --shot OUT.png [MODEL.bcad]"));
       return 0;
     }
     if (!strcmp(argv[i], "--format")) {
@@ -5336,7 +5333,7 @@ static int app_main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--play") && i + 1 < argc) play = atof(argv[++i]);
     else if (!strcmp(argv[i], "--convert")) inf |= 2;
     else if (argv[i][0] == '-' && argv[i][1] == '-') {
-      fprintf(stderr, "知らないオプションです: %s\n", argv[i]);
+      fprintf(stderr, _("Unknown option: %s\n"), argv[i]);
       return 2;
     }
     else if (argv[i][0] == '-' && argv[i][1]) continue;      /* what the system adds */
@@ -5345,7 +5342,7 @@ static int app_main(int argc, char **argv) {
   }
   if (inf) {
     if (!in || (inf & 2 && !nout)) {
-      fputs("ファイルを指定してください (--help)\n", stderr);
+      fputs(_("No file given (--help)\n"), stderr);
       return 2;
     }
     if (!(D = doc_open(in, err, sizeof err))) {
@@ -5358,7 +5355,7 @@ static int app_main(int argc, char **argv) {
       s = strchr(set[i], '=');
       if (s) snprintf(n, sizeof n, "%.*s", (int)MIN(s - set[i], 31), set[i]);
       if (!s || !doc_set_param(D, n, s + 1)) {
-        fprintf(stderr, "--set 名前=式 の形ではありません: %s\n", set[i]);
+        fprintf(stderr, _("Not of the form --set NAME=EXPR: %s\n"), set[i]);
         return 2;
       }
       doc_touch(D, 0);

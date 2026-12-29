@@ -53,24 +53,40 @@ struct Val {
 const char *err_name(int e);
 
 /* ── styles ─────────────────────────────────────────────────────────── */
-enum { HA_GENERAL, HA_LEFT, HA_CENTER, HA_RIGHT };
+enum { HA_GENERAL, HA_LEFT, HA_CENTER, HA_RIGHT, HA_SPREAD };   /* spread: "distributed" */
 enum { VA_BOTTOM, VA_MIDDLE, VA_TOP };
-enum { BS_NONE, BS_THIN, BS_MEDIUM, BS_THICK, BS_DASHED, BS_DOUBLE, BS_HAIR };
+enum { BS_NONE, BS_THIN, BS_MEDIUM, BS_THICK, BS_DASHED, BS_DOUBLE, BS_HAIR, BS_DOTTED, BS_MDASHED, BS_DASHDOT, BS_MDASHDOT, BS_DASHDOTDOT, BS_MDASHDOTDOT, BS_SLANT, BS_COUNT };
 enum { SIDE_L, SIDE_R, SIDE_T, SIDE_B };
 #define NO_COLOR 0xFFFFFFFFu   /* colours are 0xRRGGBB */
 typedef struct Style {
   char fmt[64];              /* "" = General */
   uint32_t color, fill;
-  uint32_t bcolor[4];
+  uint32_t bcolor[4], dcolor;                /* sides, diagonals */
   uint8_t border[4];
   uint8_t bold, italic, underline, strike, halign, valign, wrap, indent;
   uint8_t unlocked, conceal; /* on a protected sheet: may be edited; the formula is not shown */
-  uint8_t shrink, spare;     /* made smaller until it fits */
-  uint16_t font, spare2;     /* see font_name(); 0 = the font of the app */
+  uint8_t shrink, diag;      /* made smaller until it fits; diagonal lines: 1 = rising, 2 = falling, the line style << 2 */
+  uint16_t font, rich;       /* see font_name(); 0 = the font of the app. Letters with a look of their own, see rich_text() */
+  uint16_t rot, spare;       /* degrees as in the file: 1-90 to the left, 91-180 = 1-90 to the right, 255 = letters below each other */
   float size;                /* points, 11 = default */
 } Style;
 int font_id(const char *name);
+/* Text in several looks. It belongs to a style and counts only while the cell still says the same. */
+typedef struct {
+  int at;                    /* the first byte */
+  uint8_t bold, italic, underline, strike, raise;     /* raise: 1 = superscript, 2 = subscript */
+  uint16_t font;
+  uint32_t color;
+  float size;                /* 0 = this part looks like the cell */
+} Run;
+typedef struct {
+  char *text;
+  Run *run;
+  int n;
+} Rich;
+const Rich *rich_text(const Style *st, const char *text);     /* NULL when there is none, or it is for another text */
 const char *font_name(int id);
+int font_row(const char *name, float size);       /* height of a row with one line in this font, pixels; 0 = the font is not known */
 
 /* ── cells ──────────────────────────────────────────────────────────── */
 struct Ast;
@@ -124,6 +140,8 @@ typedef struct {
   float exact;
   uint16_t st;
   uint8_t hidden, filtered, brk;
+  uint8_t fixed;             /* the height was set by hand; the others follow what is in the row, see open_rows() */
+  uint8_t used;              /* it has a height of its own and cells, if only empty ones: printed */
 } RowInfo;
 static inline float exact_size(int px, float exact) {
   return exact > 0 && (int)(exact + .5f) == px ? exact : (float)px;
@@ -213,7 +231,8 @@ typedef struct PageSetup {
   uint8_t landscape, fit, grid, heads, center, middle, has_area;
   Range area;
   int rep0, rep1;                        /* rows repeated on every page, 0-based; rep1 < rep0: none */
-  double margin[4];                      /* inches: left, right, top, bottom */
+  double margin[4], edge[2];             /* inches: left, right, top, bottom; header and footer from the edge of the paper */
+  const char *hf[2];                     /* header and footer with the codes of the file (&L &C &R &P ...), or NULL; see str_ref() */
 } PageSetup;
 
 /* what a protected sheet does not allow; the order of g_prot_names */
@@ -287,8 +306,10 @@ struct Book {
   int nsheet, active, next_id;
   Style *styles;
   int nstyle, cap_style;
-  uint16_t font0;            /* the first font of the file, at 11 pt, and the pixels of its digits; 0 = Calibri */
+  uint16_t font0;            /* the first font of the file, its size and the pixels of its digits: the unit of column widths; 0 = Calibri, 11 pt */
+  float size0;
   uint8_t digit;
+  int normal;                /* the style of the first format of the file: headers and footers look like it */
   int *shash, cshash;
   Name *names;
   int nname;

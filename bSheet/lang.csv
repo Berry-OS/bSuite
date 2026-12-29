@@ -1,0 +1,346 @@
+en,ja
+Export as Markdown...,Markdown で書き出し...
+Export as Marp slides...,Marp スライドで書き出し...
+Marp slides saved,Marp スライドを保存しました
+Marp slides,Marp スライド
+"Saved as Markdown, without charts and pictures",Markdown で保存しました（グラフと画像は含みません）
+Saved as Markdown,Markdown で保存しました
+That is too much for one table.,1 つの表にするには多すぎます。
+Copied as Markdown,Markdown でコピーしました
+Copy as Markdown,Markdown でコピー
+This sheet is protected. Data > Protect sheet removes the protection.,このシートは保護されています。「データ」の「シートの保護」で解除できます。
+Locked when protected,保護時にロック
+Unprotect sheet...,シート保護を解除...
+Protect sheet...,シートの保護...
+Protect sheet,シートの保護
+Unprotect sheet,シート保護の解除
+Format cells,セルの書式
+Row and column size,行と列のサイズ
+Insert rows and columns,行と列の挿入
+Delete rows and columns,行と列の削除
+Sort and filter,並べ替えとフィルター
+"Charts, pictures, comments",グラフ・画像・コメント
+Still allowed on the protected sheet,保護中も許可する操作
+Password (may stay empty),パスワード（空でも可）
+Password again,パスワード（確認）
+Password,パスワード
+This guards against mistakes. It does not encrypt the file.,誤操作を防ぐためのもので、ファイルは暗号化されません。
+The sheet is no longer protected,シートの保護を解除しました
+The sheet is protected,シートを保護しました
+The password is wrong.,パスワードが違います。
+The two passwords differ.,2 つのパスワードが一致しません。
+This password was set by a program in a way bSheet cannot check.,このパスワードは bSheet で確認できない方式で設定されています。
+File,ファイル
+Home,ホーム
+Insert,挿入
+Formulas,数式
+Data,データ
+View,表示
+New,新規
+Open...,開く...
+Save,保存
+Save as...,名前を付けて保存...
+Export sheet as CSV...,シートを CSV に書き出す...
+Sample: sales dashboard,サンプル: 売上ダッシュボード
+Sample: budget,サンプル: 家計簿
+Keyboard shortcuts,キーボードショートカット
+Quit,終了
+Undo,元に戻す
+Redo,やり直し
+Cut,切り取り
+Copy,コピー
+Paste,貼り付け
+Paste special,形式を選択して貼り付け
+Paste values,値の貼り付け
+Paste formulas,数式の貼り付け
+Paste formats,書式の貼り付け
+Paste transposed,行/列を入れ替えて貼り付け
+Format painter,書式のコピー
+Clipboard,クリップボード
+Font,フォント
+Alignment,配置
+Number,数値
+Styles,スタイル
+Cells,セル
+Editing,編集
+Charts,グラフ
+Tables,テーブル
+Function library,関数ライブラリ
+Names,名前
+Calculation,計算
+Sort & filter,並べ替えとフィルター
+Tools,ツール
+Window,ウィンドウ
+Zoom,ズーム
+Bold,太字
+Italic,斜体
+Underline,下線
+Strikethrough,取り消し線
+Font size,フォントサイズ
+Larger,大きく
+Smaller,小さく
+Text colour,文字の色
+Fill colour,塗りつぶしの色
+Borders,罫線
+Automatic,自動
+No fill,塗りつぶしなし
+Align left,左揃え
+Centre,中央揃え
+Align right,右揃え
+Align top,上揃え
+Align middle,上下中央揃え
+Align bottom,下揃え
+Wrap text,折り返して全体を表示
+Merge cells,セルを結合
+Indent more,インデントを増やす
+Indent less,インデントを減らす
+Number format,表示形式
+Currency,通貨
+Percent,パーセント
+Thousands separator,桁区切り
+More decimals,小数点以下を増やす
+Fewer decimals,小数点以下を減らす
+General,標準
+Accounting,会計
+Short date,短い日付
+Long date,長い日付
+Time,時刻
+Fraction,分数
+Scientific,指数
+Text,文字列
+Custom...,ユーザー定義...
+Conditional formatting,条件付き書式
+Format as table,テーブル書式
+Greater than...,指定の値より大きい...
+Less than...,指定の値より小さい...
+Between...,指定の範囲内...
+Equal to...,指定の値に等しい...
+Text contains...,文字列を含む...
+Duplicate values,重複する値
+Unique values,一意の値
+Top 10,上位 10 項目
+Bottom 10,下位 10 項目
+Above average,平均より上
+Below average,平均より下
+Formula...,数式を使用...
+Data bars,データバー
+Colour scale: green,カラースケール: 緑
+Colour scale: red to green,カラースケール: 赤から緑
+Icons,アイコンセット
+Clear rules from selection,選択範囲のルールをクリア
+Clear rules from sheet,シート全体のルールをクリア
+Insert rows above,上に行を挿入
+Insert columns left,左に列を挿入
+Insert sheet,シートを挿入
+Delete rows,行を削除
+Delete columns,列を削除
+Delete sheet,シートを削除
+Row height...,行の高さ...
+Column width...,列の幅...
+Autofit columns,列の幅を自動調整
+Autofit rows,行の高さを自動調整
+Hide rows,行を非表示
+Unhide rows,行を再表示
+Hide columns,列を非表示
+Unhide columns,列を再表示
+Format,書式
+Delete,削除
+AutoSum,オート SUM
+Average,平均
+Count,個数
+Max,最大
+Min,最小
+Sum,合計
+Clear,クリア
+Clear all,すべてクリア
+Clear contents,値と数式をクリア
+Clear formats,書式をクリア
+Find and replace,検索と置換
+Fill down,下方向へコピー
+Fill right,右方向へコピー
+Column,縦棒
+Stacked,積み上げ
+Bar,横棒
+Line chart,折れ線
+Area,面
+Pie,円
+Doughnut,ドーナツ
+Scatter,散布図
+Chart...,グラフの設定...
+Chart,グラフ
+Delete chart,グラフを削除
+Today's date,今日の日付
+Insert function,関数の挿入
+Math,数学
+Logic,論理
+Lookup,検索
+Date,日付
+Statistics,統計
+Finance,財務
+Arrays,配列
+Define name...,名前の定義...
+Define name,名前の定義
+Recalculate,再計算
+Name,名前
+Refers to,参照範囲
+Sort A to Z,昇順
+Sort Z to A,降順
+Filter,フィルター
+Clear filter,フィルターをクリア
+Remove duplicates,重複の削除
+Freeze panes,ウィンドウ枠の固定
+Freeze at selection,選択位置で固定
+Freeze top row,先頭行の固定
+Freeze first column,先頭列の固定
+Unfreeze,固定の解除
+Gridlines,目盛線
+Zoom in,拡大
+Zoom out,縮小
+Dark mode,ダークモード
+No border,枠なし
+All borders,格子
+Outside borders,外枠
+Thick outside borders,太い外枠
+Bottom border,下罫線
+Top border,上罫線
+Double bottom border,下二重罫線
+Rename...,名前の変更...
+Rename sheet,シート名の変更
+Duplicate,複製
+Move left,左へ移動
+Move right,右へ移動
+Hide,非表示
+Unhide,再表示
+Tab colour,見出しの色
+Cancel,キャンセル
+Don't save,保存しない
+Apply,適用
+Close,閉じる
+Select all,すべて選択
+(blank),(空白)
+Find,検索
+Replace,置換
+Replace all,すべて置換
+Find next,次を検索
+Title,タイトル
+Data range,データ範囲
+Legend,凡例
+Value,値
+and,から
+Up,上へ
+Save changes?,変更を保存しますか?
+Your changes will be lost if you do not save them.,保存しないと変更内容は失われます。
+This file has parts this app cannot keep:,このファイルには、このアプリで保持できない要素があります:
+They will be missing from the saved file.,保存すると、これらは失われます。
+Saved,保存しました
+Only the values of this sheet are stored in a CSV file.,CSV にはこのシートの値だけが保存されます。
+Nothing found,見つかりませんでした
+%d replaced,%d 件を置換しました
+%d rows removed,%d 行を削除しました
+The formula has an error:,数式に誤りがあります:
+This name cannot be used.,この名前は使えません。
+Select cells with data first.,先にデータのあるセルを選択してください。
+A workbook needs one visible sheet.,表示されたシートが 1 つ必要です。
+This reference is not valid.,参照が正しくありません。
+Delete this sheet?,このシートを削除しますか?
+Ready,準備完了
+Edit,編集
+Point,参照
+Pick the cells to format,書式を適用するセルを選択してください
+Untitled,無題
+Rows,行
+Colour,色
+Columns,列
+Page layout,ページ
+Objects,オブジェクト
+Picture,画像
+Link,リンク
+Comment,コメント
+Pivot table,ピボットテーブル
+Pivot tables,ピボットテーブル
+Pivot,ピボット
+Refresh all,すべて更新
+Data validation,入力規則
+Data validation...,入力規則...
+Page setup,ページ設定
+Page setup...,ページ設定...
+Set print area,印刷範囲の設定
+Clear print area,印刷範囲のクリア
+Print area set,印刷範囲を設定しました
+Print,印刷
+Print...,印刷...
+Export PDF,PDF に書き出す
+Export PDF...,PDF に書き出す...
+Delete picture,画像を削除
+Add comment...,コメントを追加...
+Edit comment...,コメントを編集...
+Delete comment,コメントを削除
+Open link,リンクを開く
+Link...,リンク...
+Table...,テーブルの設定...
+Table,テーブル
+Totals row,集計行
+Banded rows,縞模様
+Convert to range,範囲に変換
+Change pivot table...,ピボットテーブルを変更...
+Delete pivot table,ピボットテーブルを削除
+"Web address, mail address or #Sheet1!A1",Web アドレス、メールアドレス、または #Sheet1!A1
+Only web and mail addresses are opened.,開けるのは Web アドレスとメールアドレスだけです。
+Copied,コピーしました
+This works on one selection only.,この操作は 1 つの選択範囲だけに使えます。
+This would overlap another table.,ほかのテーブルと重なります。
+Any value,すべての値
+Whole number,整数
+Decimal,小数点数
+List,リスト
+Text length,文字数
+Not between,範囲外
+Stop,停止
+Warning,注意
+Information,情報
+Message,メッセージ
+When the value is not allowed,許可されない値が入力されたとき
+Hint shown at the cell,セルに表示するヒント
+"Values separated by commas, or =range",カンマ区切りの値、または =範囲
+A value is missing.,値が入力されていません。
+This is not a number or a date.,数値または日付ではありません。
+This value is not allowed in this cell.,この値はこのセルに入力できません。
+Keep this value?,この値のままにしますか?
+Portrait,縦
+Landscape,横
+Headings,行列番号
+Centre on page,中央に配置
+Margins,余白
+Narrow,狭い
+Normal,標準
+Wide,広い
+Size,大きさ
+Scale (%),倍率 (%)
+Fit to page width,幅を 1 ページに収める
+Fit to one page,全体を 1 ページに収める
+"Rows repeated on every page, such as 1:2",各ページに繰り返す行 (例 1:2)
+The scale goes from 10 to 400 %.,倍率は 10 から 400 % です。
+There is nothing to print.,印刷する内容がありません。
+That would be too many pages.,ページ数が多すぎます。
+The file could not be written.,ファイルに書き込めませんでした。
+PDF with %d pages saved,%d ページの PDF を保存しました
+%d pages: print them from the window that opens.,%d ページ: 開いた画面から印刷してください。
+The pages are in this PDF file:,ページは次の PDF にあります:
+"Pictures can be PNG, JPEG, GIF or BMP files.",画像は PNG、JPEG、GIF、BMP に対応しています。
+"The macros of this file are kept, but not run.",このファイルのマクロは保持されますが、実行はされません。
+Saved without the macros: an .xlsx file cannot hold them.,マクロを除いて保存しました (.xlsx には含められません)。
+Totals of rows,行の総計
+Totals of columns,列の総計
+Subtotals,小計
+Product,積
+Too many fields.,フィールドが多すぎます。
+Choose a field for the values.,値にするフィールドを選んでください。
+%d pivot tables refreshed,%d 件のピボットテーブルを更新しました
+The source range of the report is not valid.,元データの範囲が正しくありません。
+The report must not cover its source.,元データに重なる場所には作れません。
+A field of the report is missing in its source.,元データにないフィールドがあります。
+Choose at least one field.,フィールドを 1 つ以上選んでください。
+The filters leave no rows.,フィルターの結果、対象の行がありません。
+The report would be too large.,結果が大きすぎます。
+The report would cover another report.,ほかのピボットテーブルに重なります。
+There is other data where the report would go.,結果を置く場所にほかのデータがあります。

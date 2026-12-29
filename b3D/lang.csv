@@ -1,0 +1,934 @@
+en,ja
+Could not do that,できませんでした
+Not in edit mode,編集モードではありません
+Use “Convert to mesh” first,先に「メッシュに変換」してください
+Select a mesh object,メッシュのオブジェクトを選んでください
+Sculpt,スカルプト
+Nothing is selected,何も選ばれていません
+Add,追加
+Cannot extrude,押し出せません
+Extrude,押し出し
+Select,選択
+Box select,範囲選択
+Draw brush,ドロー
+Clay,クレイ
+Inflate,膨張
+Smooth,スムーズ
+Grab,グラブ
+Pinch,つまむ
+Flatten brush,平らに
+Crease,クリース
+bpy.py was not found,bpy.py が見つかりません
+Cannot start Python,Python を起動できません
+Python was not found (set it with the environment variable B3D_PYTHON),Python が見つかりません(環境変数 B3D_PYTHON で指定できます)
+Cannot save,保存できません
+Cancelled,中止しました
+Cannot render,レンダリングできません
+Rendering is finished,レンダリングが終わりました
+The numbered images were written,連番の画像を書き出しました
+Smoothed,なめらか
+As they are,そのまま
+None,なし
+Angle,角度
+Vertex weight,ウェイト
+Vertex group,頂点グループ
+Vertices,頂点
+Edges,辺
+Intersect,交差
+Union,合体
+Cut away,差分
+Bundle,束ねる
+Dissolve flat faces,平面を統合
+Regular,ノーマル
+Cloud,雲
+Voronoi,ボロノイ
+Wood,木目
+Marble,大理石
+Musgrave,マスグレイブ
+Stucci,化粧しっくい
+Twist,ひねり
+Bend,曲げ
+Taper,テーパー
+Stretch,伸縮
+Blocks,ブロック
+Sharp,シャープ
+Voxel,ボクセル
+Sphere,球
+Cylinder,円柱
+Box,直方体
+Tube,円筒
+Box mapping,ボックス
+Flat mapping,平ら
+Repeating,くり返し
+Extended,引き伸ばし
+Clip,切り取り
+Mirrored repeat,ミラー
+Local,ローカル
+Global,グローバル
+Object,オブジェクト
+Linear,リニア
+Closest,近いもの
+Cubic,キュービック
+Smart,スマート
+Bands,しま
+Rings,輪
+Sine,サイン
+Saw,のこぎり
+Triangle,三角
+Nishita (physical),Nishita (物理)
+Constant,一定
+Radial,放射状
+Spherical,球状
+Diagonal,斜め
+(none),(なし)
+Keyframe,キーフレーム
+View,表示
+Up,上へ
+Apply,適用
+Delete,削除
+Base colour,ベースカラー
+Metallic,メタリック
+Roughness,粗さ
+IOR,屈折率
+Alpha,アルファ
+Transmission,透過
+Coat,コート
+Coat roughness,コートの粗さ
+Scene,シーン
+Emission colour,放射の色
+Emission strength,放射の強さ
+Colour,色
+Strength,強さ
+Size,大きさ
+Fineness,細かさ
+Distortion,ゆがみ
+Colour 1,色 1
+Colour 2,色 2
+Mortar,目地
+Factor,係数
+Specular,鏡面
+Location,位置
+Rotation (quaternion),回転 (クォータニオン)
+Rotation,回転
+Scale factors,スケール
+Size %s × %s × %s m,寸法 %s × %s × %s m
+Relations and display,関係と表示
+Parent,親
+Display as,表示方法
+Textured,テクスチャ
+Wire,ワイヤー
+Bounds,境界ボックス
+Rotation order,回転の順序
+Quaternion,クォータニオン
+Hide in renders,レンダーで隠す
+Constraints,コンストレイント
+Select an object with a shape,形のあるオブジェクトを選んでください
+Add modifier,モディファイアーを追加
+New,新規
+Choose,選ぶ
+Take off,外す
+Assign to the selected faces,選択面に割り当て
+Texture,テクスチャ
+Hide nodes,ノードを隠す
+All nodes,すべてのノード
+Empties have no data,エンプティにはデータがありません
+Kind,種類
+Point lamp,ポイント
+Sun lamp,サン
+Spot lamp,スポット
+Area lamp,エリア
+Power (W),パワー (W)
+Radius,半径
+Angular size,広がり
+Blur,ぼかし
+Form,形
+Square,正方形
+Rectangle,長方形
+Circle,円
+Ellipse,楕円
+Extent,サイズ
+Size Y,サイズ Y
+Orthographic,平行投影
+Orthographic width,平行投影の幅
+Focal length (mm),焦点距離 (mm)
+Sensor (mm),センサー (mm)
+Shift X,シフト X
+Shift Y,シフト Y
+Clip start,範囲の開始
+Clip end,範囲の終了
+Depth of field,被写界深度
+Focus object,ピント対象
+Focus distance,ピント距離
+F-stop,F 値
+Match the current view,今の視点に合わせる
+Auto smooth,自動スムーズ
+Flat,フラット
+Smart unwrap,スマート展開
+Cube,立方体
+"Vertices %d, edges %d, faces %d",頂点 %d ・ 辺 %d ・ 面 %d
+Objects sharing it: %d,%d 個のオブジェクトが共有
+Shading type,シェーディング
+UV map: %s,UV は%s
+there is one,あります
+there is none,ありません
+Edit the text,文字を編集
+Justification,そろえ
+Left,左
+Centre,中央
+Right,右
+3D curve,3D カーブ
+Resolution,解像度
+Bevel depth,ベベルの深さ
+Bevel segments,ベベルの分割
+Close the ends,端を閉じる
+Convert to mesh,メッシュに変換
+World (light all around),ワールド (まわりの光)
+Single colour,単色
+Sky,空
+Image (HDRI)…,画像 (HDRI)…
+Render,レンダー
+Animation…,アニメーション…
+Method,方式
+Fine (like Cycles),きれい (Cycles 風)
+Fast,速い
+Solid shading,ソリッド
+Samples,サンプル数
+Bounces,反射の回数
+Denoise,ノイズ除去
+Transparent background,背景を透明に
+Output,出力
+Width,幅
+Height,高さ
+First frame,開始フレーム
+Last frame,終了フレーム
+Per second,毎秒
+View transform,ビュー変換
+Standard,標準
+Exposure,露出
+Gamma,ガンマ
+Rename,名前を変更
+Change value,値を変更
+Enter a number,数を入れてください
+and %d more,ほか %d 個
+Open…,開く…
+Save,保存
+Save as…,別名で保存…
+"Import (glTF, OBJ, STL, PLY, STEP, FreeCAD)…","読み込み (glTF, OBJ, STL, PLY, STEP, FreeCAD)…"
+Export…,書き出し…
+Quit,終了
+Undo,取り消し
+Redo,やり直し
+Adjust the last operation…,最後の操作を調整…
+Duplicate,複製
+Select / deselect all,すべて選択 / 解除
+Invert selection,選択を反転
+Python script…,Python スクリプト…
+MCP server (connects Claude)…,MCP サーバー (Claude とつなぐ)…
+Human (cute)…,人間 (かわいい)…
+UV sphere,UV 球
+Ico sphere,ICO 球
+Cone,円錐
+Torus,トーラス
+Plane,平面
+Grid,グリッド
+Monkey,モンキー
+Bézier curve,ベジェカーブ
+Bézier circle,ベジェ円
+Path,パス
+Text,テキスト
+Point light,ポイントライト
+Sun light,サンライト
+Spot light,スポットライト
+Area light,エリアライト
+Camera,カメラ
+Empty,エンプティ
+Move,移動
+Scale,拡大縮小
+Shade smooth,スムーズシェード
+Shade flat,フラットシェード
+Join objects,統合
+Separate loose parts,離れた部分を分ける
+Linked duplicate,リンク複製
+Set parent (the last selected),親子にする (最後に選んだものが親)
+Clear parent,親子を解除
+Move to a new collection,新しいコレクションに入れる
+Boolean…,ブーリアン…
+Apply all transforms,全トランスフォームを適用
+Apply scale,スケールを適用
+Reset the transform,トランスフォームを初期化
+Origin to the centre of the shape,原点を形の中心へ
+Shape to the origin,形を原点へ
+Insert keyframe,キーフレームを挿入
+Delete keyframe,キーフレームを削除
+Delete the whole animation,アニメーションをすべて消す
+Hide,隠す
+Show all,すべて表示
+Selection to the 3D cursor,選択を 3D カーソルへ
+Extrude one by one,個別に押し出し
+Inset faces,面を差し込む
+Bevel,ベベル
+Loop cut,ループカット
+Shrink / fatten,太らせる / 細らせる
+Subdivide,細分化
+Make edge / face,辺 / 面を作る
+Bridge edge loops,辺ループのブリッジ
+Merge…,マージ…
+Split off,分割して離す
+Separate into another object,別オブジェクトに分離
+Spin (about Z),スピン (Z まわり)
+Poke faces,面を中心で割る
+Triangulate,三角面にする
+Triangles to quads,四角面に戻す
+Make the normals consistent,面の向きをそろえる
+Flip the normals,面の向きを反転
+Smooth vertices,頂点をなめらかに
+Give thickness,厚みを付ける
+Wireframe,ワイヤーフレーム
+Symmetrise (+X → -X),対称にする (+X → -X)
+Convex hull,凸包
+Select linked,つながった部分を選択
+Grow the selection,選択を広げる
+Shrink the selection,選択を縮める
+Select at random,ランダムに選択
+Select the rims of holes,穴のふちを選択
+UV: smart unwrap,UV: スマート展開
+Merge close vertices,近い頂点をまとめる
+View through the camera,カメラから見る
+Front view,前
+Top,上
+Back view,後ろ
+Bottom,下
+Perspective,透視投影
+Zoom to the selection,選択を大きく表示
+Show everything,全体を表示
+Camera to the current view,カメラを今の視点に合わせる
+Solid view,ソリッド表示
+Material view,マテリアル表示
+Rendered view,レンダー表示
+X-ray,透過表示
+Show the grid and outlines,グリッドや枠を表示
+Side panel,サイドパネル
+3D cursor to the origin,3D カーソルを原点へ
+Render image,画像をレンダリング
+Render animation (numbered PNG)…,アニメーションをレンダリング (連番 PNG)…
+Show the result,結果を表示
+Save the result…,結果を保存…
+Stop,中止
+File,ファイル
+Edit,編集
+Mesh,メッシュ
+Operations,操作
+Close,閉じる
+Cancel,キャンセル
+Hairstyle,髪型
+Short hair,ショート
+Bob,ボブ
+Long hair,ロング
+Twin tails,ツインテール
+Ponytail,ポニーテール
+Clothes,服
+T-shirt,T シャツ
+Dress,ワンピース
+Hoodie,パーカー
+Pose,ポーズ
+Stand,立つ
+Wave hello,手を振る
+Hands up,ばんざい
+Walk,歩く
+Sit,すわる
+Expression,表情
+Smile,にっこり
+Open mouth,口をあける
+Wink,ウインク
+Gentle,おだやか
+Motion,動き
+Bounce,はずむ
+Hand on the chest,むねに手
+Both hands on the chest,両手をむねに
+Laugh,笑顔
+Beaming,にこにこ
+Shy,照れ
+Surprised,びっくり
+Trembling,ぷるぷる
+Soft smile,ほほえみ
+Casual clothes,私服
+Sailor uniform,セーラー服
+Hair,髪
+Skin,肌
+Add a cute human,かわいい人間を追加
+Original,オリジナル
+Mai,舞雪 (まい)
+Figure,キャラクター
+Body height (m),身長 (m)
+Hex (RRGGBB),16 進 (RRGGBB)
+Change colour,色を変更
+Size (m),大きさ (m)
+Divisions in X,X の分割
+Divisions in Y,Y の分割
+Vertex count,頂点の数
+Segments,分割
+Ring count,輪の数
+Radius (m),半径 (m)
+Depth (m),深さ (m)
+Lower radius (m),下の半径 (m)
+Upper radius (m),上の半径 (m)
+Major radius (m),大きい半径 (m)
+Minor radius (m),小さい半径 (m)
+Major segments,大きい円の分割
+Minor segments,小さい円の分割
+Brightness,明るさ
+Divisions,分割数
+Round-off,丸み
+Step count,段数
+Angle (radians),角度 (ラジアン)
+Times to repeat,回数
+Width (m),幅 (m)
+Distance (m),距離 (m)
+Ratio,割合
+Random seed,乱数の種
+Gap,すき間
+Axis (0=X 1=Y 2=Z),軸 (0=X 1=Y 2=Z)
+Reverse (0/1),逆向き (0/1)
+Use this in edit mode (Tab),編集モードで使います (Tab)
+There is no operation to adjust,調整できる操作がありません
+Python script (bpy),Python スクリプト (bpy)
+The script is long (%d bytes) and cannot be edited here. Run executes all of it.,長いスクリプト (%d バイト) なので、ここでは直せません。「実行」では全体を実行します。
+"Results appear here. Scripts use the bpy, bmesh and mathutils of Blender.",結果はここに出ます。Blender の bpy、bmesh、mathutils の書き方で動きます。
+Run,実行
+Open file…,ファイルを開く…
+MCP server,MCP サーバー
+Lets an AI such as Claude build and change the scene on this screen. The MCP server for Blender (blender-mcp) connects as it is.,Claude などの AI から、この画面のシーンを直接作ったり直したりできるようにします。Blender 用の MCP (blender-mcp) がそのままつながります。
+Running (127.0.0.1:%d) — stop,動作中 (127.0.0.1:%d) — 止める
+Start it,はじめる
+Whoever connects can run Python. Connections come only from this computer and end when b3D is closed.,つながった相手は Python を実行できます。このコンピューターの中からだけつながり、b3D を閉じると止まります。
+Settings of the AI (example),AI 側の設定 (例)
+Without opening the window,画面を開かずに使うとき
+claude mcp add b3d -- b3d --mcp WORK.b3d,claude mcp add b3d -- b3d --mcp 作品.b3d
+Open,開く
+Import,読み込み
+Choose a picture,画像を選ぶ
+Choose an environment image,環境画像を選ぶ
+Open script,スクリプトを開く
+Export,書き出し
+Save image,画像を保存
+Name of the numbered images,連番画像の名前
+Up one folder,上のフォルダー
+File name,ファイル名
+Untitled,名称未設定
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+Cannot import,読み込めません
+Imported %.60s,%.60s を読み込み
+Cannot open,開けません
+Saved,保存しました
+Cannot export,書き出せません
+Exported,書き出しました
+glTF binary (GLB),glTF バイナリ (GLB)
+Blender (shapes and materials),Blender (形と材質)
+STL (3D printing),STL (3D プリント)
+"3MF (3D printing, with colours)",3MF (3D プリント、色つき)
+Selection only,選択したものだけ
+Export now,書き出す
+Move (G),移動 (G)
+Rotate (R),回転 (R)
+Scale (S),拡大縮小 (S)
+3D cursor,3D カーソル
+Extrude (E),押し出し (E)
+Inset (I),差し込み (I)
+Bevel (Ctrl+B),ベベル (Ctrl+B)
+Loop cut (Ctrl+R),ループカット (Ctrl+R)
+Fatten,太らせる
+Make face (F),面を作る (F)
+Object mode,オブジェクトモード
+Edit mode,編集モード
+Sculpt mode,スカルプトモード
+Render %d × %d %s,レンダー結果 %d × %d %s
+(animation),(アニメーション)
+Vertices (1),頂点 (1)
+Edges (2),辺 (2)
+Faces (3),面 (3)
+Size %.0f (F)   Strength %.2f (Shift+F),太さ %.0f (F)　強さ %.2f (Shift+F)
+Mirrored left to right,左右対称
+Proportional editing (O),プロポーショナル編集 (O)
+Camera (0),カメラ (0)
+Perspective (5),透視投影 (5)
+Grid and outlines,グリッドや枠
+Material,マテリアル
+Side panel (N),サイドパネル (N)
+Modifiers,モディファイアー
+Data,データ
+World,ワールド
+To the start,最初へ
+Previous key,前のキー
+Play (Space),再生 (Space)
+Next key,次のキー
+To the end,最後へ
+Automatic keys,自動キー
+Insert keyframe (I),キーフレームを挿入 (I)
+Inset tool,差し込み
+Slide,スライド
+Brush size,ブラシの太さ
+Brush strength,ブラシの強さ
+Rendering %d / %d %.0f%%,レンダリング中 %d / %d 枚目 %.0f%%
+Rendering %.0f%%   Esc closes the result,レンダリング中 %.0f%%　Esc で結果を閉じる
+axis,軸
+typed:,　入力:
+"X / Y / Z for the axis, digits for the value, Ctrl for steps, click to confirm, right-click to cancel",X / Y / Z で軸、数字で値、Ctrl で刻み、クリックで決定、右クリックで中止
+"Wheel for the number of cuts, click to confirm, right-click to cancel",ホイールで本数、クリックで決定、右クリックで中止
+"Click to confirm, right-click to cancel",クリックで決定、右クリックで中止
+%s   vertices %d / %d   edges %d   faces %d,%s　頂点 %d / %d　辺 %d　面 %d
+%s%sobjects %d / %d   vertices %d   faces %d,%s%sオブジェクト %d / %d　頂点 %d　面 %d
+● MCP waiting :%d,　● MCP 待機中 :%d
+There is no keyframe here,ここにキーフレームはありません
+Select an object,オブジェクトを選んでください
+Deleted,削除しました
+"Set keys for location, rotation and scale",位置・回転・スケールのキーを入れました
+Rename…,名前を変更…
+Zoom to it,大きく表示
+New material,新しいマテリアル
+Difference (subtract the selection),差分 (選択を引く)
+"First select the other mesh, then the one to keep (Shift+click)",まず相手を、最後に残すメッシュを選んでください (Shift+クリック)
+Boolean,ブーリアン
+Python 3 is needed. Get it from https://www.python.org/ or elsewhere. Its place can also be set with the environment variable B3D_PYTHON.,Python 3 が必要です。https://www.python.org/ などから入れてください。場所は環境変数 B3D_PYTHON でも指定できます。
+Error\n%s\n%s,エラー\n%s\n%s
+Python cannot be used,Python を使えません
+Running…,実行中…
+Name,名前
+Human added,人間を追加
+Press Space or ▶ to play,スペースキーか ▶ で動きます
+Change text,文字を変更
+A file with this name exists. Press Save once more to overwrite it,同じ名前のファイルがあります。上書きするには、もう一度「保存」を押してください
+Faces,面
+Only faces,面だけ
+Dissolve vertices,頂点を溶かす
+Dissolve edges,辺を溶かす
+Dissolve faces,面を溶かす
+Merge flat areas,平らな部分をまとめる
+At the centre,中心に
+At the 3D cursor,3D カーソルに
+By connected parts,つながりごとに
+Separate,分離
+Move to the cursor,カーソルへ移動
+To collection,コレクションへ
+Starting the MCP server…,MCP サーバーを始めています…
+Display mode,表示の切り替え
+Add constraint,コンストレイントを追加
+Apply modifier,モディファイアーを適用
+Choose material,マテリアルを選択
+Remove material,マテリアルを外す
+Assign material,マテリアルを割り当て
+Image…,画像…
+Cannot open the image,画像を開けません
+Image texture,画像テクスチャ
+There is no UV map. Unwrap on the Data tab,UV がありません。データのタブで展開してください
+World: sky,ワールド: 空
+World: image,ワールド: 画像
+There is no camera (Add → Camera),カメラがありません (追加 → カメラ)
+Match the camera to the view,カメラを視点に合わせる
+Already rendering,レンダリング中です
+There is no result yet (F12),まだ結果がありません (F12)
+Image saved,画像を保存しました
+Brush,ブラシ
+Script,スクリプト
+Another rendering is running,ほかのレンダリングが進行中です
+Put #### into the name for numbered images (e.g. cut_####.png),連番の出力名には #### を入れてください (例 cut_####.png)
+Cannot write the image: %s,画像を書き込めません: %s
+Error,エラー
+Finished,終わりました
+The script has finished,スクリプトが終わりました
+An error occurred in the script,スクリプトでエラーが起きました
+Python has ended,Python が終了しました
+Error\n%s,エラー\n%s
+Python ended early,Python が途中で終了しました
+Cannot open: %s,開けません: %s
+Python script,Python スクリプト
+"b3d [WORK.b3d]               (also opens blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad)\nb3d --convert IN OUT...     (b3d glb gltf blend fbx obj stl ply 3mf dae off; png is rendered)\n  --frame N  --samples N  --size WxH      settings for png\n  --frames FIRST-LAST       numbered png (#### in the name becomes the number); faster than one by one\n  --alone                   compute every frame from scratch, without reusing light of the previous one\n  --device cpu|gpu|auto     what renders (normally auto: also the GPU if OpenGL 4.3 is there)\n  --threads N               CPU threads (normally the real cores for numbered images, all for a single one)\nb3d --info WORK.b3d         contents as JSON\nb3d --python SCRIPT.py [WORK.b3d] [--save OUT] [-- ARGUMENTS...]    run a bpy script without a window\nb3d --mcp [WORK.b3d]        MCP server on standard input and output (no window)\nb3d --serve [PORT] [WORK.b3d]   server for blender-mcp (no window, only 127.0.0.1, normally 9876)\nb3d --shot OUT.png [WORK.b3d]",b3d [作品.b3d]              (blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad も開けます)\nb3d --convert 入力 出力...   (b3d glb gltf blend fbx obj stl ply 3mf dae off、png はレンダリング)\n  --frame 番号  --samples 数  --size 幅x高さ      png の設定\n  --frames 開始-終了       連番の png (出力名の #### が番号になる)。1 枚ずつ描くより速い\n  --alone                  連番でも前のコマの光を使い回さず、1 枚ずつ最初から計算する\n  --device cpu|gpu|auto    描画に使うもの (普通は auto: OpenGL 4.3 が使えれば GPU も使う)\n  --threads 本数           CPU のスレッド数 (普通は連番なら実コアの数、1 枚なら全部)\nb3d --info 作品.b3d         中身を JSON で出力\nb3d --python 台本.py [作品.b3d] [--save 出力] [-- 台本への引数...]    bpy のスクリプトを画面なしで実行\nb3d --mcp [作品.b3d]        標準入出力の MCP サーバー (画面なし)\nb3d --serve [ポート] [作品.b3d]   blender-mcp がつながるサーバー (画面なし、127.0.0.1 だけ、普通は 9876)\nb3d --shot 画面.png [作品.b3d]
+Write --frames as in 1-96,--frames は 1-96 のように指定してください
+Unknown option: %s,知らないオプションです: %s
+No file given (--help),ファイルを指定してください (--help)
+There is nothing in it,何も入っていません
+Python cannot be used here,ここでは Python を使えません
+Not valid JSON (character %zu),JSON として読めません (%zu 文字目)
+"Select 2 or more vertices, or a closed row of edges",頂点を 2 つ以上、または閉じた辺のならびを選んでください
+There are no faces,面がありません
+There are no points that make a solid,立体になる点がありません
+There is no closed shape,閉じた形がありません
+There are no edges to cut,切る辺がありません
+Select faces,面を選んでください
+Select edges between faces,面にはさまれた辺を選んでください
+Select edges,辺を選んでください
+Vertices merged: %d,%d 個の頂点を結合しました
+Select 2 rows of edges,辺のならびを 2 組選んでください
+The matrix is missing,行列がありません
+Select 2 vertices of the same face that are not neighbours,同じ面の、となり合わない 2 つの頂点を選んでください
+Unknown operation: %s,知らない操作です: %s
+Subdivision,サブディビジョン
+Viewport,ビューポート
+Target,対象
+Join by distance,結合
+Merge distance,結合距離
+Bisect X,二等分 X
+Bisect Y,二等分 Y
+Bisect Z,二等分 Z
+Clip at the mirror,クリップ
+Array,配列
+How many,数
+Relative,相対
+Relative X,相対 X
+Relative Y,相対 Y
+Relative Z,相対 Z
+Constant X,一定 X
+Constant Y,一定 Y
+Constant Z,一定 Z
+Affected edges,対象の辺
+Prevent overlap,重なり防止
+Solidify,厚み付け
+Wall thickness,厚み
+Offset,オフセット
+Even,均一
+Rim,ふち
+Only the rim,ふちだけ
+Boolean operation,演算
+Decimate,ポリゴン数削減
+How,方法
+Share,比率
+Triangulation,三角面化
+Minimum vertices,最小頂点数
+Iterations,繰り返し
+Displace,ディスプレイス
+Mid level,中間レベル
+Direction,方向
+Texture pattern,模様
+Coordinates,座標
+Simple deform,シンプル変形
+Lower limit,下限
+Upper limit,上限
+Screw,スクリュー
+Advance,送り
+Weld,溶接
+Distance,距離
+Remesh,リメッシュ
+Remove the original faces,元の面を消す
+Cast,キャスト
+Range,範囲
+Wave,波
+Narrowness,細さ
+Speed,速さ
+Start,開始
+Edge split,辺分離
+By angle,角度で
+By sharp edges,シャープで
+Curve deform,カーブ変形
+Curve,カーブ
+Shrinkwrap,シュリンクラップ
+Swinging cloth and hair,布と髪の揺れ
+Stiffness,形を保つ力
+Damping,減衰
+Gravity,重力
+Air,空気
+Wind X,風 X
+Wind Y,風 Y
+Wind Z,風 Z
+Gusts,風のむら
+Fixed above,固定する高さ
+Free below,自由になる高さ
+Fix the lower end,下も固定
+Collide with the body,体に当てる
+Collide closely with the body,体にぴったり当てる
+Track to,トラック
+Axis to point,向ける軸
+Influence,影響
+Damped track,減衰トラック
+Copy location,位置コピー
+Copy rotation,回転コピー
+Copy scale,拡縮コピー
+Follow path,パスに追従
+Position 0-1,位置 0-1
+Fixed position,位置を固定
+Follow the direction,向きも
+Material output,マテリアル出力
+World output,ワールド出力
+Emission,放射
+Background,背景
+Diffuse,ディフューズ
+Glossy,光沢
+Glass,グラス
+Refraction,屈折
+Translucent,半透明
+Mix shader,シェーダーミックス
+Add shader,シェーダー加算
+Interpolation,補間
+Out of range,範囲外
+Projection,投影
+Read as data,数値として読む
+Environment texture,環境テクスチャ
+Sun elevation,太陽の高さ
+Sun direction,太陽の向き
+Sun strength,太陽の強さ
+Draw the sun,太陽を描く
+Sun size,太陽の大きさ
+Noise,ノイズ
+Dimensions,次元
+Normalise,正規化
+Feature,特徴
+Orientation,向き
+Ring axis,輪の軸
+Checker,チェッカー
+Gradient,グラデーション
+Bricks,れんが
+Row shift,ずれ
+Magic,マジック
+Depth,深さ
+White noise,ホワイトノイズ
+Texture coordinate,テクスチャ座標
+UV map,UV マップ
+Mapping,マッピング
+Colour ramp,カラーランプ
+Mix,ミックス
+Data type,型
+Blending,合成
+Clamp the factor,係数を制限
+Clamp the result,結果を制限
+Colour mix,カラーミックス
+Clamp,制限
+Arithmetic,数式
+Vector math,ベクトル演算
+Map range,範囲マッピング
+Clamp range,範囲制限
+Value,値
+RGB to grey,RGB を白黒に
+Separate XYZ,XYZ 分離
+Combine XYZ,XYZ 合成
+Separate colour,カラー分離
+Combine colour,カラー合成
+Separate RGB,RGB 分離
+Combine RGB,RGB 合成
+Hue/saturation,色相/彩度
+Invert,反転
+Bright/contrast,明るさ/コントラスト
+RGB curves,RGB カーブ
+Blackbody,黒体
+Bump,バンプ
+Normal map,ノーマルマップ
+Space,空間
+Displacement,ディスプレイスメント
+Fresnel,フレネル
+Layer weight,レイヤーウェイト
+Geometry,ジオメトリ
+Object info,オブジェクト情報
+Colour attribute,カラー属性
+Attribute,属性
+Light path,ライトパス
+Reroute,リルート
+Cannot open the image: %s,画像を開けません: %s
+Not an image: %s,画像として読めません: %s
+The boolean failed,ブーリアンに失敗しました
+Not scene data,シーンのデータではありません
+"pose: %s must be one of: t, a, stand, wave, chest, sit","pose: %s は次のどれかです: t, a, stand, wave, chest, sit"
+bones missing in pose:,pose に無い骨:
+Lines,線
+The VRM has no shapes,VRM に形がありません
+Cannot be read as glTF,glTF として読めません
+The glTF is empty,glTF に何も入っていません
+There are no shapes in it,形が入っていません
+"Objects that are not faces, such as curves and text, not read: %u",曲線や文字など、面でない %u 個は読み込んでいません
+Cannot open the file: %s,ファイルを開けません: %s
+Not a VRoid Studio file: %s,VRoid Studio のファイルではありません: %s
+The file name is too long,ファイル名が長すぎます
+Shapes cannot be taken from a .vroid file. Export it as VRM with VRoid Studio and put it next to this file with the same name (extension .vrm),.vroid からは形を取り出せません。VRoid Studio で VRM に書き出し、同じ名前 (拡張子 .vrm) で隣に置くと開けます
+"Opened the .vrm next to it, exported by VRoid Studio",VRoid Studio が書き出した隣の .vrm を開きました
+There is no shape that can be read,読み込める形がありません
+The file is damaged: %s,ファイルが壊れています: %s
+This format is not supported: .%s,この形式には対応していません: .%s
+Not a b3D file,b3D のファイルではありません
+Cannot write: %s,書き込めません: %s
+There is nothing to export,書き出すものがありません
+Out of memory,メモリーが足りません
+This format cannot be written: .%s (glb gltf obj stl ply off 3mf fbx dae blend b3d),この形式では書き出せません: .%s (glb gltf obj stl ply off 3mf fbx dae blend b3d)
+%s: %s must be one of: %s,%s: %s は次のどれかです: %s
+This kind cannot be added: %s,この種類は追加できません: %s
+There is no camera,カメラがありません
+This shape cannot be made,この形は作れません
+The object has no shape,形のないオブジェクトです
+There is no mesh,メッシュがありません
+There is no image,画像がありません
+No object is selected,オブジェクトが選ばれていません
+Select a mesh,メッシュを選んでください
+The parents would form a circle,親子の関係が輪になります
+There is no modifier: %s,モディファイアがありません: %s
+Convert it to a mesh first,先にメッシュに変えてください
+There is nothing to separate,分けるものがありません
+Choose a flat face,平らな面を選んでください
+Drawing title,名称
+Drawing number,図番
+This does not seem to be a %s file,%s 形式のファイルではないようです
+This %s file uses a compression or feature that is not supported,この %s ファイルが使っている圧縮や機能には対応していません
+The %s file seems to be damaged,%s ファイルが壊れているようです
+Could not export,書き出せませんでした
+Cannot write %s,%s に書き込めません
+Put the axis on the plane of the profile,回転軸は輪郭と同じ平面に置いてください
+The profile crosses the axis,輪郭が回転軸をまたいでいます
+The path has a corner that is too sharp,経路の折れ角が急すぎます
+The path bends too tightly for the profile,経路の曲がりが輪郭に対してきつすぎます
+The sections at the start and end do not match on this path,この経路では始点と終点の断面が合いません
+This edge belongs to a shape that is not closed,閉じていない形のエッジです
+Edges that are partly convex and partly concave cannot be rounded,凸と凹が混ざったエッジは丸められません
+Choose edges,エッジを選んでください
+The radius is too large,半径が大きすぎます
+The chamfer is too large,面取りが大きすぎます
+No shape is possible with this radius,この半径では形を作れません
+The thickness is too large,厚みが大きすぎます
+%s refers to itself,%s が自分自身を参照しています
+Cannot read the expression: %s,式が読めません: %s
+There is no name %s,%s という名前はありません
+A bracket is not closed,括弧が閉じていません
+%sThe expression ends too early,%s式が途中で終わっています
+Division by 0,0 で割っています
+The expression is nested too deeply,式が深すぎます
+There is no value,値がありません
+This value cannot be calculated,計算できない値です
+This is not a length,長さになりません
+Body%d,ボディ%d
+The flat face of the profile was not found,輪郭の平らな面が見つかりません
+The sketch of the profile was not found,輪郭のスケッチが見つかりません
+The selected profile no longer exists,選んだ輪郭がなくなりました
+There is no closed profile,閉じた輪郭がありません
+Choose a profile,輪郭を選んでください
+The path is not connected,経路がつながっていません
+Choose a path,経路を選んでください
+The shape could not be closed. Change the dimensions slightly,形を閉じられませんでした。寸法を少し変えてください
+It touches no body,どのボディにも当たっていません
+Threads can be made on cylindrical faces,ねじ山は円筒の面に作れます
+A pitch of %g is too large for this diameter,この太さにはピッチ %g が大きすぎます
+The length must be greater than 0,長さは 0 より大きくしてください
+Too short for a thread,ねじ山には短すぎます
+Too many turns,ねじ山が多すぎます
+Choose a straight edge at the rim of the sheet,板の縁のまっすぐなエッジを選んでください
+The angle can be up to 180 and the bend radius must be greater than 0,角度は 180 まで、曲げ半径は 0 より大きくしてください
+The length is shorter than the bend,長さが曲げの大きさより短くなっています
+The gaps are longer than the edge,余白がエッジより長くなっています
+No bend is connected to this face,この面につながる曲げがありません
+The flat shape could not be closed,展開した形を閉じられませんでした
+t%.4g  bends: %d,t%.4g  曲げ %d
+The part has no parameter %.40s,部品に %.40s というパラメーターはありません
+%.40s in the part: %.90s,部品の中の %.40s: %.90s
+The part has no solid,部品に立体がありません
+Write parameters as NAME=VALUE;,パラメーターは 名前=値; の形で書いてください
+Choose what it is to meet,合わせる相手を選んでください
+Choose the face or edge that moves,動かす側の面かエッジを選んでください
+"The faces or edges to mate were not found (planes, cylinders, circles and lines can be used)",合わせる面やエッジが見つかりません (平面、円筒、円、直線が使えます)
+These 2 are already connected,この 2 つはすでにつながっています
+The moving side is already fixed to the origin. Swap the two,動かす側はすでに原点に固定されています。左右を入れ替えてください
+Cannot read the part file %.100s,部品のファイル %.100s を読めません
+The model of the part is missing%.0s,部品のモデルがありません%.0s
+The plane of the sketch was not found,スケッチの平面が見つかりません
+Dimension: %s,寸法: %s
+Constraints contradict each other (%d),拘束が矛盾しています (%d)
+The distance is 0,距離が 0 です
+The draft angle is too large,勾配が大きすぎます
+Choose the axis,回転軸を選んでください
+The angle can be up to 360,角度は 360 までです
+This profile cannot be revolved,回転できない輪郭です
+The plane of the profile is parallel to the start of the path,輪郭の平面が経路の始まりと平行です
+Cannot sweep,スイープできません
+Choose 2 or more profiles,輪郭を 2 つ以上選んでください
+These profiles cannot be lofted,この輪郭の組ではロフトできません
+The plane was not found,平面が見つかりません
+Sizes must be greater than 0,大きさは 0 より大きくしてください
+The section is larger than the centre,断面が中心より大きくなっています
+The sketch of the positions was not found,位置のスケッチが見つかりません
+The positions of the holes were not found,穴の位置が見つかりません
+Choose the positions of the holes,穴の位置を選んでください
+The selected edges no longer exist,選んだエッジがなくなりました
+This shape gives no closed result. Change the radius,この形では閉じた結果になりません。半径を変えてください
+The thickness must be greater than 0,厚みは 0 より大きくしてください
+The selected faces no longer exist,選んだ面がなくなりました
+"Choose faces to open, or a body",開ける面かボディを選んでください
+Choose the target body,対象のボディを選んでください
+Nothing would be left,何も残りません
+Choose the tool bodies,工具のボディを選んでください
+Choose the mirror plane,対称面を選んでください
+Choose the direction,方向を選んでください
+Choose an axis,軸を選んでください
+Choose direction 2,方向 2 を選んでください
+The number can be from 1 to 1000,個数は 1 から 1000 までです
+%s cannot be repeated,%sは繰り返せません
+This feature,そのフィーチャ
+The original body was not found,元のボディが見つかりません
+Choose the original body or feature,元のボディかフィーチャを選んでください
+The scale must be greater than 0,倍率は 0 より大きくしてください
+The rotation axis was not found,回転軸が見つかりません
+Choose a body,ボディを選んでください
+Choose the plane to split with,分割する平面を選んでください
+The plane does not cross the body,平面がボディを横切っていません
+Choose the reference plane,基準の平面を選んでください
+The axis to tilt about was not found,傾ける軸が見つかりません
+The cylindrical face was not found,円筒の面が見つかりません
+Choose a cylindrical face,円筒の面を選んでください
+Sheet thickness and bend radius must be greater than 0,板厚と曲げ半径は 0 より大きくしてください
+The width must be greater than 0,幅は 0 より大きくしてください
+The bends do not fit into the lines,曲げが線の長さに入りません
+Choose the edges at the rim of the sheet,板の縁のエッジを選んでください
+Choose the flat face that stays,動かさない平らな面を選んでください
+The K factor can be from 0 to 1,K 係数は 0 から 1 までです
+The shape is not closed (open edges: %d). It can only be shown and exported,閉じていない形です (開いたエッジ %d)。表示と書き出しだけに使えます
+Line %d: %s,%d 行目: %s
+Not a bCad file,bCad のファイルではありません
+This file was made by a newer bCad,新しい版の bCad のファイルです
+This word cannot be used in a drawing: %.40s,図面で使えない言葉です: %.40s
+A dimension refers to an edge or a point,寸法の相手は edge か point です
+drawing has no %.40s,drawing に %.40s はありません
+This parameter name cannot be used: %.40s,使えないパラメーター名です: %.40s
+Unknown word: %.40s,知らない言葉です: %.40s
+Numbers go from 1 to 1048575,番号は 1 から 1048575 までです
+The number %u is used twice,番号 %u が重なっています
+The number of a vertex is out of range,頂点の番号が範囲の外です
+The number of a face is out of range,面の番号が範囲の外です
+The items of constraint %s do not match,%s 拘束の相手が合いません
+%s must be one of %s,%s は %s のどれかです
+%s cannot use this reference: %.40s,%s には使えない参照です: %.40s
+Unknown constraint: %.40s,知らない拘束です: %.40s
+%s does not exist yet,%s はまだありません
+The dimension has no value,寸法の値がありません
+Unknown word in a sketch: %.40s,スケッチの中で知らない言葉です: %.40s
+Point %d does not exist yet,点 %d はまだありません
+%s has too few points,%s の点が足りません
+%s has no size,%s の大きさがありません
+%s has no %.40s,%s に %.40s はありません
+The file is empty,空のファイルです
+end is missing,end がありません
+Cannot open %s,%s を開けません
+depth %s,深さ %s
+counterbore Ø%s,座ぐり Ø%s
+countersink Ø%s,皿 Ø%s
+length %s,長さ %s
+(tap drill Ø%s%.40s),(下穴 Ø%s%.40s)
+Untitled drawing,無題
+Date,日付
+Drawing scale,尺度
+Mass (%g g/cm³),質量 (%g g/cm³)
+Unit,単位
+sheet t%s,板厚 t%s
+There is no sketch to export,書き出すスケッチがありません
+There is no body to export,書き出すボディがありません
+These can be written: step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad,書き出せるのは step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad です
+Finely divided bodies written as triangles (STEP AP242) instead of faces: %d,細かい %d 個は、面ではなく三角形の集まり (STEP AP242) で書き出しました
+Not a STEP file,STEP のファイルではありません
+No solid was found,立体が見つかりません
+Faces that could not be read: %d,読めない面が %d 枚ありました
+Not a FreeCAD file,FreeCAD のファイルではありません
+The shape data could not be read,形状のデータを読めませんでした
+%sParts that could not be read: %d,%s読めない部品が %d 個ありました
+.,。
+"%sObjects hidden in FreeCAD, not read: %d",%sFreeCAD で隠してある %d 個は読み込んでいません
+"Hidden objects, not read: %u",隠してある %u 個は読み込んでいません
+Subdivisions not applied: %u,%u 個の細分割は適用していません
+Left out because there are too many: %d,多すぎるため %d 個を省きました
+"No lines, circles, arcs or polylines were found",線、円、円弧、ポリラインが見つかりません
+No BRep solid was found,BRep の立体が見つかりません
+These can be read: bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf,読み込めるのは bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf です
+No shape was found,形が見つかりません
+Axis,軸
+Up axis,上

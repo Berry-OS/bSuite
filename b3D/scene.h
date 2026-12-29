@@ -42,6 +42,7 @@ typedef struct PMesh {
   V2 *uv;                                   /* per corner, or NULL */
   float *col;                               /* 4 per corner, or NULL */
   Ed *e;
+  struct PMesh *from;                       /* whose arrays these are, all but v; NULL: its own.  Only what data_own or pm_copy gives may be changed */
 } PMesh;
 PMesh *pm_new(void);
 PMesh *pm_copy(const PMesh *m);
@@ -264,5 +265,6 @@ Render *render_open(Scene *s, const J *arg, char *err, size_t cap);        /* th
 int    render_close(Render *r, const J *arg, Buf *out, char *err, size_t cap);
 int    png_save(const char *path, const unsigned char *rgba, int w, int h);
 double clock_s(void);
+void   side_by_side(void (*f)(void *, int), void *p, int n);    /* f for 0 to n - 1, in all threads */
 void   mat_preview(Scene *s, const Mtl *m, V3 p, V3 n, V2 uv, float col[4], float *metal, float *rough, float emit[3]);
 #endif

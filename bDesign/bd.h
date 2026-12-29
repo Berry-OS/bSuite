@@ -572,7 +572,6 @@ typedef struct BdEd {
   char path[1024];
   int dirty;
   uint32_t rev;           /* rev: anything visible changed */
-  int lang;                                           /* 0 ja, 1 en */
   /* history */
   struct {
     BdDoc *d;
@@ -681,7 +680,7 @@ int bd_arg(const BdArgs *a, const char *key, char *out, size_t cap);
 double bd_arg_num(const BdArgs *a, const char *key, double def);
 int bd_arg_int(const BdArgs *a, const char *key, int def);
 typedef struct {
-  const char *id, *ja, *en, *key;  /* key: "Ctrl+Shift+S" */
+  const char *id, *en, *key;  /* key: "Ctrl+Shift+S" */
   int flags;
   int (*run)(BdEd *ed, const BdArgs *a);              /* 1: did something */
 } BdCommand;

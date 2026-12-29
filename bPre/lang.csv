@@ -1,0 +1,575 @@
+en,ja
+About bPre,bPre について
+Click to add notes,クリックしてノートを入力
+Hide,非表示
+(hidden),(非表示)
+Clipboard,クリップボード
+Paste,貼り付け
+Cut,切り取り
+Copy,コピー
+Slides,スライド
+New slide,新しいスライド
+Layout,レイアウト
+Duplicate,複製
+Reset,リセット
+Font,フォント
+Paragraph,段落
+Line spacing,行間
+Text position,文字の配置
+Shapes,図形
+Arrangement,配置
+Editing,編集
+Find and replace,検索と置換
+Tables and charts,表とグラフ
+Table,表
+Charts,グラフ
+Illustrations,図
+Picture,画像
+Lines and arrows,線と矢印
+Text,テキスト
+Text box,テキスト ボックス
+Symbol,記号
+Date,日付
+Footer and number,フッターと番号
+Link,リンク
+Tools,ツール
+Select,選択
+Pen,ペン
+Highlighter,蛍光ペン
+Eraser,消しゴム
+Pen settings,ペンの設定
+Colour,色
+Thickness,太さ
+Theme,テーマ
+Variants,変更
+Slide size,スライドのサイズ
+Background,背景
+Theme fonts,テーマのフォント
+Transitions,画面切り替え
+None,なし
+Fade,フェード
+Push,プッシュ
+Wipe,ワイプ
+Cover,カバー
+Uncover,アンカバー
+Split effect,スプリット
+Zoom effect,ズーム
+Dissolve,ディゾルブ
+Blinds,ブラインド
+Clock,時計
+Transform,変形
+Timing,タイミング
+Direction,方向
+Duration,時間
+On click,クリックで進む
+After a time,自動で進む
+Apply,適用
+Apply to all,すべてに適用
+Preview,プレビュー
+Add,追加
+Entrance,開始
+Emphasis,強調
+Exit,終了
+By paragraph,段落ごと
+Start when,開始のきっかけ
+Delay,遅れ
+Sequence,順序
+Move earlier,前へ
+Move later,後へ
+Check,確認
+Delete,削除
+Effect list,一覧
+From the beginning,最初から
+From this slide,このスライドから
+Presenter view,発表者ビュー
+Options,設定
+Hidden slide,非表示スライド
+View,表示
+Normal,標準
+All slides,スライド一覧
+Panes,パネル
+Thumbnails,縮小表示
+Notes,ノート
+Animations,アニメーション
+Aids,補助
+Centre guides,中央のガイド
+Snap to objects,位置をそろえる
+Zoom,倍率
+Zoom in,拡大
+Zoom out,縮小
+Fit window,画面に合わせる
+Styles,スタイル
+Fill,塗りつぶし
+Outline,枠線
+Line type,線の種類
+Arrow,矢印
+Shadow,影
+Change shape,形を変更
+Adjust picture,画像の調整
+Stacking,重なり
+Align,整列
+Rotate,回転
+Group,グループ化
+Undo grouping,解除
+Size,大きさ
+Position and size,位置とサイズ
+Insert,挿入
+Row above,上に行
+Column left,左に列
+Row below,下に行
+Column right,右に列
+Rows,行
+Columns,列
+Merge,結合
+Merge right,右と結合
+Merge down,下と結合
+Design,デザイン
+Cell colour,セルの色
+Table styles,表のスタイル
+Header row,見出し行
+Banded rows,縞模様
+Data,データ
+Edit data,データの編集
+Change type,種類の変更
+Elements,要素
+Title,タイトル
+Legend,凡例
+Data labels,データ ラベル
+Gridlines,目盛線
+Home,ホーム
+Draw,描画
+Slide show,スライド ショー
+Shape format,図形の書式
+Automatic (the original colours),自動 (元の色に戻す)
+Back to the theme background,テーマの背景に戻す
+More colours…,その他の色…
+Gradient and opacity…,グラデーションと透明度…
+Fill with a picture…,画像で塗りつぶす…
+Apply to all slides,すべてのスライドに適用
+Basic shapes,基本図形
+Stars and ribbons,星とリボン
+Callouts,吹き出し
+Flowchart,フローチャート
+Brackets and maths,かっこと数式
+Line,線
+Appear,アピール
+Fly in,スライドイン
+Float in,フロート
+Spin,スピン
+Pulse,パルス
+To the left,左へ
+Upwards,上へ
+To the right,右へ
+Downwards,下へ
+Clustered column,集合縦棒
+Stacked column,積み上げ縦棒
+Bar,横棒
+Line chart,折れ線
+Area,面
+Pie,円
+Doughnut,ドーナツ
+Heading font (theme),見出しのフォント (テーマ)
+Body font (theme),本文のフォント (テーマ)
+%g lines,%g 行
+No space before paragraphs,段落前の間隔なし
+6 pt before paragraphs,段落前 6 pt
+12 pt before paragraphs,段落前 12 pt
+24 pt before paragraphs,段落前 24 pt
+Align top,上揃え
+Middle,上下中央
+Align bottom,下揃え
+Horizontal text,横書き
+Turned 90° right,右へ 90 度回転
+Turned 90° left,左へ 90 度回転
+Vertical Japanese text,縦書き
+No automatic fitting,自動調整なし
+Shrink on overflow,あふれたら縮小
+Fit shape to text,図形を文字に合わせる
+1 column,1 段
+2 columns,2 段
+3 columns,3 段
+Bring to Front,最前面へ
+Bring Forward,前面へ
+Send Backward,背面へ
+Send to Back,最背面へ
+Ungroup,グループ解除
+Align left,左揃え
+Align centres,左右中央
+Align right,右揃え
+Space evenly across,左右に等間隔
+Space evenly down,上下に等間隔
+90° right,右へ 90 度
+90° left,左へ 90 度
+Mirror left to right,左右反転
+Mirror top to bottom,上下反転
+Solid line,実線
+Dashes,破線
+Dots,点線
+Dash and dot,一点鎖線
+Long dashes,長い破線
+Open arrow,開いた矢印
+Sharp arrow,鋭い矢印
+Disc,丸
+Diamond,ひし形
+Start point,始点
+End point,終点
+Small shadow,小さい影
+Medium shadow,ふつうの影
+Large shadow,大きい影
+Shadow at the lower right,右下の影
+Borders only,罫線だけ
+Accent 1,アクセント 1
+Accent 2,アクセント 2
+Accent 3,アクセント 3
+Accent 4,アクセント 4
+Accent 5,アクセント 5
+Accent 6,アクセント 6
+Wide (16:9),ワイド (16:9)
+Standard (4:3),標準 (4:3)
+Wide (16:10),ワイド (16:10)
+A4 Landscape,A4 横
+A4 portrait,A4 縦
+Square,正方形
+Custom…,ユーザー設定…
+%g s,%g 秒
+Do not advance by time,自動では進まない
+Advance at once,すぐに進む
+After %d s,%d 秒後
+Fly out,スライドアウト
+Transparency,半透明
+On a click,クリック時
+With the previous one,直前の動作と同時
+After the previous one,直前の動作の後
+New  %sN,新規作成  %sN
+Open…  %sO,開く…  %sO
+Save  %sS,上書き保存  %sS
+Export as PDF…  %sP,PDF に書き出す…  %sP
+Open the sample,サンプルを開く
+Save as (.pptx)…,名前を付けて保存 (.pptx)…
+Export as PDF with notes…,ノート付き PDF に書き出す…
+Save this slide as a picture (.png)…,このスライドを画像で保存 (.png)…
+Save the outline (.txt)…,アウトラインを保存 (.txt)…
+Title…,タイトル…
+Duplicate slide,スライドの複製
+Delete slide,スライドの削除
+Present from this slide,このスライドから開始
+Edit text,テキストの編集
+Insert rows above,上に行を挿入
+Insert Row Below,下に行を挿入
+Insert columns left,左に列を挿入
+Insert Column Right,右に列を挿入
+Delete rows,行を削除
+Delete columns,列を削除
+Edit data…,データの編集…
+Adjust picture…,画像の調整…
+Link…,リンク…
+Position and size…,位置とサイズ…
+Alt text…,代替テキスト…
+Select all,すべて選択
+Background colour…,背景の色…
+Cancel,キャンセル
+Chart data,グラフのデータ
+"The first row holds the names of the series, the first column those of the items. You can also paste a range copied from a spreadsheet.",1 行目は系列の名前、1 列目は項目の名前です。表計算ソフトの範囲をコピーして貼り付けることもできます。
+Add row,行を追加
+Add column,列を追加
+Series %d,系列 %d
+Item %d,項目 %d
+On,あり
+Insert table,表の挿入
+Row count,行数
+Column count,列数
+Select a shape or text,図形か文字を選択してください
+Address (URL) or slide number (e.g. #3),アドレス (URL)、またはスライド番号 (例: #3)
+Remove link,リンクを解除
+Footer and slide number,フッターとスライド番号
+Slide number,スライド番号
+Today's date,今日の日付
+Footer text (empty = not shown),フッターの文字 (空欄なら表示しません)
+Show on title slides,タイトル スライドへの表示
+Slide size (cm),スライドのサイズ (cm)
+Width,幅
+Height,高さ
+Title of the presentation,プレゼンテーションのタイトル
+Used in the information of the file and of PDFs,ファイルと PDF の情報に使われます
+Select a shape,図形を選択してください
+Position and size (cm),位置とサイズ (cm)
+Left,左
+Top,上
+Rotation (degrees),回転 (度)
+Solid,単色
+Linear,線形
+Radial,放射
+Background fill,背景の塗りつぶし
+Shape fill,図形の塗りつぶし
+Colour 1 (#RRGGBB),色 1 (#RRGGBB)
+Colour 2 (gradient),色 2 (グラデーション)
+"Angle (0 = right, 90 = down)",角度 (0 = 右、90 = 下)
+Opacity (%),不透明度 (%)
+More colours,その他の色
+Colour (#RRGGBB),色 (#RRGGBB)
+Select a picture,画像を選択してください
+Part to cut off (%),切り取る割合 (%)
+Right,右
+Bottom,下
+Replace picture,画像を差し替える
+Alt text,代替テキスト
+What the picture or shape shows (for screen readers),画像や図形の内容の説明 (読み上げに使われます)
+Chart title,グラフのタイトル
+Empty = not shown,空欄なら表示しません
+"This file has parts that bPre cannot handle.\nThey are lost or change their look when you save: %s\nTo keep the original, save under another name.",このファイルには bPre で扱えない要素があります。\n保存すると失われるか、形が変わるもの: %s\n元のファイルを残すには、別の名前で保存してください。
+Some parts could not be read,一部の要素を読み込めませんでした
+The picture cannot be used,画像を使えません
+"Choose a PNG, JPEG, GIF or BMP picture.",PNG、JPEG、GIF、BMP の画像を選んでください。
+Cannot open,開けません
+The file cannot be written.,ファイルに書き込めません。
+Cannot save,保存できません
+Exported as PDF,PDF に書き出しました
+Saved,保存しました
+Save as,名前を付けて保存
+Choose a picture,画像を選ぶ
+Open,開く
+Up one folder,上のフォルダー
+File name,ファイル名
+Save,保存
+Presentation,プレゼンテーション
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+Untitled presentation,無題のプレゼンテーション
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+Overwriting would lose some parts,上書きすると失われる要素があります
+Save under another name,別の名前で保存
+Overwrite,上書き
+The target of the link was not found,リンク先が見つかりません
+Links of this kind cannot be opened,この種類のリンクは開けません
+Copied the link,リンクをコピーしました
+Slide %d / %d   Clicks left: %d,スライド %d / %d　　残りのクリック %d
+(no notes),(ノートはありません)
+[Slide %d],[スライド %d]
+[Shape],[図形]
+Not found,見つかりません
+Replaced %d,%d 件を置き換えました
+Select a shape with an animation,アニメーションが付いた図形を選択してください
+Jan,1月
+Feb,2月
+Mar,3月
+Apr,4月
+Series 1,系列 1
+Series 2,系列 2
+Series 3,系列 3
+Enter the colour as #RRGGBB,色は #RRGGBB の形で入力してください
+There is no such slide,そのスライドはありません
+Applied to all slides,すべてのスライドに適用しました
+A file name cannot contain /,ファイル名に / は使えません
+A file with this name exists. Press Save again to replace it,同じ名前のファイルがあります。もう一度「保存」を押すと置き換えます
+There is no table on the clipboard,クリップボードに表のデータがありません
+This is a lot of data. What is not shown is used as well,大きなデータです。画面にない分もそのまま使います
+Click a cell of the table first,表のセルをクリックしてから選んでください
+This cannot be done here,この操作はできません
+Back to the position and format of the layout,レイアウトの位置と書式に戻しました
+The last slide cannot be deleted,最後の 1 枚は削除できません
+This slide has no animations,このスライドにアニメーションはありません
+Select two or more shapes (Shift + click),2 つ以上の図形を選択してください (Shift + クリック)
+%d-%02d-%02d,%d年%d月%d日
+"A presentation app written in C with luna-ui.\nReads and writes PPTX and exports PDF, pictures and text.",C 言語と luna-ui で作られたプレゼンテーション アプリです。\nPPTX の読み書きと、PDF・画像・テキストの書き出しに対応しています。
+"Select a shape and add an effect from Entrance, Emphasis or Exit on the Animations tab.",図形を選んで「アニメーション」タブの「開始」「強調」「終了」から追加します。
+"%s, %s, %g s",%s・%s・%g 秒
+Slide %d / %d%s,スライド %d / %d%s
+Drag on the slide to place it (Esc cancels),　　スライドの上をドラッグして配置します (Esc で中止)
+File,ファイル
+Present,発表
+Text to find,検索する文字列
+Replace with,置換後の文字列
+Replace,置換
+All,すべて
+Match case,大文字と小文字を区別
+Next slide,次のスライド
+End of the slide show. Click to leave.,スライド ショーの最後です。クリックすると終了します。
+bpre [FILE]\nbpre --convert IN OUT    (pptx txt md → pptx pdf png txt)\nbpre --render IN NAME     (all slides to NAME-01.png …)\nbpre --sample\nbpre --shot OUT.png [FILE],bpre [ファイル]\nbpre --convert 入力 出力    (pptx txt md → pptx pdf png txt)\nbpre --render 入力 名前     (全スライドを 名前-01.png … に)\nbpre --sample\nbpre --shot 画面.png [ファイル]
+Rectangle,四角形
+Rounded rectangle,角丸四角形
+Ellipse,楕円
+Triangle,三角形
+Right triangle,直角三角形
+Parallelogram,平行四辺形
+Trapezoid,台形
+Pentagon,五角形
+Hexagon,六角形
+Octagon,八角形
+Cross,十字形
+Rectangle with one cut corner,1 つの角を切り取った四角形
+Rectangle with cut top corners,上の角を切り取った四角形
+Rectangle with one round corner,1 つの角を丸めた四角形
+Rectangle with round top corners,上の角を丸めた四角形
+Rectangle with round opposite corners,対角を丸めた四角形
+Frame shape,フレーム
+Cylinder,円柱
+Cube,立方体
+Pie slice,パイ
+Chord,弦
+Block arc,アーチ
+Teardrop,涙形
+Note,メモ
+Heart,ハート
+Lightning,稲妻
+Sun,太陽
+Moon,月
+Cloud,雲
+Smiley,スマイル
+No symbol,禁止
+Wave,波
+Right arrow,右矢印
+Left arrow,左矢印
+Up arrow,上矢印
+Down arrow,下矢印
+Left-right arrow,左右矢印
+Up-down arrow,上下矢印
+Four-way arrow,四方向矢印
+Notched arrow,V 字形矢印
+Striped arrow,ストライプ矢印
+Pentagon arrow,五角形の矢印
+Chevron,山形
+Bent arrow,屈折矢印
+Process,処理
+Alternate process,代替処理
+Decision,判断
+Predefined process,定義済み処理
+Internal storage,内部記憶
+Paper document,書類
+Terminator,端子
+Preparation,準備
+Manual input,手操作入力
+Manual operation,手作業
+Connector,結合子
+Off-page connector,他ページ結合子
+Magnetic disk,磁気ディスク
+AND gate,論理積ゲート
+Extract,抜き出し
+Collate,組合せ
+OR gate,論理和
+Summing junction,和接合
+4-point star,星 4
+5-point star,星 5
+6-point star,星 6
+8-point star,星 8
+12-point star,星 12
+16-point star,星 16
+24-point star,星 24
+Explosion,爆発
+Rectangular callout,四角形の吹き出し
+Rounded callout,角丸の吹き出し
+Oval callout,円形の吹き出し
+Cloud callout,雲形の吹き出し
+Left bracket,左大かっこ
+Right bracket,右大かっこ
+Left brace,左中かっこ
+Right brace,右中かっこ
+Brackets,大かっこ
+Braces,中かっこ
+Plus,加算
+Minus,減算
+Times,乗算
+Divide,除算
+Equals,等号
+Arc,円弧
+Straight connector,直線コネクタ
+Elbow connector,カギ線コネクタ
+Curved connector,曲線コネクタ
+Subtitle,サブタイトル
+Content,コンテンツ
+Page footer,フッター
+Freeform,フリーフォーム
+Simple,シンプル
+Harbour,みなと
+Sunset,夕焼け
+Young leaves,わかば
+Night sky,夜空
+Washi paper,和紙
+Coral,さんご
+Slate,石板
+Title slide,タイトル スライド
+Title and content,タイトルとコンテンツ
+Section heading,セクション見出し
+Two contents,2 つのコンテンツ
+Comparison,比較
+Title only,タイトルのみ
+Blank,白紙
+Content with title,タイトル付きのコンテンツ
+Picture with title,タイトル付きの図
+Let's go and see the aurora,オーロラを見に行こう
+"A small guide to how it works, when to go and how to photograph it",しくみ・時期・撮り方の小さなガイド
+Say hello and introduce yourself. Show one photo before you begin.,あいさつと自己紹介。写真を 1 枚見せてから始める。
+Today,今日の内容
+How the aurora works\n	Solar wind and the magnetic field of the earth\n	Why it has different colours\nWhere and when to see it\nTips for photographs\nSafety and manners,オーロラのしくみ\n	太陽風と地球の磁場\n	色のちがいが生まれる理由\nいつ、どこで見られるか\n写真に残すコツ\n安全とマナー
+15 minutes in all. Questions at the end.,全体で 15 分。質問は最後にまとめて受ける。
+From the sun to the night sky,太陽から夜空まで
+Explain from left to right. The shapes appear one by one with clicks.,左から順に説明。図形はクリックで 1 つずつ出る。
+Solar wind,太陽風
+Magnetic field,地球の磁場
+Hits the air,大気と衝突
+Light!,発光!
+"Oxygen glows green and red, nitrogen blue and purple.",酸素は緑と赤、窒素は青と紫に光ります。
+Clear nights (monthly average),晴れた夜の日数 (月平均)
+September and March are the best months.,9 月と 3 月が狙い目。
+Sep,9月
+Oct,10月
+Nov,11月
+Dec,12月
+Tromsø,トロムソ
+Fairbanks,フェアバンクス
+Yellowknife,イエローナイフ
+Camera settings,撮影の設定
+You need a tripod. Do not forget gloves.,三脚は必須。手袋も忘れずに。
+Situation,場面
+Aperture,絞り
+Shutter,シャッター
+Faint light,うすい光
+15 seconds,15 秒
+Usual,ふつう
+8 seconds,8 秒
+Bright and fast,明るく速い
+2 seconds,2 秒
+Moonlight,月明かり
+Safety and manners,安全とマナー
+Below −20 °C at midnight\n	Wear layers and carry spare batteries\nAvoid driving on icy roads\nStay off private land,真夜中は −20℃ 以下\n	重ね着と予備の電池\n凍った道は運転をひかえる\n私有地に入らない
+Take questions at the end.,最後に質問を受ける。
+"Red light only, pointed at your feet\nNo flash\nTake your rubbish home",ライトは赤色で足元だけ\nフラッシュは使わない\nごみは持ち帰る
+Look up at the sky,空を見上げてみよう
+Thank you,ありがとうございました
+Aurora for beginners,オーロラ入門
+Enter a title,タイトルを入力
+Enter a subtitle,サブタイトルを入力
+Enter text,テキストを入力
+Insert a picture,図を挿入
+No.,番号
+",",、
+"pictures in unknown formats (EMF, SVG and others)",対応していない形式の画像 (EMF、SVG など)
+fill patterns,塗りつぶしの模様
+shape effects,図形の効果
+effects such as glow and reflection,光彩・反射などの効果
+3-D effects,3-D 効果
+equations,数式
+warped WordArt,ワードアートの変形
+some shapes (shown as rectangles),一部の図形の形 (四角形で表示)
+videos and sound,動画と音声
+colour adjustments of pictures,画像の色の調整
+table rows after the 60th,表の 61 行目以降
+some kinds of charts,一部のグラフの種類
+different kinds in combined charts,複合グラフの種類の違い
+editing SmartArt (turned into shapes),SmartArt の編集機能 (図形に変換)
+embedded objects (shown as pictures),埋め込みオブジェクト (絵として表示)
+some embedded parts,一部の埋め込み要素
+handwriting,手書きインク
+sounds of transitions,画面切り替えの音
+animations started by clicking a shape,クリックした図形で始まるアニメーション
+some animations such as motion paths,軌跡などの一部のアニメーション
+movements of some animations,一部のアニメーションの動き
+The file has a password or is of the old kind (.ppt). Save it as .pptx with PowerPoint or a similar program.,パスワード付きか、古い形式 (.ppt) のファイルです。PowerPoint などで .pptx に保存し直してください。
+This cannot be read as a presentation (damaged or another kind of file).,プレゼンテーションとして読み込めません (壊れているか、別の種類のファイルです)。
+macros,マクロ
+Comments,コメント
+sections,セクション
+themes after the first (colours and fonts become fixed),2 つ目以降のテーマ (色とフォントは固定)
+Slide %d,スライド %d
+The file cannot be read.,ファイルを読み込めません。
+"This format cannot be written (pptx, pdf, png, txt).","この形式では保存できません (pptx, pdf, png, txt)。"

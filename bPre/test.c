@@ -300,7 +300,7 @@ static void files(const char *dir) {
   OK(b.n > 5000 && !memcmp(b.p, "%PDF", 4));
   free(b.p);
   o = deck_outline(d);
-  OK(strstr(o, "今日の内容") != NULL);
+  OK(strstr(o, "Today") != NULL);
   q = text_read(o);
   OK(q && q->s.n == d->s.n);
   if (q) deck_free(q);

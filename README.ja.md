@@ -78,6 +78,31 @@ build/web/fonts/        フォント（約 26 MB）
 - `bSuite.html` をブラウザーで開くと、9アプリの一覧が表示されます。作業を保存してからブラウザーの「戻る」で一覧に戻れます。
 - `bSuite.html?app=bWord` のように指定するか、ファイル名を `bWord.html` にすると、目的のアプリを直接起動できます。ほかのアプリもディレクトリ名で指定でき、大文字と小文字は区別しません。
 
+## 夏祭りの書類
+
+夏祭りにも、見積書とお便りは必要です。どちらもウィンドウを開かず、`--convert` だけで PDF にしたものです。
+
+| bSheet で印刷した見積書 | bWord で印刷したお便り |
+| --- | --- |
+| [![均等割り付けの見出し、縦書きの区分、点線・一点鎖線・二重線の罫線がある見積書](shots/print-quote.png)](samples/festival-quote.xlsx) | [![表で組んだ題字、囲み文字、写真、番組表があるお便り](shots/print-newsletter.png)](samples/newsletter.docx) |
+
+見積書の D20 でうちわを 500 枚に増やすと、赤い合計金額も変わります。
+
+```sh
+./bsuite bSheet --convert samples/festival-quote.xlsx 見積書.pdf
+./bsuite bWord --convert samples/newsletter.docx お便り.pdf
+```
+
+`.doc`、`.docx`、`.xls`、`.xlsx` は、改行・改ページ・罫線・行の高さがほかのオフィスソフトの印刷結果に近くなるように表示します。一般的な文書の多くはほぼ同じ見た目になります。浮動配置の表、WMF の図、一部のグラフには違いが残っています。
+
+## 表示言語
+
+| 英語 | 日本語 |
+| --- | --- |
+| ![英語表示の bSheet](shots/bSheet-en.png) | ![日本語表示の bSheet](shots/bSheet-ja.png) |
+
+9 アプリとも、システムの言語に合わせて英語か日本語で表示します。`LUNA_LANG=en` または `LUNA_LANG=ja` で切り替えられます。訳は各アプリの `lang.csv` にあり、列を足してビルドし直すと別の言語を追加できます。
+
 ## 3D のアプリ
 
 - [**bCad**](bCad/README.ja.md) — 寸法で形を決める 3D CAD です。スケッチから立体を作り、どの手順にも戻って直せます。ねじ山、板金と展開図、組立と干渉チェック、寸法入りの図面に対応します。STEP、FreeCAD、STL、OBJ、FBX、`.blend`、DXF を読み込み、STEP、STL、3MF、GLB、PDF、DXF などに書き出します。

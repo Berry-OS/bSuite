@@ -12,7 +12,7 @@ Copyright (c) 2026 Yuichiro Nakada / MPL-2.0.
 
 ## Getting started
 
-The interface is in Japanese; the labels you need are given in parentheses.
+The interface is in English or Japanese, whichever your system uses; `LUNA_LANG=en` or `LUNA_LANG=ja` chooses one (texts: `lang.csv`). Labels in parentheses are those of the Japanese interface.
 
 1. Choose Add → Human (追加 → 人間) and pick hair, clothes, pose, face, motion, colors and height. The space bar plays the motion.
 2. `Tab` enters edit mode; `1` `2` `3` select vertices, edges or faces. `E` extrudes, `I` insets, `Ctrl+B` bevels, `Ctrl+R` cuts a loop.
@@ -40,7 +40,7 @@ The scene above comes from [samples/friends.py](../samples/friends.py).
 - Import: Blender (`.blend` of versions 2.4 to 5), glTF / GLB, VRM, VRoid Studio (`.vroid`, with the `.vrm` it exported under the same name in the same folder), FBX, OBJ, STL, PLY, 3MF, COLLADA (DAE), 3DS, OFF, STEP, FreeCAD (FCStd), bCad
 - Export: GLB, glTF, `.blend`, FBX, OBJ, STL, PLY, 3MF, COLLADA (DAE), OFF, PNG
 
-The `.b3d` format is JSON compressed with gzip (`zcat scene.b3d` shows it), with the numbers of meshes packed. Coordinates of meshes with 4096 vertices or more are rounded to 24 bits, about as fine as in Blender; nothing else is changed. Older, uncompressed `.b3d` files still open, but older versions of b3D cannot open the new ones.
+The `.b3d` format is JSON compressed with gzip (`zcat scene.b3d` shows it), with the numbers of meshes packed. Coordinates of meshes with 4096 vertices or more are rounded to 24 bits, about as fine as in Blender; nothing else is changed. A picture that is used several times is stored once. When an animation has a mesh for every frame, the faces, UV maps and whatever else the frames have in common are stored once, and the vertices as the difference from the frame before (`"like"` is the id of the data it builds on; such a file begins with `"b3d2"` instead of `"b3d"`). A script that deletes or reorders data has to keep what `"like"` points to, ahead of it. Older, uncompressed `.b3d` files still open, but older versions of b3D cannot open the new ones.
 
 ## Using it from an AI (MCP)
 

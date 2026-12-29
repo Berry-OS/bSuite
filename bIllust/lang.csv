@@ -1,0 +1,411 @@
+en,ja
+Select,選択
+"Click to select, drag to move. Alt duplicates, Shift adds to the selection. Double-click to go into a group",クリックで選択、ドラッグで移動。Alt で複製、Shift で追加選択。ダブルクリックでグループの中へ
+Direct select,ダイレクト選択
+Edits anchors and handles. Drag a line to bend it,アンカーとハンドルを編集。線をドラッグして曲げる
+Pen,ペン
+"Click for corners, drag for curves. Click the first point to close, Enter to finish",クリックで角、ドラッグで曲線。始点をクリックして閉じる。Enter で終了
+Add anchor,アンカーを追加
+Click a path to add an anchor,パスをクリックしてアンカーを追加
+Delete anchor,アンカーを削除
+Click an anchor to delete it,アンカーをクリックして削除
+Convert anchor,アンカーを変換
+"Click for a corner, drag for a smooth curve",クリックで角に、ドラッグで滑らかに
+Text,文字
+"Click for text, drag for a text frame, click an open path for text on the path",クリックで文字、ドラッグで文字枠、開いたパスをクリックでパス上文字
+Line,直線
+Drag for a line. Shift: steps of 45°,ドラッグで直線。Shift で 45 度ごと
+Rectangle,長方形
+"Drag for a rectangle. Shift: square, Alt: from the centre. Click to enter numbers",ドラッグで長方形。Shift で正方形、Alt で中心から。クリックで数値入力
+Ellipse,楕円
+"Drag for an ellipse. Shift: circle, Alt: from the centre",ドラッグで楕円。Shift で正円、Alt で中心から
+Polygon,多角形
+Drag from the centre. ↑↓ change the number of sides,中心からドラッグ。↑↓ で辺の数
+Star,星
+Drag from the centre. ↑↓ change the number of points,中心からドラッグ。↑↓ で頂点の数
+Pencil,鉛筆
+Draws freely. Release near the start to close,自由に描く。始点の近くで離すと閉じる
+Blob brush,塗りブラシ
+Paints filled shapes. [ ] change the thickness. Works with pen pressure,塗りの形を描く。[ ] で太さ。スタイラスは筆圧に対応
+Eraser,消しゴム
+Rubs out shapes; with a selection only those. [ ] change the thickness,形を削る。選択があればそれだけを削る。[ ] で太さ
+Scissors,はさみ
+Click a path to cut it,パスをクリックして切る
+Rotate,回転
+Drag to rotate. Click to set the centre. Shift: steps of 45°,ドラッグで回転。クリックで中心を決める。Shift で 45 度ごと
+Scale,拡大・縮小
+Drag to scale. Click to set the fixed point. Shift keeps the proportions,ドラッグで拡大・縮小。クリックで基準点を決める。Shift で縦横比を保つ
+Gradient,グラデーション
+Drag for the direction and length of the gradient,ドラッグでグラデーションの向きと長さ
+Eyedropper,スポイト
+Takes the fill and stroke of what you click,クリックした物の塗りと線を写す
+Shape builder,シェイプ形成
+Drag over overlapping shapes to join them. Alt deletes,重なった形をなぞって合体。Alt で削除
+Artboards,アートボード
+"Drag for a new artboard. Corners change the size, the inside moves it",ドラッグで新しいアートボード。角で大きさ、中で移動
+Hand,手のひら
+Drag to move the view. The space bar does the same,ドラッグで画面を動かす。スペースキーでも使える
+Zoom,ズーム
+"Click to zoom in, Alt to zoom out, drag to zoom into an area",クリックで拡大、Alt で縮小、ドラッグで範囲を拡大
+File,ファイル
+Edit,編集
+Object,オブジェクト
+Format,書式
+Effects,効果
+View,表示
+New…,新規…
+Open…,開く…
+Place image…,画像を配置…
+Save,保存
+Save as…,別名で保存…
+Export…,書き出し…
+Artboard size…,アートボードの大きさ…
+Quit,終了
+Undo,取り消し
+Redo,やり直し
+Cut,切り取り
+Copy,コピー
+Paste,貼り付け
+Paste in place,同じ位置に貼り付け
+Duplicate,複製
+Delete,削除
+"Move, rotate, scale…",移動・回転・拡大…
+Bring to front,最前面へ
+Bring forward,前面へ
+Send backward,背面へ
+Send to back,最背面へ
+Group objects,グループ化
+Ungroup,グループ解除
+Make clipping mask,クリッピングマスクを作成
+Make compound path,複合パスを作成
+Release compound path,複合パスを解除
+Lock,ロック
+Unlock all,すべてのロックを解除
+Hide,隠す
+Show all objects,すべてを表示
+Join paths,パスを連結
+Outline the stroke,線をアウトライン化
+Offset path…,パスのオフセット…
+Simplify path…,パスの単純化…
+Reverse path direction,パスの向きを反転
+Convert shape to path,図形をパスに変換
+Blend…,ブレンド…
+Repeat…,リピート…
+Trace image…,画像トレース…
+Text to outlines,アウトラインを作成
+Put text on the path,パス上文字にする
+Vertical text,縦組み
+Switch between text frame and point text,文字枠とポイント文字を切り替え
+Larger,大きく
+Smaller,小さく
+Select all,すべてを選択
+Deselect,選択を解除
+Invert the selection,選択を反転
+Same fill,塗りが同じもの
+Same stroke,線が同じもの
+Same kind,種類が同じもの
+Drop shadow,ドロップシャドウ
+Glow,光彩
+Blur,ぼかし
+Remove all effects,効果をすべて外す
+Outline view,アウトライン表示
+Zoom in,拡大
+Zoom out,縮小
+Fit artboard,アートボードに合わせる
+Fit everything,すべてに合わせる
+Fit selection,選択に合わせる
+Show the grid,グリッドを表示
+Snap to grid,グリッドに吸着
+Smart guides,スマートガイド
+Show the selection frame,選択の枠を表示
+Scale stroke widths and effects,線幅と効果も拡大・縮小
+Show the panels,パネルを表示
+None,なし
+Triangle,三角
+Open arrow,開いた矢印
+Round,丸
+Vertical bar,縦棒
+Add artboard,アートボードを追加
+Delete this artboard,このアートボードを削除
+Convert text to outlines,文字のアウトラインを作成
+Solid,単色
+Linear,線形
+Radial,円形
+Fill and stroke,塗りと線
+Fill,塗り
+Stroke,線
+Swap fill and stroke (Shift+X),塗りと線を入れ替え (Shift+X)
+Back to the defaults (D),初期設定に戻す (D)
+Opacity,不透明度
+Add a colour,色を追加
+Delete the colour,色を削除
+Reverse the direction,向きを反転
+Layers,レイヤー
+Layer group,グループ
+Path,パス
+Picture,画像
+Clip group,クリップグループ
+Nothing selected — settings for new objects,選択なし — 新しく描く物の設定
+Objects: %d,%d 個のオブジェクト
+Transform,変形
+Width,幅
+Height,高さ
+Mirror left to right,左右に反転
+Mirror top to bottom,上下に反転
+Align,整列
+Align to the artboard,アートボードに整列
+Align left,左揃え
+Align centres,左右中央
+Align right,右揃え
+Align top,上揃え
+Middle,上下中央
+Align bottom,下揃え
+Space evenly across,左右に等間隔
+Space evenly down,上下に等間隔
+Unite,合体
+Minus front,前面で型抜き
+Intersect,交差
+Exclude overlap,中マド
+Divide shapes,分割
+Trim shapes,刈り込み
+Minus back,背面で型抜き
+Pathfinder,パスファインダー
+Rounded,角丸
+Points,頂点
+Side count,辺
+Radius,半径
+Inner side,内側
+Size,大きさ
+Leading,行送り
+Automatic,自動
+Tracking,字間
+Bold,太字
+Italic,斜体
+V,縦
+Align centre,中央揃え
+Justify,両端揃え
+Start %,開始 %
+Butt cap,平ら
+Square cap,四角
+Miter,角
+Bevel join,面取り
+Centre,中央
+Outer side,外側
+Arrow,矢印
+Weight,線幅
+Dashes,破線
+Start point,始点
+End point,終点
+Shadow,シャドウ
+Appearance,アピアランス
+Shadow X,影 X
+Shadow Y,影 Y
+Shadow blur,影 幅
+Glow size,光 幅
+Intensity,濃さ
+Name,名前
+Grid,グリッド
+Thickness,太さ
+Add layer,レイヤーを追加
+Change the name,名前を変える
+Delete the selected objects,選択した物を削除
+Delete the current layer,現在のレイヤーを削除
+Lines after the 400th are not shown,400 行より先は省略しています
+Cancel,キャンセル
+A4 portrait,A4 縦
+A4 landscape,A4 横
+Business card,名刺
+Square,正方形
+New document,新しい文書
+Width (pt; “100mm” works too),幅 (pt、「100mm」のようにも書けます)
+Create,作成
+Artboard size,アートボードの大きさ
+Fit to the drawing,絵の大きさに合わせる
+This artboard,このアートボード
+All artboards,すべて
+White background,白い背景
+Transparent (PNG),透明 (PNG)
+Export,書き出し
+Scale of the image (1: 1pt = 1px),画像の倍率 (1 で 1pt = 1px)
+"SVG and PDF get text as outlines, so that it looks the same everywhere. Use Save to keep it as text.",SVG と PDF では文字を輪郭に変えて、どこでも同じ見た目にします。文字のまま残すには「保存」を使ってください。
+Offset path,パスのオフセット
+Distance (negative = inwards),距離 (マイナスで内側)
+Simplify path,パスの単純化
+Tolerance (pt),許す誤差 (pt)
+Blend,ブレンド
+Steps in between,間の段数
+Fills the gap between the selected objects with shapes that change gradually in form and colour.,選んだ物の間を、形と色が移り変わる途中の図形で埋めます。
+Lattice,格子
+Circular,放射状
+Mirrored,左右対称
+Repeat,リピート
+Columns / number around,列の数 / 放射状の数
+Rows of the repeat,行の数
+Horizontal gap / radius / distance to the axis,左右の間隔 / 半径 / 軸までの距離
+Vertical gap,上下の間隔
+Trace image,画像トレース
+Number of colours (2–64),色の数 (2〜64)
+Detail (0–100),細かさ (0〜100)
+Trace,トレース
+Move it,動かす
+Make a copy,複製する
+"Move, rotate, scale",移動・回転・拡大
+To the right,右へ
+Downwards,下へ
+Rotation (degrees),回転 (度)
+Scale (%),拡大 (%)
+Number of points,頂点の数
+Number of sides,辺の数
+Length,長さ
+Angle,角度
+"This document has parts that bIllust cannot handle.\nThey are not shown correctly and are lost when you save: %s\nTo keep the original, save under another name.",この文書には bIllust で扱えない要素があります。\n正しく表示されず、保存すると失われるもの: %s\n元のファイルを残すには、別の名前で保存してください。
+Some parts could not be read,一部の要素を読み込めませんでした
+Cannot open,開けません
+Place picture,画像を配置
+Placed,配置
+Cannot place,配置できません
+Cannot place the image,画像を配置できません
+"Choose a PNG, JPEG, GIF, BMP or SVG file.",PNG、JPEG、GIF、BMP、SVG のファイルを選んでください。
+Cannot save,保存できません
+Saved,保存しました
+Cannot export,書き出せません
+Files exported: %d,%d 個のファイルに書き出しました
+Exported,書き出しました
+Save as,名前を付けて保存
+Choose a picture,画像を選ぶ
+Open,開く
+Up one folder,上のフォルダー
+File name,ファイル名
+Untitled,名称未設定
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+Overwriting would lose some parts,上書きすると失われる要素があります
+Save under another name,別の名前で保存
+Overwrite,上書き
+Paste text,文字を貼り付け
+Delete text,文字を削除
+Type text,文字入力
+"Select overlapping shapes first, then choose this tool again",重なった図形を選択してから、もう一度このツールを選んでください
+Cut path,パスを切断
+Click a path where it is to be cut,切る場所のパスをクリックしてください
+Select an object for the gradient,グラデーションを付ける物を選択してください
+"Move %s, %s","移動 %s, %s"
+Rotate %.1f°,回転 %.1f°
+"Scale %.0f%%, %.0f%%","拡大 %.0f%%, %.0f%%"
+Length %s,長さ %s
+Radius %s,半径 %s
+Artboard %d,アートボード %d
+Rounding %s,角丸 %s
+Move,移動
+Edit path,パスを編集
+Stroke colour,線の色
+Fill colour,塗りの色
+Brush,ブラシ
+Stacking,重ね順
+Thickness %s,太さ %s
+Select an object for the effect,効果を付ける物を選択してください
+Add effect,効果を追加
+Remove effect,効果を外す
+Shapes,図形
+Text size,文字の大きさ
+Text position,文字の位置
+This is not a colour,色として読めません
+Check the file name,ファイル名を確かめてください
+A file with this name exists. Press again to replace it,同じ名前のファイルがあります。もう一度押すと置き換えます
+New,新規
+Offset,オフセット
+There is no path to offset,オフセットできるパスがありません
+Simplify,単純化
+There is no path to simplify,単純化できるパスがありません
+Select two or more paths,パスを 2 つ以上選択してください
+Select an object to repeat,繰り返す物を選択してください
+There is no image to trace,トレースできる画像がありません
+Rename,名前を変更
+Font,フォント
+Text alignment,文字揃え
+There is nothing more to undo,これより前には戻れません
+There is nothing to redo,やり直す操作はありません
+Select objects to group,グループにする物を選択してください
+Select a group,グループを選択してください
+Clipping mask,クリッピングマスク
+Put the clipping shape on top and select two or more objects,切り抜く形を一番上にして、2 つ以上選択してください
+Compound path,複合パス
+Select a compound path,複合パスを選択してください
+Join ends,連結
+Select open paths,開いたパスを選択してください
+Unlock,ロックを解除
+Select a path with a stroke,線のあるパスを選択してください
+Outline text,文字をアウトライン化
+Select text,文字を選択してください
+Convert to path,パスに変換
+Select a picture,画像を選択してください
+Select one text and one path,文字とパスを 1 つずつ選択してください
+Text on a path,パス上文字
+Text frame,文字枠
+Blend mode,描画モード
+Select two or more paths with a fill,塗りのあるパスを 2 つ以上選択してください
+Mirror it,反転
+Swap fill and stroke,塗りと線を入れ替え
+Default settings,初期設定
+Line ends,線端
+Line joins,線の角
+Stroke position,線の位置
+Snapping to the grid,グリッドに吸着します
+No longer snapping to the grid,グリッドへの吸着を切りました
+Smart guides on,スマートガイドを入れました
+Smart guides off,スマートガイドを切りました
+Stroke widths are scaled as well,線幅も一緒に拡大・縮小します
+Stroke widths are kept when scaling,線幅を保って拡大・縮小します
+Delete artboard,アートボードを削除
+The last artboard cannot be deleted,最後のアートボードは削除できません
+The last layer cannot be deleted,最後のレイヤーは削除できません
+Delete layer,レイヤーを削除
+Editing inside a group. Double-click empty space or press Esc to leave,グループの中を編集中。余白をダブルクリックか Esc で戻る
+Panels,パネル
+Properties,プロパティ
+History,履歴
+Fit view,合わせる
+billust [DRAWING.svg]\nbillust --convert IN OUT [SCALE]   (svg svgz png jpg gif bmp → svg pdf png jpg)\nbillust --shot OUT.png [DRAWING.svg],billust [絵.svg]\nbillust --convert 入力 出力 [倍率]   (svg svgz png jpg gif bmp → svg pdf png jpg)\nbillust --shot 画面.png [絵.svg]
+Normal blend,通常
+Multiply,乗算
+Screen blend,スクリーン
+Overlay,オーバーレイ
+Darken,比較 (暗)
+Lighten,比較 (明)
+Colour dodge,覆い焼き
+Colour burn,焼き込み
+Hard light,ハードライト
+Soft light,ソフトライト
+Difference,差の絶対値
+Exclusion,除外
+Hue,色相
+Saturation,彩度
+Colour,カラー
+Luminosity,輝度
+Layer %d,レイヤー %d
+Artboard 1,アートボード 1
+Outlines,アウトライン
+Grid repeat,グリッドリピート
+Circular repeat,ラジアルリピート
+Mirror repeat,ミラーリピート
+",",、
+patterns,パターン
+filters,フィルター
+masks,マスク
+instances,インスタンス
+SVG text,テキスト
+linked pictures,外部の画像
+embedded HTML,埋め込み HTML
+markers,マーカー
+"Not an SVG file, or damaged.",SVG ではないか、壊れたファイルです。
+Layer 1,レイヤー 1
+Cannot read the file.,ファイルを読めません。
+PDF / AI / EPS files cannot be read. Export them to SVG first.,PDF / AI / EPS は読み込めません。SVG に書き出してから開いてください。
+The file cannot be written.,ファイルに書き込めません。
+The image is too large. Lower the scale.,画像が大きすぎます。倍率を下げてください。
+"This format cannot be written (svg, pdf, png, jpg).",この形式には書き出せません (svg、pdf、png、jpg)。
+Sans serif,ゴシック体
+Serif,明朝体
+Rounded sans serif,丸ゴシック

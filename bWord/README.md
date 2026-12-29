@@ -37,12 +37,13 @@ downloads and bundles BIZ UDPGothic and BIZ UDPMincho (SIL Open Font License). P
 
 ## Features
 
-The interface is in Japanese; the labels you need are given in parentheses.
+The interface is in English or Japanese, whichever your system uses; `LUNA_LANG=en` or `LUNA_LANG=ja` chooses one (texts: `lang.csv`). Labels in parentheses are those of the Japanese interface.
 
 - Text: font, size, bold, italic, underline, strikethrough, superscript and subscript, color, highlighter
 - Paragraphs: alignment, line spacing, spacing, indents (adjusted on the ruler), bullets, numbering, page breaks
 - Styles: title, headings and more; update a style to match the selection
 - Tables: add and delete rows and columns, merge and split, shading, borders, repeated header rows
+- Borders around text, paragraphs and cells in many styles; fixed row heights; headers and footers with tables and pictures
 - Images, links, footnotes, table of contents, symbols, dates, headers and footers (page numbers)
 - Columns (for the whole document, with a line between them), comments (insert, edit, delete, next; saved in DOCX, left out of PDF)
 - Tracked changes (Ctrl/Cmd+Shift+E to record; accept, reject, previous, next). Insertion and deletion of text and paragraphs are tracked; changes to formatting and table structure are not.

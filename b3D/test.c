@@ -279,6 +279,68 @@ static void t_kept(void) {
   scene_free(q);
 }
 
+/* the poses of a film: what they have in common is there once, in the file and in memory; nothing else changes */
+static void t_poses(void) {
+  enum { N = 6 };
+  char p[600], err[300] = "", *w;
+  Scene *s = scene_new(0), *q[2];
+  Buf t = {0};
+  J *j;
+  size_t one = 0, all = 0;
+  int id[N];
+  FOR(i, N) {
+    PMesh *m = prim_sphere(96, 64, 1.7);
+    pm_link(m, NULL, NULL), pm_uv_on(m);
+    FOR(k, m->nc) m->uv[k] = v2(sin(k), 1. / (k + 1));
+    FOR(k, m->nv) m->v[k].x += i == 3 ? 0 : sin(k * 12.9 + i * .05) * .3, m->v[k].z += i == 4 ? 1 : 0;      /* 4: another grid */
+    if (i == 2) m->vf[7] |= SEL;                             /* 2: not the same as the others */
+    if (i == 5) memcpy(m->v, data_get(s, id[4])->m->v, sizeof(V3) * (size_t)m->nv);      /* 5: stands still */
+    id[i] = add_mesh_obj(s, "pose", m)->data;
+    snprintf(p, sizeof p, "%s/poses.b3d", g_dir);
+    OK(scene_save(s, p, err, sizeof err), "%s", err);
+    free(file_read(p, &all));
+    if (!i) one = all;
+  }
+  OK(all < one * 5, "%zu bytes for one, %zu for %d", one, all, N);
+  FOR(k, 2) {
+    q[k] = scene_open(p, err, sizeof err);
+    OK(q[k] && !*err, "%s", err);
+    if (!q[k]) return;
+    FOR(i, N) {
+      const PMesh *a = data_get(k ? q[0] : s, id[i])->m, *b = data_get(q[k], id[i])->m;
+      double d = 0;
+      OK(pm_same(a, b) && !b->from == (i == 0 || i == 2), "file %d, pose %d: other numbers, or not shared", k, i);
+      FOR(z, a->nv) d = fmax(d, vdist(a->v[z], b->v[z]));
+      OK(k ? d == 0 : d < 5e-7, "file %d, pose %d: off by %g", k, i, d);
+    }
+    if (!k) OK(scene_save(q[0], p, err, sizeof err), "%s", err);
+  }
+  {                                                          /* a change stays with the one that was changed */
+    Data *a = data_get(q[1], id[1]), *b = data_get(q[1], id[3]);
+    PMesh *m = data_own(a);
+    OK(!m->from && b->m->from && m->uv != b->m->uv, "still shared");
+    m->uv[0].x = 9, m->c[0] = 0;
+    OK(b->m->uv[0].x != 9 && data_get(q[0], id[0])->m->uv[0].x != 9, "others changed, too");
+  }
+  scene_free(q[0]);
+  data_free(&q[1]->d[0]), memmove(q[1]->d, q[1]->d + 1, sizeof(Data) * (size_t)--q[1]->nd);      /* the owner goes first */
+  OK(data_get(q[1], id[4])->m->uv[5].x == sin(5), "the arrays went with their owner");
+  scene_free(q[1]);
+  scene_text(&t, s, 2);                                      /* whoever is meant is not there: said, not hidden */
+  w = strstr(t.p, "\"like\":");
+  OK(w != NULL, "no pose is like another");
+  if (w) {
+    w[7] = '9';
+    j = j_parse(t.p, t.n, err, sizeof err);
+    q[0] = scene_new(0), *err = 0;
+    if (j) scene_apply(q[0], j, err, sizeof err);
+    OK(j && *err, "a missing pose was not noticed");
+    scene_free(q[0]), j_free(j);
+  }
+  free(t.p);
+  scene_free(s);
+}
+
 /* small files: nothing is lost but digits below 24 bits of big meshes; files of older versions still open */
 static void t_small(void) {
   char p[600], err[300] = "";
@@ -349,6 +411,63 @@ static void vrm_make(const char *p, int old, int sway) {      /* sway: the lower
     : "{\"VRMC_vrm\":{\"meta\":{\"name\":\"Doll\"},\"humanoid\":{\"humanBones\":{\"hips\":{\"node\":0},\"leftUpperArm\":{\"node\":1}}},\"expressions\":{\"preset\":{\"happy\":{\"morphTargetBinds\":[{\"node\":2,\"index\":0,\"weight\":1}]}}}}}}") + (sway ? old ? 8 : 1 : 0));
   OK(file_write(p, b.p, b.n), "%s", p);
   free(b.p), free(all.p);
+}
+/* rows that are not written are 0, or what the view says */
+static void t_sparse(void) {
+  static const char *const pos[] = { "", "\"bufferView\":2," }, *const at[] = { "[0,2]", "[0,9]" };
+  const float base[9] = { 5, 5, 5, 1, 0, 0, 7, 7, 7 }, v[6] = { 0, 0, 0, 0, 0, 3 };
+  FOR(k, 3) {                                                /* alone, over a view, with a row that is not there */
+    Buf b = {0}, raw = {0};
+    unsigned char ix[4] = { 0, k == 2 ? 9 : 2 };
+    char p[600], err[300] = "";
+    Scene *s;
+    buf_add(&raw, ix, 4), buf_add(&raw, v, sizeof v), buf_add(&raw, base, sizeof base);
+    buf_fmt(&b, "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":%zu,\"uri\":\"data:application/octet-stream;base64,", raw.n);
+    b64_put(&b, raw.p, raw.n);
+    buf_fmt(&b, "\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":4},{\"buffer\":0,\"byteOffset\":4,\"byteLength\":24},{\"buffer\":0,\"byteOffset\":28,\"byteLength\":36}],"
+      "\"accessors\":[{%s\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"sparse\":{\"count\":2,\"indices\":{\"bufferView\":0,\"componentType\":5121},\"values\":{\"bufferView\":1}}}],"
+      "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0}}]}],\"nodes\":[{\"mesh\":0}],\"scenes\":[{\"nodes\":[0]}],\"scene\":0}", pos[k > 0]);
+    snprintf(p, sizeof p, "%s/sparse%d.gltf", g_dir, k);
+    OK(file_write(p, b.p, b.n), "%s", p);
+    s = scene_open(p, err, sizeof err);
+    OK(s && s->nd > 0, "sparse %d %s: %s", k, at[k == 2], err);
+    if (s) {
+      double z = -9, x = -9, y = 9;                          /* the scene stands on its other axis: y is up in the file */
+      scene_update(s);
+      FOR(i, s->no) if (s->o[i].ev) FOR(q, s->o[i].ev->nv) {
+          V3 w = mat_pt(&s->o[i].world, s->o[i].ev->v[q]);
+          x = fmax(x, w.x), z = fmax(z, w.z), y = fmin(y, w.y);
+        }
+      if (!k) OK(near_(x, 0, 1e-6) && near_(z, 0, 1e-6) && near_(y, -3, 1e-6), "sparse alone: %g %g %g", x, y, z);
+      else if (k == 1) OK(near_(x, 1, 1e-6) && near_(z, 0, 1e-6) && near_(y, -3, 1e-6), "sparse over a view: %g %g %g", x, y, z);
+      scene_free(s);
+    }
+    free(b.p), free(raw.p);
+  }
+}
+/* a picture that is there twice is kept once in the file and twice in the scene */
+static void t_same(void) {
+  unsigned char px[32 * 32 * 4];
+  char p[600], err[300] = "";
+  Scene *s = scene_new(0), *q;
+  Buf b = {0};
+  int n = 0;
+  FOR(i, (int)sizeof px) px[i] = (unsigned char)(i * 7919 >> 5);
+  snprintf(p, sizeof p, "%s/same.png", g_dir), png_save(p, px, 32, 32);
+  FOR(i, 3) OK(img_load(s, p, err, sizeof err), "%s", err);
+  px[5] ^= 255, snprintf(p, sizeof p, "%s/other.png", g_dir), png_save(p, px, 32, 32);
+  OK(img_load(s, p, err, sizeof err), "%s", err);
+  snprintf(s->im[1]->name, sizeof s->im[1]->name, "二枚目");
+  scene_text(&b, s, 1);
+  for (const char *c = b.p; (c = strstr(c, "\"file\":")); c++) n++;
+  OK(n == 2, "%d pictures are written", n);
+  snprintf(p, sizeof p, "%s/same.b3d", g_dir);
+  OK(scene_save(s, p, err, sizeof err), "%s", err);
+  q = scene_open(p, err, sizeof err);
+  OK(q && q->nim == s->nim, "same.b3d: %d pictures, %s", q ? q->nim : -1, err);
+  if (q && q->nim == s->nim) FOR(i, s->nim) OK(q->im[i]->id == s->im[i]->id && !strcmp(q->im[i]->name, s->im[i]->name) && q->im[i]->nfile == s->im[i]->nfile && !memcmp(q->im[i]->file, s->im[i]->file, s->im[i]->nfile) && q->im[i]->px, "picture %d is another one", i);
+  free(b.p), scene_free(s);
+  if (q) scene_free(q);
 }
 static void t_vrm(void) {
   static const struct { const char *opt; double x, z, top; } w[] = {          /* the end of the arm, and the highest point */
@@ -900,9 +1019,10 @@ int main(int argc, char **argv) {
   if (argc > 2) g_dir = argv[2];
   if (!strcmp(g, "mesh")) t_mesh();
   else if (!strcmp(g, "mods")) t_mods(), t_cloth();
-  else if (!strcmp(g, "files")) t_files(), t_vrm();
+  else if (!strcmp(g, "files")) t_files(), t_vrm(), t_sparse(), t_same();
   else if (!strcmp(g, "kept")) t_kept();
   else if (!strcmp(g, "small")) t_small();
+  else if (!strcmp(g, "poses")) t_poses();
   else if (!strcmp(g, "broken")) t_broken(argc > 3 ? (unsigned)atoi(argv[3]) : 1);
   else if (!strcmp(g, "human")) t_human(argc > 3 ? atoi(argv[3]) : 0);
   else if (!strcmp(g, "light")) t_light();

@@ -399,8 +399,11 @@ static void t_older(void) {
   int i, k, n[2];
   for (i = 0; i < 2; i++) {
     Doc *d = doc_new();
-    d->s.pg.outdent = i;
-    ed_text(d, "a\f\rb");
+    d->s.pg.brkmark = i;                                     /* an empty line behind a page break */
+    ed_text(d, "a.");
+    d->s.p[0]->t[1].c = '\f';                                  /* only files bring one in */
+    ed_enter(d);
+    ed_text(d, "b");
     n[i] = doc_layout(d)->nv;
     doc_free(d);
   }
@@ -419,6 +422,7 @@ static void t_older(void) {
     const PLine *l = vline(d, &L->v[0]);
     d->s.pg.r = d->s.pg.w - d->s.pg.l - (int)(l->w * 20) + 60;            /* 3 pt too narrow for the text */
     d->s.pg.press = i;
+    d->s.pg.outdent = 1;                                     /* a document from before Word 2013 */
     d->s.rev++;
     n[i] = doc_layout(d)->nv;
     doc_free(d);
@@ -1106,7 +1110,7 @@ static void t_author(void) {
   author_set(big);
   OK(strlen(author()) == 120);
   author_set(" ");
-  OK(!strcmp(author(), "作成者"));
+  OK(!strcmp(author(), "Author"));
 }
 static char *md_out(const Doc *d) {
   Buf b = {0};
@@ -2112,7 +2116,7 @@ static void t_pages(void) {
     EQ(dup_s(str_get(d->s.hdr)), "Head");
     EQ(dup_s(str_get(d->s.ftr)), "p. {page}");
     OK(d->s.hal == AL_LEFT && d->s.fal == AL_CENTER);
-    OK(strstr(d->lost, "配置") && !strstr(d->lost, "図形"));
+    OK(strstr(d->lost, "positions") && !strstr(d->lost, "some shapes"));
     {
       Pos a, c;
       OK(find_next(d, "last", 0, (Pos) {
@@ -2229,6 +2233,79 @@ static void t_files(const char *dir) {
     doc_free(q);
   }
 }
+/* A zip file of plain (stored) texts: name, text, name, text ..., NULL. */
+static unsigned char *pack(const char *const *t, size_t *len) {
+  static unsigned char z[40000];
+  unsigned char *p = z, dir[4000], *q = dir;
+  int k = 0;
+#define P2(p, v) (*p++ = (unsigned char)(v), *p++ = (unsigned char)((v) >> 8))
+#define P4(p, v) (P2(p, (v) & 0xFFFF), P2(p, (v) >> 16))
+  for (; t[0]; t += 2, k++) {
+    size_t at = (size_t)(p - z), nn = strlen(t[0]), n = strlen(t[1]);
+    uint32_t crc = ~0u;
+    for (size_t i = 0; i < n; i++) {
+      crc ^= (unsigned char)t[1][i];
+      for (int b = 0; b < 8; b++) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+    }
+    crc = ~crc;
+    P4(p, 0x04034B50u); P2(p, 20); P4(p, 0); P4(p, 0); P4(p, crc); P4(p, n); P4(p, n); P2(p, nn); P2(p, 0);
+    memcpy(p, t[0], nn); p += nn;
+    memcpy(p, t[1], n); p += n;
+    P4(q, 0x02014B50u); P2(q, 20); P2(q, 20); P4(q, 0); P4(q, 0); P4(q, crc); P4(q, n); P4(q, n); P2(q, nn); P4(q, 0); P4(q, 0); P4(q, 0); P4(q, at);
+    memcpy(q, t[0], nn); q += nn;
+  }
+  size_t at = (size_t)(p - z), n = (size_t)(q - dir);
+  memcpy(p, dir, n); p += n;
+  P4(p, 0x06054B50u); P4(p, 0); P2(p, k); P2(p, k); P4(p, n); P4(p, at); P2(p, 0);
+  *len = (size_t)(p - z);
+  return z;
+}
+/* Borders, row heights and a header with a table are there after opening and again after saving. */
+static void t_look(void) {
+  static const char *const parts[] = {
+    "[Content_Types].xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/></Types>",
+    "_rels/.rels",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>",
+    "word/_rels/document.xml.rels",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/></Relationships>",
+    "word/document.xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>"
+    "<w:p><w:pPr><w:pBdr><w:bottom w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"FF0000\"/></w:pBdr></w:pPr><w:r><w:t>one </w:t></w:r><w:r><w:rPr><w:bdr w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"0000FF\"/></w:rPr><w:t>boxed</w:t></w:r></w:p>"
+    "<w:tbl><w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideH w:val=\"dotted\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+    "<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val=\"900\" w:hRule=\"exact\"/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/><w:tcBorders><w:bottom w:val=\"thick\" w:sz=\"24\" w:space=\"0\" w:color=\"00FF00\"/></w:tcBorders><w:vAlign w:val=\"center\"/></w:tcPr><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr>"
+    "</w:tbl><w:p/><w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId1\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>",
+    "word/header1.xml",
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>left</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>right</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:hdr>", NULL
+  };
+  size_t n;
+  unsigned char *z = pack(parts, &n);
+  Doc *d = docx_read(z, n);
+  int pass;
+  for (pass = 0; pass < 2; pass++) {
+    OK(d && d->s.ntb == 1);
+    if (!d || d->s.ntb != 1) break;
+    const Edge *e = edge_get(d->s.p[0]->pf.edge[EG_BOTTOM]);
+    OK(d->s.p[0]->pf.edge[EG_BOTTOM] && e->kind == ED_DOUBLE && e->sz == 6 && e->color == 0xFF0000);
+    const CharFmt *f = fmt_get(d->s.p[0]->t[5].f);
+    OK(f->bdr && edge_get(f->bdr)->kind == ED_SINGLE && edge_get(f->bdr)->color == 0x0000FF && !fmt_get(d->s.p[0]->t[0].f)->bdr);
+    Table *t = d->s.tb[0];
+    OK(CELL(t, 0, 0).rh == -900 && CELL(t, 0, 0).whole && CELL(t, 0, 0).valign == 1 && CELL(t, 0, 1).valign == 0);
+    OK(edge_get(CELL(t, 0, 0).edge[EG_BOTTOM])->color == 0x00FF00 && edge_get(CELL(t, 0, 0).edge[EG_BOTTOM])->sz == 24);
+    OK(edge_get(t->edge[EG_INH])->kind == ED_DOTTED && edge_get(t->edge[EG_TOP])->kind == ED_SINGLE);
+    doc_layout(d);
+    Doc *h = hf_doc(d, 0, 0);
+    OK(h && h->s.ntb == 1);
+    if (h) EQ(doc_text(h), "left\tright\n");
+    if (pass) break;
+    Buf b = {0};
+    docx_write(d, &b);
+    doc_free(d);
+    d = docx_read((unsigned char *)b.p, b.n);
+    free(b.p);
+  }
+  if (d) doc_free(d);
+}
 static void t_damage(int seed, int rounds) {                                            /* broken files must never crash (run with ASan) */
   Doc *d = sample(), *q;
   Buf f[7] = {{0}};
@@ -2281,7 +2358,7 @@ int main(int argc, char **argv) {
   const char *only = argc > 1 ? argv[1] : "", *dir = argc > 2 ? argv[2] : "build/test";
   int part = argc > 3 ? atoi(argv[3]) : 0;   /* parts can run side by side */
 #define RUN(n, call) if (!*only || !strcmp(only, n)) { int b0 = bad; call; printf("%-8s %s\n", n, bad == b0 ? "ok" : "FAILED"); }
-  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("older", t_older()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
+  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("older", t_older()) RUN("look", t_look()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
   printf("%d checks, %d failed\n", checks, bad);
   return bad != 0;
 }

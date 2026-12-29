@@ -48,7 +48,9 @@ page may not read the clipboard for the Paste button.
   links, pictures and page setup. They are saved as `.xlsx`
 - Prints on whole dots of a 600 dpi printer, like other spreadsheet programs: column and row sizes, borders, manual page
   breaks, text that runs over the last column, shrink to fit. Letters keep the widths of the font a cell asks for, also when it is not installed
-- Undo for everything, light and dark, English and Japanese, touch
+- Text in several looks inside a cell, turned and vertical text, evenly spread text, all border styles and diagonals, headers and footers
+- Rows without a height of their own grow with their text when a workbook is opened
+- Undo for everything, light and dark, touch, English and Japanese (`lang.csv`; `LUNA_LANG=ja` or `--lang ja` chooses one)
 
 Limits:
 
@@ -60,7 +62,8 @@ Limits:
 - Markdown and Marp files are imported, not edited in place: saving asks for a new file. Pictures that are links, themes
   and layout directives of a deck are not taken over. On slides a table ends after 120 rows and says how many are left.
 - `--convert` has no window to draw in, so charts become small tables in Markdown files.
-- Workbooks whose first font is Japanese are printed with the column and row sizes that font has on paper (about 92 % and 90 % of the screen).
+- Workbooks whose first font is Japanese are printed with the column and row sizes that font has on paper (a little smaller than on the screen; how much depends on the font). The font is kept when the file is saved.
+- Of `.xls` files, pattern fills become plain, and diagonal lines, turned text and headers are not read.
 - Not there: slicers, shapes, other chart kinds, links to other workbooks. When a file contains parts
   that would be lost, the app says so before saving over it.
 

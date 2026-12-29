@@ -390,7 +390,7 @@ static void t_freecad(void) {
   if (!d) return;
   s = doc_state(d);
   OK(s->n == 3 && near_(volume(s), 3 * v, 3e-3), "FCStd: %d bodies, %g", s->n, volume(s));
-  OK(strstr(err, "1 個") != NULL, "hidden ones: %s", err);
+  OK(strstr(err, "hidden in FreeCAD, not read: 1") != NULL, "hidden ones: %s", err);
   OK(!strcmp(doc_look(d, s->b[0].id)->name, "軸 <1>") && doc_look(d, s->b[0].id)->color == 0x332211, "name %s, colour %06x", doc_look(d, s->b[0].id)->name, (unsigned)doc_look(d, s->b[0].id)->color);
   for (i = 0; i < s->n; i++) {
     V3 lo = s->b[i].m->lo, hi = s->b[i].m->hi;

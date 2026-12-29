@@ -1,0 +1,601 @@
+en,ja
+About bPhoto,bPhoto について
+"RGB, 8 bits",RGB 8 ビット
+"RGB, 16 bits",RGB 16 ビット
+"CMYK, 8 bits",CMYK 8 ビット
+Untitled,名称未設定
+Move,移動
+Rectangular marquee,長方形選択
+Elliptical marquee,楕円形選択
+Lasso,なげなわ
+Polygonal lasso,多角形選択
+Magic wand,自動選択
+Crop image,切り抜き
+Eyedropper,スポイト
+Spot healing,スポット修復
+Healing brush,修復ブラシ
+Brush,ブラシ
+Pencil,鉛筆
+Clone stamp,コピースタンプ
+Eraser,消しゴム
+Paint bucket,塗りつぶし
+Gradient,グラデーション
+Blur,ぼかし
+Sharpen,シャープ
+Smudge,指先
+Dodge,覆い焼き
+Burn,焼き込み
+Sponge,スポンジ
+Pen,ペン
+Path selection,パス選択
+Text,文字
+Shapes,図形
+Hand,手のひら
+Zoom,ズーム
+Diameter,直径
+Hardness,硬さ
+Opacity,不透明度
+Flow,流量
+Interval,間隔
+Scattering,散布
+Size jitter,サイズのゆらぎ
+Roundness,真円率
+Angle,角度
+Smoothing,滑らかさ
+Pressure sets size,筆圧でサイズ
+Tolerance,許容値
+Contiguous,隣接
+All layers,全レイヤー
+Weight,太さ
+Rounding,角丸
+Corners,角の数
+Size,サイズ
+Leading,行送り
+Tracking,字間
+Reversed,逆方向
+To transparent,透明へ
+Shape layer,シェイプレイヤー
+Line width,線の太さ
+New selection,新規選択
+Add to it,追加
+Subtract from it,一部削除
+Keep the overlap,共通範囲
+Linear,線形
+Radial,円形
+Conical,円錐形
+Reflected,反射形
+Diamond shape,菱形
+Rectangle,長方形
+Rounded box,角丸長方形
+Oval,楕円形
+Line,直線
+Polygon,多角形
+Star,星
+Arrow,矢印
+Free transform,自由変形
+Confirm,確定
+Do not transform,取り消し
+Left-right,左右
+Up and down,上下
+"Corners scale, drag outside to rotate, %s+corner for free shapes",角で拡大縮小、外側で回転、%s+角で自由な形
+Saturate,彩度を上げる
+Desaturate,彩度を下げる
+Path,パス
+Shape,シェイプ
+Details,詳細
+Crop now,切り抜く
+Stop,やめる
+Drag to set the area and press Enter to crop,ドラッグで範囲を決め、Enter で切り抜きます
+Alt+click sets the source,Alt+クリックで写す元を決めます
+Fill,塗り
+Foreground to fill,描画色を塗りに
+Foreground to line,描画色を線に
+To selection,選択範囲に
+Paint,塗る
+Paint along with the brush,ブラシでなぞる
+"Click for corners, drag for curves. Press the first point to close, Enter to finish",クリックで角、ドラッグで曲線。始点を押すと閉じ、Enter で終わります
+Show all,全体表示
+Foreground range,描画色の範囲
+"Click for corners, double-click to close",クリックで頂点、ダブルクリックで閉じます
+Red channel,レッド
+Green channel,グリーン
+Blue channel,ブルー
+"Click to add a point, drag it out of the frame to delete it",クリックで点を追加、枠の外へドラッグで削除
+Foreground to filter,描画色をフィルターに
+Foreground to shadows,描画色を暗部に
+Foreground to highlights,描画色を明部に
+There is nothing to set,設定する項目はありません
+Could not save the actions,アクションを保存できませんでした
+Colours,色
+Recording ended,記録を終わりました
+Nothing was recorded,何も記録されませんでした
+Cannot save automatically. Save often,自動保存できません。こまめに保存してください
+Normal blend,通常
+Layers,レイヤー
+Adjustments,補正
+History,履歴
+Actions,アクション
+Defaults,初期値
+Delete,削除
+Add an adjustment layer,調整レイヤーを追加
+"Record a series of steps and repeat it on other images. Adjustments, filters, layers, selections, transforms and the like are recorded; brush strokes and text are not.",操作の流れを記録して、ほかの画像でも繰り返せます。補正、フィルター、レイヤー、選択範囲、変形などが対象で、ブラシで描いた線と文字は記録されません。
+Stop recording,記録を終わる
+Record,記録
+Play,再生
+On all images,全画像に
+Noise,ノイズ
+Stylise,表現手法
+Pixelate,ピクセレート
+Transform,変形
+Generate,描画
+Others,その他
+New…,新規…
+Open…,開く…
+Place an image as a layer…,画像をレイヤーとして配置…
+Save,保存
+Save as (.bph)…,別名で保存 (.bph)…
+Save as Photoshop file (.psd)…,Photoshop 形式で保存 (.psd)…
+RGB export profile,RGB 書き出しプロファイル
+Export as TIFF…,TIFF に書き出し…
+Export as PNG…,PNG に書き出し…
+Export as JPEG…,JPEG に書き出し…
+Export as BMP…,BMP に書き出し…
+Export as TGA…,TGA に書き出し…
+Close,閉じる
+Quit,終了
+Undo,元に戻す
+Redo,やり直す
+Cut,切り取り
+Copy,コピー
+Copy merged,結合部分をコピー
+Paste,貼り付け
+Erase,消去
+Fill with the foreground colour,描画色で塗りつぶし
+Fill with the background colour,背景色で塗りつぶし
+Fill from the surroundings,周囲から修復して塗りつぶし
+Stroke the selection…,境界線を描く…
+Mirror the layer left to right,レイヤーを左右に反転
+Mirror the layer top to bottom,レイヤーを上下に反転
+Colour mode,カラーモード
+Tones and colours,色調補正
+Auto tone,自動トーン補正
+Auto contrast,自動コントラスト
+Equalise,平均化 (イコライズ)
+Image size…,画像解像度…
+Canvas size…,カンバスサイズ…
+Crop to the selection,選択範囲で切り抜き
+Trim empty edges,余白を切り詰める
+Rotate 90° right,右に 90° 回転
+Rotate 90° left,左に 90° 回転
+Rotate 180°,180° 回転
+Rotate by an angle…,角度を指定して回転…
+Mirror the canvas left to right,カンバスを左右に反転
+Mirror the canvas top to bottom,カンバスを上下に反転
+New layer,新規レイヤー
+New adjustment layer,新規調整レイヤー
+Duplicate layer / selection,レイヤーを複製 / 選択範囲を複製
+Delete layer,レイヤーを削除
+Rename…,名前を変更…
+Layer effects…,レイヤー効果…
+Group layers,グループ化
+Ungroup,グループ解除
+Clip to the layer below,下のレイヤーでクリッピング
+Add mask,マスクを追加
+Use mask,マスクを使用
+Apply mask,マスクを適用
+Delete mask,マスクを削除
+Bring forward,前面へ
+Send backward,背面へ
+Edit the content of the smart object,スマートオブジェクトの中身を編集
+Replace the content with another image…,中身を別の画像に置き換え…
+Convert to smart object,スマートオブジェクトに変換
+Convert text to shape,文字をシェイプに変換
+Rasterise,ラスタライズ
+Merge down / merge group,下のレイヤーと結合 / グループを結合
+Merge a copy of the visible layers,表示レイヤーを複製して結合
+Flatten image,画像を統合
+Select all,すべてを選択
+Deselect,選択を解除
+Invert selection,選択範囲を反転
+Select the range of the foreground colour,描画色の範囲を選択
+Select the opaque parts of the layer,レイヤーの不透明部分を選択
+Mask to selection,マスクを選択範囲に
+Path to selection,パスを選択範囲に
+Make a path from the selection,選択範囲からパスを作る
+Feather…,境界をぼかす…
+Expand…,拡張…
+Contract…,縮小…
+Border…,境界線…
+Smooth…,滑らかに…
+Hide the edges,境界線を隠す
+Repeat the last filter,前回のフィルターを再実行
+Zoom in,ズームイン
+Zoom out,ズームアウト
+Fit to screen,画面サイズに合わせる
+Grid,グリッド
+Panels,パネル
+‹ Back,‹ 戻る
+Later,あとで
+Cancel,キャンセル
+The layer is hidden,レイヤーが非表示です
+The layer is locked,レイヤーがロックされています
+Choose a layer with pixels,画素のあるレイヤーを選んでください
+This is a text layer. Turn it into pixels with Layer > Rasterise to paint on it,文字レイヤーです。レイヤー > ラスタライズ で画像にすると描けます
+This is a smart object. Edit its content or rasterise it to paint on it,スマートオブジェクトです。中身を編集するか、ラスタライズすると描けます
+This is a shape. Turn it into pixels with Layer > Rasterise to paint on it,シェイプです。レイヤー > ラスタライズ で画像にすると描けます
+Drop shadow,ドロップシャドウ
+Outer glow,光彩 (外側)
+Inner shadow,シャドウ (内側)
+Colour overlay,カラーオーバーレイ
+Edge line,境界線
+Distance,距離
+Spread,スプレッド
+Layer effects,レイヤー効果
+Use the foreground colour,描画色を使う
+Brush details,ブラシの詳細
+White,白
+Background colour,背景色
+Transparent,透明
+Nearest,ニアレスト
+Bilinear,バイリニア
+Bicubic,バイキュービック
+Top left,左上
+Top,上
+Top right,右上
+Left,左
+Centre,中央
+Right,右
+Bottom left,左下
+Bottom,下
+Bottom right,右下
+New,新規
+Width (px),幅 (px)
+Height (px),高さ (px)
+Background,背景
+Full HD,フル HD
+Square,正方形
+"Phone, portrait",スマホ縦
+Create,作成
+Keep the proportions,縦横比を固定
+Free proportions,固定しない
+Image size,画像解像度
+Now %d × %d px,現在 %d × %d px
+Interpolation,補間
+Resolution (ppi),解像度 (ppi)
+Canvas size,カンバスサイズ
+Position of the image,元の画像の位置
+Name of the layer,レイヤーの名前
+Name,名前
+Record an action,アクションを記録
+Name of the action,アクションの名前
+Action %d,アクション %d
+Everything you do is remembered until you stop recording.,これからの操作を、記録を終わるまで覚えます。
+Start recording,記録を始める
+Quality,画質
+Export as JPEG,JPEG に書き出し
+Transparent parts become white.,透明な部分は白になります。
+Export…,書き出し…
+Text format,文字の書式
+No more images can be opened,これ以上開けません
+Close an image and try again.,開いている画像を閉じてから、もう一度開いてください。
+Cannot open,開けません
+"This image has parts that bPhoto cannot handle as they are.\n%s\nTo keep the original, save under another name.",この画像には bPhoto でそのまま扱えない要素があります。\n%s\n元のファイルを残すには、別の名前で保存してください。
+Some parts have changed,一部の要素が変わりました
+Cannot replace,置き換えられません
+Cannot place,配置できません
+Content replaced,中身を置き換え
+Placed,配置
+Cannot open the content,中身を開けません
+(content),の中身
+Saving updates the smart object in the original image,保存すると、元の画像のスマートオブジェクトに反映します
+Content updated,中身を更新
+Updated “%.120s”,「%.120s」に反映しました
+Cannot save,保存できません
+Saved,保存しました
+Exported,書き出しました
+Save as,名前を付けて保存
+Open,開く
+Up one folder,上のフォルダー
+File name,ファイル名
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+PSD cannot keep some parts,PSD では残せない要素があります
+Save as .bph to keep everything.,すべてを残すには .bph 形式で保存してください。
+Save as PSD,PSD で保存
+Save as .bph,.bph で保存
+Text deleted,文字を削除
+Text edited,文字の編集
+Close path,パスを閉じる
+Point edited,ポイントを編集
+Point added,ポイントを追加
+Convert point,ポイントの種類
+Path continued,パスを続ける
+Path moved,パスを移動
+Point deleted,ポイントを削除
+The source is set,写す元を決めました
+First tap again to set the source,先にもう一度タップして写す元を決めます
+First Alt+click to set the source,先に Alt+クリックで写す元を決めてください
+This does not work on this layer,このレイヤーには使えません
+The selection holds no pixels,選択範囲に画素がありません
+Selection moved,選択範囲を移動
+Layer order,レイヤーの順序
+Curves,トーンカーブ
+Duplicate,複製
+Select the opaque parts,不透明部分を選択
+Edit content,中身を編集
+Merge,結合
+Some parts could not be recovered,一部を復元できません
+The automatically saved data is damaged.,自動保存したデータが壊れています。
+Recovered. The original file does not change until you save,復元しました。元のファイルは、保存するまで変わりません
+There are unsaved images,保存されていない画像があります
+The app seems to have closed before they were saved.,前回、保存する前に終了したようです。
+and %d more,ほか %d 件
+Recover,復元
+Discard,破棄
+Too large,大きすぎます
+Rename,名前を変更
+There are no pixels to transform,変形できる画素がありません
+There is no layer with that name,同じ名前のレイヤーがありません
+Discarded the automatically saved data,自動保存したデータを破棄しました
+There are too many actions. Delete one of them,アクションが多すぎます。どれかを削除してください
+A file name cannot contain /,ファイル名に / は使えません
+A file with this name exists. Press again to replace it,同じ名前のファイルがあります。もう一度押すと上書きします
+Make a selection first,先に選択範囲を作ってください
+There is nothing more to undo,これより前には戻せません
+There is nothing to redo,やり直せる操作はありません
+"An image editor written in C with luna-ui.\nLayers, masks, adjustment layers, brushes, healing, filters, and PSD files.",C と luna-ui で書いた画像編集アプリです。\nレイヤー、マスク、調整レイヤー、ブラシ、修復、フィルター、PSD の読み書きに対応します。
+This already is a smart object,もうスマートオブジェクトです
+Choose a layer with pixels or a group,画素のあるレイヤーかグループを選んでください
+Choose a text layer,文字レイヤーを選んでください
+Colour of the shape,シェイプの色
+There is no shape to make a path from,パスにできる形がありません
+Choose a layer that is not a shape to see the new path,シェイプ以外のレイヤーを選ぶと、作ったパスが見えます
+First draw a path with the pen,先にペンでパスを描いてください
+The area is too small to select,選択できる広さがありません
+Path deleted,パスを削除
+Stroke,線
+Path painted,パスを塗る
+Layer shown,レイヤーを表示
+Layer hidden,レイヤーを隠す
+Selection loaded,選択範囲を読み込む
+Layer chosen,レイヤーを選ぶ
+Mask switched,マスクの使用
+Choose a layer with pixels or text,画素か文字のレイヤーを選んでください
+Layer %d,レイヤー %d
+Copy of the selection,選択範囲のコピー
+Duplicate selection,選択範囲を複製
+Duplicate layer,レイヤーを複製
+The last layer cannot be deleted,最後のレイヤーは削除できません
+Clipping,クリッピング
+There already is a mask,マスクはもうあります
+There is no mask,マスクがありません
+Merge layers,レイヤーを結合
+There must be a visible pixel layer right below,すぐ下に表示中の画素レイヤーが必要です
+Lock,ロック
+Transparent parts are protected,透明な部分を保護します
+The layer is locked now,レイヤーをロックしました
+The layer is unlocked,ロックを解除しました
+Blend mode,描画モード
+No filter has been used yet,まだフィルターを使っていません
+Automatic correction,自動補正
+There are no empty edges to trim,切り詰める余白はありません
+Rotate canvas,カンバスを回転
+Mirror canvas,カンバスを反転
+Rotate by an angle,角度を指定して回転
+"Angle (degrees, clockwise)",角度 (度、時計回り)
+Mirror layer,レイヤーを反転
+Colour range,色の範囲
+No pixel is close to the foreground colour,描画色に近い画素はありません
+Feather,境界をぼかす
+Expand selection,選択範囲を拡張
+Contract selection,選択範囲を縮小
+Smooth,滑らかに
+Amount (px),量 (px)
+There are no pixels to copy,コピーする画素がありません
+Copied,コピーしました
+There is no image to paste,貼り付ける画像がありません
+Paste images of other apps with Ctrl/⌘+V,ほかのアプリの画像は Ctrl/⌘+V で貼り付けます
+Fill by healing,修復して塗りつぶし
+This does not work on masks,マスクには使えません
+Stroke the selection,境界線を描く
+"Width (px), in the foreground colour",太さ (px)、描画色を使います
+%d × %d px   %s   X %d  Y %d    %s%s,%d × %d px　%s　X %d  Y %d　　%s%s
+(mask),(マスク)
+%d × %d px   %s   %s%s,%d × %d px　%s　%s%s
+File,ファイル
+Edit,編集
+Image,イメージ
+Selection,選択範囲
+Filter,フィルター
+View,表示
+Not kept as they were: %s,そのまま残らなかった要素: %s
+bphoto [IMAGE]\nbphoto --convert IN OUT   (bph psd psb png jpg tif bmp tga gif dng cr2 nef arw pef → bph psd png jpg tif bmp tga)\nbphoto --shot OUT.png [IMAGE],bphoto [画像]\nbphoto --convert 入力 出力   (bph psd psb png jpg tif bmp tga gif dng cr2 nef arw pef → bph psd png jpg tif bmp tga)\nbphoto --shot 画面.png [画像]
+Pass through,通過
+Dissolve blend,ディザ合成
+Darken,比較 (暗)
+Multiply,乗算
+Colour burn,焼き込みカラー
+Linear burn,焼き込み (リニア)
+Darker colour,カラー比較 (暗)
+Lighten,比較 (明)
+Screen blend,スクリーン
+Colour dodge,覆い焼きカラー
+Linear dodge (add),覆い焼き (リニア) - 加算
+Lighter colour,カラー比較 (明)
+Overlay,オーバーレイ
+Soft light,ソフトライト
+Hard light,ハードライト
+Vivid light,ビビッドライト
+Linear light,リニアライト
+Pin light,ピンライト
+Hard mix,ハードミックス
+Difference,差の絶対値
+Exclusion,除外
+Subtract,減算
+Division,除算
+Hue,色相
+Saturation,彩度
+Colour,カラー
+Luminosity,輝度
+Layer 1,レイヤー 1
+Copy of %.70s,%.70s のコピー
+Layer group,グループ
+Merged visible layers,表示レイヤーの結合
+Brightness/contrast,明るさ・コントラスト
+Brightness,明るさ
+Contrast,コントラスト
+Levels,レベル補正
+Input shadows,入力 シャドウ
+Input midtones,入力 中間調
+Input highlights,入力 ハイライト
+Output shadows,出力 シャドウ
+Output highlights,出力 ハイライト
+Exposure,露光量
+Offset,オフセット
+Gamma,ガンマ
+Vibrance,自然な彩度
+Hue/saturation,色相・彩度
+Lightness,明度
+Colourise,色彩の統一
+Colour balance,カラーバランス
+Shadows C-R,シャドウ C-R
+Shadows M-G,シャドウ M-G
+Shadows Y-B,シャドウ Y-B
+Midtones C-R,中間調 C-R
+Midtones M-G,中間調 M-G
+Midtones Y-B,中間調 Y-B
+Highlights C-R,ハイライト C-R
+Highlights M-G,ハイライト M-G
+Highlights Y-B,ハイライト Y-B
+Keep luminosity,輝度を保持
+Black and white,白黒
+Reds,レッド系
+Yellows,イエロー系
+Greens,グリーン系
+Cyans,シアン系
+Blues,ブルー系
+Magentas,マゼンタ系
+Photo filter,レンズフィルター
+Density,適用量
+Channel mixer,チャンネルミキサー
+Red ← red,赤 ← 赤
+Red ← green,赤 ← 緑
+Red ← blue,赤 ← 青
+Red constant,赤 平行調整
+Green ← red,緑 ← 赤
+Green ← green,緑 ← 緑
+Green ← blue,緑 ← 青
+Green constant,緑 平行調整
+Blue ← red,青 ← 赤
+Blue ← green,青 ← 緑
+Blue ← blue,青 ← 青
+Blue constant,青 平行調整
+Temperature and tint,色温度・色かぶり
+Temperature,色温度
+Colour cast,色かぶり
+Invert colours,階調の反転
+Posterise,ポスタリゼーション
+Tone steps,階調数
+Two tones,2 階調化
+Threshold,しきい値
+Gradient map,グラデーションマップ
+Shadows/highlights,シャドウ・ハイライト
+Lighten shadows,シャドウを明るく
+Darken highlights,ハイライトを暗く
+Radius,半径
+Gaussian blur,ぼかし (ガウス)
+Box blur,ぼかし (ボックス)
+Motion blur,ぼかし (移動)
+Zoom blur,ぼかし (ズーム)
+Amount,量
+Centre X %,中心 X %
+Centre Y %,中心 Y %
+Spin blur,ぼかし (回転)
+Surface blur,ぼかし (表面)
+Median (removes noise),中間値 (ノイズ除去)
+Unsharp mask,アンシャープマスク
+Amount %,量 %
+High pass,ハイパス
+Add noise,ノイズを加える
+Grey noise,グレースケールノイズ
+Pattern,パターン
+Clarity,明瞭度
+Emboss,エンボス
+Height,高さ
+Find edges,輪郭検出
+Invert,反転
+Oil paint,油彩
+Stroke size,筆の大きさ
+Fineness,細かさ
+Mosaic,モザイク
+Cell size,セルの大きさ
+Crystals,水晶
+Colour halftone,カラーハーフトーン
+Dot size,網点の大きさ
+Twirl,渦巻き
+Pinch/bloat,つまむ・膨張
+Ripple,波紋
+Amplitude,振幅
+Wavelength,波長
+Concentric rings,同心円
+Polar coordinates,極座標
+Polar to rectangular,極座標を直交座標に
+Maximum brightness,明るさの最大値
+Minimum brightness,明るさの最小値
+Clouds,雲模様
+Extent,大きさ
+Vignette,周辺光量
+Middle,中心点
+Scroll offset,スクロール
+Horizontal %,水平 %
+Vertical %,垂直 %
+The content is too large.,中身が大きすぎます。
+Content data,中身
+",",、
+Converted from the colour profile “%s” to sRGB,カラープロファイル「%s」から sRGB に変換しました
+unnamed,名前なし
+"This kind of TIFF (compression %d, %d bits) is not supported.",この TIFF の形式 (圧縮 %d、%d ビット) には対応していません。
+The colour format of this TIFF is not supported.,この TIFF の色の形式には対応していません。
+16-bit tones of CMYK (converted to 8 bits),CMYK の 16 ビットの階調 (8 ビットに変換しました)
+Opened as CMYK (%s),CMYK として開きました (%s)
+pixels of damaged parts,壊れた部分の画素
+pages after the first,2 ページ目から
+some adjustment layers,一部の調整レイヤー
+editable text of text layers (read as pictures),文字レイヤーの編集情報 (画像として読み込みました)
+smart objects (read as pictures),スマートオブジェクト (画像として読み込みました)
+inverted vector masks,ベクトルマスクの反転
+fill layers,塗りつぶしレイヤー
+damaged masks,壊れたマスク
+pixels of damaged layers,壊れたレイヤーの画素
+vector masks were turned into layer masks,ベクトルマスクをレイヤーマスクに変えました
+The size or kind of this PSD is not supported.,この PSD の大きさ・形式には対応していません。
+saved paths after the first,2 つ目からの保存済みパス
+The image data of the PSD cannot be read.,PSD の画像データを読めません。
+16 / 32-bit tones (converted to 8 bits),16 / 32 ビットの階調 (8 ビットに変換しました)
+32-bit tones (converted to 16 bits),32 ビットの階調 (16 ビットに変換しました)
+Lab colours (converted to RGB),Lab カラー (RGB に変換しました)
+editable text (becomes a picture),文字の編集情報 (画像になります)
+editable layer effects (become a picture),レイヤー効果の編集情報 (画像になります)
+adjustment layers unknown to PSD (left out),PSD にない調整レイヤー (外れます)
+contents of smart objects (become a picture),スマートオブジェクトの中身 (画像になります)
+lines of shapes (become a picture),シェイプの線 (画像になります)
+This kind of RAW (compression %d) is not supported. It may open after conversion to DNG.,この RAW の記録方式 (圧縮 %d) には対応していません。DNG に変換すると開けることがあります。
+The file is damaged.,ファイルが壊れています。
+Developed the RAW in 16 bits (%s),RAW を 16 bit で現像しました (%s)
+using the colour matrix of the file,ファイルの色行列を使用
+colours match the preview made by the camera,色はカメラの内蔵プレビューに合わせました
+colours are estimated,色は推定です
+Images of this kind cannot be read.,この形式の画像は読めません。
+RAW with %s is not supported. It opens after conversion to DNG.,RAW の %s には対応していません。DNG に変換すると開けます。
+The image is too large (%d × %d).,画像が大きすぎます (%d × %d)。
+The image is damaged.,画像が壊れています。
+Cannot read the file.,ファイルを読めません。
+"Images can be saved as bph, psd, png, jpg, tif, bmp and tga.",保存できる形式は bph、psd、png、jpg、tif、bmp、tga です。
+Could not make the image.,画像を作れませんでした。
+Cannot write the file.,ファイルに書き込めません。
+Sans serif,ゴシック
+Heavy sans serif,極太ゴシック
+Rounded sans serif,丸ゴシック
+Serif,明朝

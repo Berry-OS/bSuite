@@ -12,7 +12,7 @@ Copyright (c) 2026 Yuichiro Nakada / MPL-2.0.
 
 ## Getting started
 
-The interface is in Japanese; the labels you need are given in parentheses.
+The interface is in English or Japanese, whichever your system uses; `LUNA_LANG=en` or `LUNA_LANG=ja` chooses one (texts: `lang.csv`). Labels in parentheses are those of the Japanese interface.
 
 1. Press `K` and click a plane or a flat face of a solid to start a sketch.
 2. Draw a circle with `C` or a rectangle with `R`. Type a number while drawing and press `Enter` to set that dimension.

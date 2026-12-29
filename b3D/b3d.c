@@ -16,6 +16,9 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
+#define _(s) lang_tr(s)
+extern const char *(*text_tr)(const char *);           /* the texts of the engine, ../common/tr.h */
 #include "scene.h"
 #include <stdarg.h>
 #include <errno.h>
@@ -753,12 +756,45 @@ static int srgb8(double c) {
   return (int)(CLAMP(c, 0, 1) * 255 + .5);
 }
 static uint32_t rgb_of(double r, double g, double b);
+typedef struct { const PMesh *m; const Obj *o; const Mtl **mt; int (*t)[4]; const float *nr; Mv *v; unsigned char *glass; int nmat, n, look; } Fill;
+enum { FILL = 2048 };                                        /* triangles at a time */
+static void card_fill(void *p, int part) {
+  const Fill *w = p;
+  const PMesh *m = w->m;
+  for (int i = part * FILL; i < MIN(w->n, (part + 1) * FILL); i++) {
+    int f = w->t[i][3], clear = 0;
+    const Mtl *mt = w->nmat ? w->mt[CLAMP(m->fm[f], 0, w->nmat - 1)] : NULL;
+    if (m->ff[f] & HIDE) {
+      w->glass[i] = 2;
+      continue;
+    }
+    FOR(k, 3) {
+      int c = w->t[i][k], glow;
+      const float *nr = w->nr + c * 3;
+      V3 p = m->v[m->c[c]];
+      Mv *q = &w->v[i * 3 + k];
+      float col[4] = { .8f, .8f, .8f, 1 }, em[3] = {0}, met = 0, ro = .5f;
+      *q = (Mv) { { (float)p.x, (float)p.y, (float)p.z }, { nr[0], nr[1], nr[2] }, { 0 }, { 0, 128, 0, 0 } };
+      if (mt && w->look == ST_MATERIAL) mat_preview(sc, mt, p, v3(nr[0], nr[1], nr[2]), m->uv ? m->uv[c] : v2(0, 0), col, &met, &ro, em);
+      else if (mt) FOR(z, 4) col[z] = (float)mt->view[z];
+      else if (w->look != ST_MATERIAL) FOR(z, 3) col[z] = (float)(.8 * w->o->color[z]);
+      glow = em[0] + em[1] + em[2] > .05f + .6f * (col[0] + col[1] + col[2]);
+      if (glow) FOR(z, 3) col[z] = fminf(em[z], 1);
+      FOR(z, 3) q->c[z] = (unsigned char)srgb8(col[z]);
+      q->c[3] = (unsigned char)(CLAMP(col[3], 0, 1) * 255);
+      clear |= q->c[3] < 250;
+      q->m[0] = (unsigned char)(CLAMP(met, 0, 1) * 255), q->m[1] = (unsigned char)(CLAMP(ro, 0, 1) * 255), q->m[2] = glow ? 255 : 0;
+    }
+    w->glass[i] = (unsigned char)clear;
+  }
+}
 static Gm *on_card(PMesh *m, const Data *d, const Obj *o, int look) {
   Gm *g = NULL;
   uint64_t key = mats_key(d, look) ^ m->gen;
   int (*t)[4], n;
   float *nr;
-  Mv *v;
+  Mv *v, *w;
+  const Mtl **mt;
   unsigned char *glass;
   if (!d || !d->nmat) key ^= (uint64_t)rgb_of(o->color[0], o->color[1], o->color[2]) << 32;
   FOR(i, g_ngm) if (g_gm[i].m == m) g = &g_gm[i];
@@ -777,38 +813,27 @@ static Gm *on_card(PMesh *m, const Data *d, const Obj *o, int look) {
   g->key = key;
   n = pm_tris(m, &t);
   nr = pm_shade(m);
-  v = xalloc(sizeof *v * (size_t)(n * 3 + 4));                /* the last one may be written once too much */
+  v = xalloc(sizeof *v * (size_t)(n * 3 + 1));
   g->n = g->no = 0;
   glass = xalloc((size_t)n + 1);
-  FOR(pass, 2) FOR(i, n) {
-    int f = t[i][3], sl = m->fm[f], clear = 0;
-    const Mtl *mt = d && d->nmat ? mat_get(sc, d->mat[CLAMP(sl, 0, d->nmat - 1)]) : NULL;
-    if ((m->ff[f] & HIDE) || (pass && !glass[i])) continue;
-    FOR(k, 3) {
-      int c = t[i][k];
-      V3 p = m->v[m->c[c]];
-      Mv *q = &v[g->n++];
-      float col[4] = { .8f, .8f, .8f, 1 }, em[3] = {0}, met = 0, ro = .5f;
-      int glow;
-      *q = (Mv) { { (float)p.x, (float)p.y, (float)p.z }, { nr[c * 3], nr[c * 3 + 1], nr[c * 3 + 2] }, { 0 }, { 0, 128, 0, 0 } };
-      if (mt && look == ST_MATERIAL) mat_preview(sc, mt, p, v3(nr[c * 3], nr[c * 3 + 1], nr[c * 3 + 2]), m->uv ? m->uv[c] : v2(0, 0), col, &met, &ro, em);
-      else if (mt) FOR(z, 4) col[z] = (float)mt->view[z];
-      else if (look != ST_MATERIAL) FOR(z, 3) col[z] = (float)(.8 * o->color[z]);
-      glow = em[0] + em[1] + em[2] > .05f + .6f * (col[0] + col[1] + col[2]);
-      if (glow) FOR(z, 3) col[z] = fminf(em[z], 1);
-      FOR(z, 3) q->c[z] = (unsigned char)srgb8(col[z]);
-      q->c[3] = (unsigned char)(CLAMP(col[3], 0, 1) * 255);
-      clear |= q->c[3] < 250;
-      q->m[0] = (unsigned char)(CLAMP(met, 0, 1) * 255), q->m[1] = (unsigned char)(CLAMP(ro, 0, 1) * 255), q->m[2] = glow ? 255 : 0;
-    }
-    if (clear != pass) g->n -= 3, glass[i] = 1;
-    else if (!pass) g->no = g->n;
+  mt = xalloc(sizeof *mt * (size_t)(d ? d->nmat + 1 : 1));
+  if (d) FOR(i, d->nmat) mt[i] = mat_get(sc, d->mat[i]);
+  side_by_side(card_fill, &(Fill) { m, o, mt, t, nr, v, glass, d ? d->nmat : 0, n, look }, (n + FILL - 1) / FILL);
+  w = xalloc(sizeof *w * (size_t)(n * 3 + 1));
+  FOR(pass, 2) {                                             /* what can be seen through comes last */
+    FOR(i, n) if (glass[i] == pass) memcpy(w + g->n, v + i * 3, 3 * sizeof *w), g->n += 3;
+    if (!pass) g->no = g->n;
   }
+  free(v), free(mt), v = w;
   luna_glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
   luna_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(Mv) * MAX(g->n, 1), v, GL_STATIC_DRAW);
   free(v), free(nr), free(t), free(glass);
-  /* for outlines: which faces meet in an edge */
-  free(g->ef), free(g->fn);
+  free(g->ef), free(g->fn), g->ef = NULL, g->fn = NULL;
+  return g;
+}
+static void card_edges(Gm *g) {                              /* for outlines: which faces meet in an edge */
+  const PMesh *m = g->m;
+  if (g->ef) return;
   g->ef = xalloc(sizeof *g->ef * (size_t)(m->ne + 1)), g->fn = xalloc(sizeof(V3) * (size_t)(m->nf + 1));
   FOR(i, m->ne) g->ef[i][0] = g->ef[i][1] = -1;
   if (m->ne <= 200000) {
@@ -829,7 +854,6 @@ static Gm *on_card(PMesh *m, const Data *d, const Obj *o, int look) {
     }
     free(head), free(next);
   }
-  return g;
 }
 static void card_sweep(void) {
   FOR(i, g_ngm) if (g_gm[i].used < g_frames - 3) {
@@ -839,11 +863,12 @@ static void card_sweep(void) {
       g_gm[i--] = g_gm[--g_ngm];
     }
 }
-static void draw_outline(const Gm *g, const Obj *o, uint32_t c) {      /* the edges between what looks here and what looks away */
+static void draw_outline(Gm *g, const Obj *o, uint32_t c) {      /* the edges between what looks here and what looks away */
   const PMesh *m = g->m;
   Mat inv;
   V3 e, z;
   if (!mat_inv(&o->world, &inv) || m->ne > 200000) return;
+  card_edges(g);
   e = mat_pt(&inv, W.e), z = mat_dir(&inv, W.z);
   FOR(i, m->ne) {
     const Ed *q = &m->e[i];
@@ -1112,7 +1137,7 @@ static int act(const char *label, const char *op, const char *f, ...) {      /* 
   mode_check();
   update();
   if (ok) commit(label);
-  else toast(*err ? err : "できませんでした");
+  else toast(*err ? err : _("Could not do that"));
   return ok;
 }
 static int mesh_do(const char *op, char *err, size_t cap, const char *f, ...) {      /* on the mesh in edit mode */
@@ -1121,7 +1146,7 @@ static int mesh_do(const char *op, char *err, size_t cap, const char *f, ...) { 
   va_list ap;
   J *j;
   int ok;
-  if (!d) return snprintf(err, cap, "編集モードではありません"), 0;
+  if (!d) return snprintf(err, cap, _("Not in edit mode")), 0;
   va_start(ap, f);
   if (f) vsnprintf(a, sizeof a, f, ap);
   va_end(ap);
@@ -1132,7 +1157,7 @@ static int mesh_do(const char *op, char *err, size_t cap, const char *f, ...) { 
   mesh_new_gen(d->m);
   return ok;
 }
-#define MESH(label, op, ...) do { char e_[300] = ""; int ok_ = mesh_do(op, e_, sizeof e_, __VA_ARGS__); update(); if (ok_) commit(label); else toast(*e_ ? e_ : "できませんでした"); } while (0)
+#define MESH(label, op, ...) do { char e_[300] = ""; int ok_ = mesh_do(op, e_, sizeof e_, __VA_ARGS__); update(); if (ok_) commit(label); else toast(*e_ ? e_ : "Could not do that"); } while (0)
 static int sel_count(void) {
   int n = 0;
   if (edited()) {
@@ -1146,10 +1171,10 @@ static void set_mode(int m) {
   Obj *o = active();
   Data *d = o ? data_get(sc, o->data) : NULL;
   if (m && (!d || d->kind != D_MESH || !obj_shown(sc, o, 0))) {
-    toast(d && (d->kind == D_CURVE || d->kind == D_TEXT) ? "先に「メッシュに変換」してください" : "メッシュのオブジェクトを選んでください");
+    toast(d && (d->kind == D_CURVE || d->kind == D_TEXT) ? _("Use “Convert to mesh” first") : _("Select a mesh object"));
     return;
   }
-  if (g_mode == MD_SCULPT) commit("スカルプト");
+  if (g_mode == MD_SCULPT) commit(_("Sculpt"));
   g_mode = m;
   if (m) FOR(i, sc->no) sc->o[i].sel = sc->o[i].id == sc->active;
   g_tool = 0;
@@ -1202,7 +1227,7 @@ static int q_begin(int kind, const char *label) {
   Data *d = edited();
   int n = 0;
   if (Q.kind) return 0;
-  if (kind != Q_LOOP && kind < Q_RADIUS && !sel_count()) return toast("何も選ばれていません"), 0;
+  if (kind != Q_LOOP && kind < Q_RADIUS && !sel_count()) return toast(_("Nothing is selected")), 0;
   q_free();
   Q.kind = kind, Q.axis = -1, Q.wait = 1, Q.seg = 1, Q.edge = -1;
   snprintf(Q.label, sizeof Q.label, "%s", label);
@@ -1356,7 +1381,7 @@ static void q_cancel(void) {
   else FOR(i, Q.n) if (obj_get(sc, Q.id[i])) obj_set_world(sc, obj_get(sc, Q.id[i]), &Q.w0[i]), scene_update(sc);
   q_free();
   update();
-  if (made) commit("追加");                                    /* the new part stays, in its place */
+  if (made) commit(_("Add"));                                    /* the new part stays, in its place */
   touch();
 }
 static void key_objects(int which) {                         /* 1 place, 2 rotation, 4 scale */
@@ -1411,11 +1436,11 @@ static void extrude(int each) {                              /* then along the n
       faces++;
     }
   if (!mesh_do(each ? "extrude_faces" : "extrude", err, sizeof err, "\"value\":[0,0,0]")) {
-    toast(*err ? err : "押し出せません");
+    toast(*err ? err : _("Cannot extrude"));
     return;
   }
   update();
-  if (!q_begin(each ? Q_FATTEN : faces && vlen(n) > 1e-9 ? Q_NORMAL : Q_MOVE, "押し出し")) return;
+  if (!q_begin(each ? Q_FATTEN : faces && vlen(n) > 1e-9 ? Q_NORMAL : Q_MOVE, _("Extrude"))) return;
   Q.made = 1, Q.normal = vnorm(n);
 }
 
@@ -1533,7 +1558,7 @@ static void click_elem(double x, double y, int mods) {
     if (e >= 0) {
       if (!add) sel_none(data_own(d)), pm_flush(d->m, 1);
       mesh_do(mods & LUNA_MOD_CONTROL ? "select_ring" : "select_loop", err, sizeof err, "\"edge\":%d", e);
-      update(), commit("選択");
+      update(), commit(_("Select"));
       return;
     }
   }
@@ -1548,7 +1573,7 @@ static void click_elem(double x, double y, int mods) {
   pm_flush(m, g_sm);
   mesh_new_gen(m);
   update();
-  commit("選択");
+  commit(_("Select"));
 }
 static void click_object(double x, double y, int mods) {
   int id = pick_object(x, y);
@@ -1564,7 +1589,7 @@ static void click_object(double x, double y, int mods) {
     else o->sel = 1, sc->active = id;
   }
   update();
-  commit("選択");
+  commit(_("Select"));
 }
 static void select_box(Box b, int mods) {
   if (edited()) {
@@ -1603,11 +1628,11 @@ static void select_box(Box b, int mods) {
       }
     }
   update();
-  commit("範囲選択");
+  commit(_("Box select"));
 }
 
 /* ── sculpting ─────────────────────────────────────────────────────── */
-static const struct { const char *name; int icon; } brush_def[] = { { "ドロー", 0xf55b }, { "クレイ", 0xf5fd }, { "膨張", 0xf111 }, { "スムーズ", 0xf043 }, { "グラブ", 0xf256 }, { "つまむ", 0xf422 }, { "平らに", 0xf068 }, { "クリース", 0xf0e7 } };
+static const struct { const char *name; int icon; } brush_def[] = { { "Draw brush", 0xf55b }, { "Clay", 0xf5fd }, { "Inflate", 0xf111 }, { "Smooth", 0xf043 }, { "Grab", 0xf256 }, { "Pinch", 0xf422 }, { "Flatten brush", 0xf068 }, { "Crease", 0xf0e7 } };
 enum { B_DRAW, B_CLAY, B_INFLATE, B_SMOOTH, B_GRAB, B_PINCH, B_FLAT, B_CREASE };
 static struct { int on, n, *id; float *w; V3 c, last, o0, *p0; double r; int *no, *nl; unsigned nbgen; int nbv; } Sc;
 static void sculpt_near(const PMesh *m) {                    /* neighbours of each vertex */
@@ -1871,7 +1896,7 @@ static int py_start(char *err, size_t cap) {
   char *src, h[32];
   int ok;
   if (py.on) return 1;
-  if (!(src = py_text(&n))) return snprintf(err, cap, "bpy.py が見つかりません"), 0;
+  if (!(src = py_text(&n))) return snprintf(err, cap, _("bpy.py was not found")), 0;
 #ifdef _WIN32
   {
     static const char *const names[] = { "python.exe", "py.exe", "python3.exe" };
@@ -1879,7 +1904,7 @@ static int py_start(char *err, size_t cap) {
     HANDLE a, b, nul;
     char cmd[1600];
     ok = 0;
-    if (!CreatePipe(&a, &py.wr, &sa, 0) || !CreatePipe(&py.rd, &b, &sa, 0)) return free(src), snprintf(err, cap, "Python を起動できません"), 0;
+    if (!CreatePipe(&a, &py.wr, &sa, 0) || !CreatePipe(&py.rd, &b, &sa, 0)) return free(src), snprintf(err, cap, _("Cannot start Python")), 0;
     SetHandleInformation(py.wr, HANDLE_FLAG_INHERIT, 0), SetHandleInformation(py.rd, HANDLE_FLAG_INHERIT, 0);
     nul = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, NULL);
     FOR(i, exe ? 1 : 3) if (!ok) {
@@ -1898,7 +1923,7 @@ static int py_start(char *err, size_t cap) {
   {
     int a[2], b[2];
     signal(SIGPIPE, SIG_IGN);
-    if (pipe(a) || pipe(b)) return free(src), snprintf(err, cap, "Python を起動できません"), 0;
+    if (pipe(a) || pipe(b)) return free(src), snprintf(err, cap, _("Cannot start Python")), 0;
     fcntl(a[1], F_SETFD, FD_CLOEXEC), fcntl(b[0], F_SETFD, FD_CLOEXEC);
     ok = (py.pid = fork()) >= 0;
     if (!py.pid) {
@@ -1919,7 +1944,7 @@ static int py_start(char *err, size_t cap) {
     snprintf(h, sizeof h, "%zu\n", n);
     py_write(h, strlen(h)), py_write(src, n);
   }
-  else snprintf(err, cap, "Python が見つかりません(環境変数 B3D_PYTHON で指定できます)");
+  else snprintf(err, cap, _("Python was not found (set it with the environment variable B3D_PYTHON)"));
   free(src);
   return ok;
 }
@@ -1936,7 +1961,7 @@ static void py_event(const char *ev, const char *key, const char *val, const cha
 static void py_reply(int ok, const Buf *r, const char *err) {
   Buf o = {0};
   buf_str(&o, ok ? "{\"ok\":1,\"r\":" : "{\"ok\":0,\"err\":");
-  if (!ok) j_text(&o, *err ? err : "できませんでした");
+  if (!ok) j_text(&o, *err ? err : _("Could not do that"));
   else buf_str(&o, r && r->n ? r->p : "null");
   FOR(i, (int)o.n) if (o.p[i] == '\n') o.p[i] = ' ';          /* inside of texts they are written as \\n */
   buf_str(&o, "}\n");
@@ -2153,7 +2178,7 @@ static int seq_wait(void) {                                  /* until it is writ
   render_put(Seq.f.px);
   free(R.last), R.last = Seq.f.px, R.lw = R.w, R.lh = R.h;
   if (Seq.f.ok) web_download(Seq.f.path);
-  else info("保存できません", Seq.f.path);
+  else info(_("Cannot save"), Seq.f.path);
   return Seq.f.ok;
 }
 static void render_kill(void) {
@@ -2162,7 +2187,7 @@ static void render_kill(void) {
   seq_wait(), render_forget(&Seq.past);
   if (R.kind == 4) {
     Buf b = {0};
-    py_reply(0, &b, "中止しました");
+    py_reply(0, &b, _("Cancelled"));
     j_free(g_job_arg), g_job_arg = NULL;
   }
   R.kind = 0;
@@ -2194,7 +2219,7 @@ static void render_go(int kind, int show) {
       py_reply(0, &b, err);
       j_free(g_job_arg), g_job_arg = NULL;
     }
-    else info("レンダリングできません", err);
+    else info(_("Cannot render"), err);
     R.kind = 0;
     return;
   }
@@ -2252,7 +2277,7 @@ static void render_tick(void) {                              /* a part of the wo
   }
   if (R.kind == 2) {
     render_free(R.r), R.r = NULL, R.kind = 0;
-    toast("レンダリングが終わりました");
+    toast(_("Rendering is finished"));
   }
   else if (R.kind == 4) {
     Buf b = {0};
@@ -2277,7 +2302,7 @@ static void render_tick(void) {                              /* a part of the wo
     if (!ok || R.f > R.f1 || !R.r) {
       render_kill();
       scene_frame(sc, R.was), update();
-      if (ok && R.f > R.f1) toast("連番の画像を書き出しました");
+      if (ok && R.f > R.f1) toast(_("The numbered images were written"));
     }
   }
   touch();
@@ -2471,7 +2496,7 @@ static void item_get(const char *items, int k, char *o, size_t cap) {
   while (k-- > 0 && *items) items += strcspn(items, "|"), items += *items == '|';
   snprintf(o, cap, "%.*s", (int)strcspn(items, "|"), items);
   {
-    static const char *const ja[][2] = { { "CATMULL_CLARK", "なめらか" }, { "SIMPLE", "そのまま" }, { "NONE", "なし" }, { "ANGLE", "角度" }, { "WEIGHT", "ウェイト" }, { "VGROUP", "頂点グループ" }, { "VERTICES", "頂点" }, { "EDGES", "辺" }, { "INTERSECT", "交差" }, { "UNION", "合体" }, { "DIFFERENCE", "差分" }, { "COLLAPSE", "束ねる" }, { "DISSOLVE", "平面を統合" }, { "NORMAL", "ノーマル" }, { "RGB_TO_XYZ", "RGB → XYZ" }, { "CLOUDS", "雲" }, { "VORONOI", "ボロノイ" }, { "WOOD", "木目" }, { "MARBLE", "大理石" }, { "MUSGRAVE", "マスグレイブ" }, { "STUCCI", "化粧しっくい" }, { "TWIST", "ひねり" }, { "BEND", "曲げ" }, { "TAPER", "テーパー" }, { "STRETCH", "伸縮" }, { "BLOCKS", "ブロック" }, { "SMOOTH", "スムーズ" }, { "SHARP", "シャープ" }, { "VOXEL", "ボクセル" }, { "SPHERE", "球" }, { "CYLINDER", "円柱" }, { "CUBOID", "直方体" }, { "TUBE", "円筒" }, { "BOX", "ボックス" }, { "FLAT", "平ら" }, { "REPEAT", "くり返し" }, { "EXTEND", "引き伸ばし" }, { "CLIP", "切り取り" }, { "MIRROR", "ミラー" }, { "LOCAL", "ローカル" }, { "GLOBAL", "グローバル" }, { "OBJECT", "オブジェクト" }, { "Linear", "リニア" }, { "Closest", "近いもの" }, { "Cubic", "キュービック" }, { "Smart", "スマート" }, { "BANDS", "しま" }, { "RINGS", "輪" }, { "SINE", "サイン" }, { "SAW", "のこぎり" }, { "TRI", "三角" }, { "NISHITA", "Nishita (物理)" }, { "LINEAR", "リニア" }, { "CONSTANT", "一定" }, { "RADIAL", "放射状" }, { "SPHERICAL", "球状" }, { "DIAGONAL", "斜め" } };
+    static const char *const ja[][2] = { { "CATMULL_CLARK", "Smoothed" }, { "SIMPLE", "As they are" }, { "NONE", "None" }, { "ANGLE", "Angle" }, { "WEIGHT", "Vertex weight" }, { "VGROUP", "Vertex group" }, { "VERTICES", "Vertices" }, { "EDGES", "Edges" }, { "INTERSECT", "Intersect" }, { "UNION", "Union" }, { "DIFFERENCE", "Cut away" }, { "COLLAPSE", "Bundle" }, { "DISSOLVE", "Dissolve flat faces" }, { "NORMAL", "Regular" }, { "RGB_TO_XYZ", "RGB → XYZ" }, { "CLOUDS", "Cloud" }, { "VORONOI", "Voronoi" }, { "WOOD", "Wood" }, { "MARBLE", "Marble" }, { "MUSGRAVE", "Musgrave" }, { "STUCCI", "Stucci" }, { "TWIST", "Twist" }, { "BEND", "Bend" }, { "TAPER", "Taper" }, { "STRETCH", "Stretch" }, { "BLOCKS", "Blocks" }, { "SMOOTH", "Smooth" }, { "SHARP", "Sharp" }, { "VOXEL", "Voxel" }, { "SPHERE", "Sphere" }, { "CYLINDER", "Cylinder" }, { "CUBOID", "Box" }, { "TUBE", "Tube" }, { "BOX", "Box mapping" }, { "FLAT", "Flat mapping" }, { "REPEAT", "Repeating" }, { "EXTEND", "Extended" }, { "CLIP", "Clip" }, { "MIRROR", "Mirrored repeat" }, { "LOCAL", "Local" }, { "GLOBAL", "Global" }, { "OBJECT", "Object" }, { "Linear", "Linear" }, { "Closest", "Closest" }, { "Cubic", "Cubic" }, { "Smart", "Smart" }, { "BANDS", "Bands" }, { "RINGS", "Rings" }, { "SINE", "Sine" }, { "SAW", "Saw" }, { "TRI", "Triangle" }, { "NISHITA", "Nishita (physical)" }, { "LINEAR", "Linear" }, { "CONSTANT", "Constant" }, { "RADIAL", "Radial" }, { "SPHERICAL", "Spherical" }, { "DIAGONAL", "Diagonal" } };
     FOR(i, COUNT(ja)) if (!strcmp(ja[i][0], o)) {
         snprintf(o, cap, "%s", ja[i][1]);
         return;
@@ -2498,7 +2523,7 @@ static void one(Buf *o, Row *r) {                            /* the control of a
   }
   else if (r->kind == P_OBJ) {
     const Obj *q = obj_get(sc, (int)row_get(r));
-    buf_fmt(o, "<div class=\"en\" id=\"r-%d\" onclick=\"cmd\"><span class=\"ml\">", n), hesc(o, q ? q->name : "(なし)"), buf_fmt(o, "</span><span class=\"ic\">%s</span></div>", ic(0xf0d7));
+    buf_fmt(o, "<div class=\"en\" id=\"r-%d\" onclick=\"cmd\"><span class=\"ml\" translate=\"no\">", n), hesc(o, q ? q->name : _("(none)")), buf_fmt(o, "</span><span class=\"ic\">%s</span></div>", ic(0xf0d7));
   }
   else if (r->kind == P_COLOR) {
     double c[3] = {0};
@@ -2513,7 +2538,7 @@ static void one(Buf *o, Row *r) {                            /* the control of a
 static void dot(Buf *o, const Row *r, int first, int cnt) {
   int k = 0;
   FOR(i, cnt) k = MAX(k, keyed(r + i));
-  buf_fmt(o, "<div class=\"kd k%d\" id=\"k-%d-%d\" onclick=\"cmd\" title=\"キーフレーム\"><span class=\"ic\">%s</span></div>", k, first, cnt, ic(k ? 0xf3a5 : 0xf192));
+  buf_fmt(o, "<div class=\"kd k%d\" id=\"k-%d-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", k, first, cnt, _("Keyframe"), ic(k ? 0xf3a5 : 0xf192));
 }
 static void row(Buf *o, const char *label, int own, int id, const char *path, int idx, int kind, const char *items) {
   int n = nrw;
@@ -2564,9 +2589,9 @@ static void stack(Buf *o, const Obj *q, int con) {
     const TypeD *t = con ? &con_def[m->type] : &mod_def[m->type];
     const char *c = con ? "c" : "m";
     buf_fmt(o, "<div class=\"bx\"><div class=\"bh\"><span class=\"bt\">"), hesc(o, t->label);
-    buf_fmt(o, "</span><div class=\"tb\" id=\"%ss-%d\" onclick=\"cmd\" title=\"表示\"><span class=\"ic%s\">%s</span></div>", c, i, m->show ? "" : " dim", ic(m->show ? 0xf06e : 0xf070));
-    if (!con) buf_fmt(o, "<div class=\"tb\" id=\"mu-%d\" onclick=\"cmd\" title=\"上へ\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"ma-%d\" onclick=\"cmd\" title=\"適用\"><span class=\"ic\">%s</span></div>", i, ic(0xf062), i, ic(0xf00c));
-    buf_fmt(o, "<div class=\"tb\" id=\"%sx-%d\" onclick=\"cmd\" title=\"削除\"><span class=\"ic\">%s</span></div></div>", c, i, ic(0xf00d));
+    buf_fmt(o, "</span><div class=\"tb\" id=\"%ss-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic%s\">%s</span></div>", c, i, _("View"), m->show ? "" : " dim", ic(m->show ? 0xf06e : 0xf070));
+    if (!con) buf_fmt(o, "<div class=\"tb\" id=\"mu-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"ma-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", i, _("Up"), ic(0xf062), i, _("Apply"), ic(0xf00c));
+    buf_fmt(o, "<div class=\"tb\" id=\"%sx-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div></div>", c, i, _("Delete"), ic(0xf00d));
     params(o, con ? "constraints" : "modifiers", O_OBJ, q->id, m->name, t, m->v);
     buf_str(o, "</div>");
   }
@@ -2582,7 +2607,7 @@ static void node_rows(Buf *o, int own, const Mtl *m, int k, unsigned mask) {    
   const Node *n = &m->n[k];
   const NodeD *d = &node_def[n->type];
   char p[110];
-  static const char *const ja[][2] = { { "Base Color", "ベースカラー" }, { "Metallic", "メタリック" }, { "Roughness", "粗さ" }, { "IOR", "屈折率" }, { "Alpha", "アルファ" }, { "Transmission Weight", "透過" }, { "Coat Weight", "コート" }, { "Coat Roughness", "コートの粗さ" }, { "Sheen Weight", "シーン" }, { "Emission Color", "放射の色" }, { "Emission Strength", "放射の強さ" }, { "Color", "色" }, { "Strength", "強さ" }, { "Scale", "大きさ" }, { "Detail", "細かさ" }, { "Distortion", "ゆがみ" }, { "Color1", "色 1" }, { "Color2", "色 2" }, { "Mortar", "目地" }, { "Fac", "係数" }, { "Specular IOR Level", "鏡面" } };
+  static const char *const ja[][2] = { { "Base Color", "Base colour" }, { "Metallic", "Metallic" }, { "Roughness", "Roughness" }, { "IOR", "IOR" }, { "Alpha", "Alpha" }, { "Transmission Weight", "Transmission" }, { "Coat Weight", "Coat" }, { "Coat Roughness", "Coat roughness" }, { "Sheen Weight", "Scene" }, { "Emission Color", "Emission colour" }, { "Emission Strength", "Emission strength" }, { "Color", "Colour" }, { "Strength", "Strength" }, { "Scale", "Size" }, { "Detail", "Fineness" }, { "Distortion", "Distortion" }, { "Color1", "Colour 1" }, { "Color2", "Colour 2" }, { "Mortar", "Mortar" }, { "Fac", "Factor" }, { "Specular IOR Level", "Specular" } };
   FOR(j, 6) if (d->p[j].key && d->p[j].label && (mask & 1u << 31)) {
       snprintf(p, sizeof p, "nodes[\"%.60s\"].%s", n->name, d->p[j].key);
       row(o, d->p[j].label, own, m->id, p, 0, d->p[j].kind, d->p[j].items);
@@ -2611,59 +2636,59 @@ static void panel_html(Buf *o) {
   int t = g_tab;
   nrw = 0;
   if (t < T_WORLD && !q) {
-    buf_str(o, "<div class=\"no\">何も選ばれていません</div>");
+    buf_str(o, "<div class=\"no\">Nothing is selected</div>");
     return;
   }
   if (t == T_OBJ) {
     V3 a, b;
     name_row(o, data_icon(d), "n-obj", q->name);
-    row3(o, "位置", O_OBJ, q->id, "location", 3, P_FLOAT);
-    if (q->rotmode == 6) row3(o, "回転 (クォータニオン)", O_OBJ, q->id, "rotation_quaternion", 4, P_FLOAT);
-    else row3(o, "回転", O_OBJ, q->id, "rotation_euler", 3, P_ANGLE);
-    row3(o, "スケール", O_OBJ, q->id, "scale", 3, P_FLOAT);
-    if (q->ev && q->ev->nv && pm_bounds(q->ev, &a, &b)) buf_fmt(o, "<div class=\"no\">寸法 %s × %s × %s m</div>", nf((b.x - a.x) * vlen(col3(&q->world, 0))), nf((b.y - a.y) * vlen(col3(&q->world, 1))), nf((b.z - a.z) * vlen(col3(&q->world, 2))));
-    head(o, "関係と表示");
+    row3(o, _("Location"), O_OBJ, q->id, "location", 3, P_FLOAT);
+    if (q->rotmode == 6) row3(o, _("Rotation (quaternion)"), O_OBJ, q->id, "rotation_quaternion", 4, P_FLOAT);
+    else row3(o, _("Rotation"), O_OBJ, q->id, "rotation_euler", 3, P_ANGLE);
+    row3(o, _("Scale factors"), O_OBJ, q->id, "scale", 3, P_FLOAT);
+    if (q->ev && q->ev->nv && pm_bounds(q->ev, &a, &b)) (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("Size %s × %s × %s m"), nf((b.x - a.x) * vlen(col3(&q->world, 0))), nf((b.y - a.y) * vlen(col3(&q->world, 1))), nf((b.z - a.z) * vlen(col3(&q->world, 2)))), buf_fmt(o, "</div>"));
+    head(o, _("Relations and display"));
     {
       const Obj *p = obj_get(sc, q->parent);
-      buf_str(o, "<div class=\"fr\"><div class=\"fk\">親</div><div class=\"ln\">"), hesc(o, p ? p->name : "(なし)"), buf_str(o, "</div></div>");
+      buf_str(o, "<div class=\"fr\"><div class=\"fk\">Parent</div><div class=\"ln\" translate=\"no\">"), hesc(o, p ? p->name : _("(none)")), buf_str(o, "</div></div>");
     }
-    row(o, "表示方法", O_OBJ, q->id, "display", 0, P_ENUM, "テクスチャ|ワイヤー|境界ボックス");
-    row(o, "回転の順序", O_OBJ, q->id, "rotation_mode", 0, P_ENUM, "XYZ|XZY|YXZ|YZX|ZXY|ZYX|クォータニオン");
-    row(o, "レンダーで隠す", O_OBJ, q->id, "hide_render", 0, P_BOOL, NULL);
-    head(o, "コンストレイント");
+    row(o, _("Display as"), O_OBJ, q->id, "display", 0, P_ENUM, "Textured|Wire|Bounds");
+    row(o, _("Rotation order"), O_OBJ, q->id, "rotation_mode", 0, P_ENUM, "XYZ|XZY|YXZ|YZX|ZXY|ZYX|Quaternion");
+    row(o, _("Hide in renders"), O_OBJ, q->id, "hide_render", 0, P_BOOL, NULL);
+    head(o, _("Constraints"));
     stack(o, q, 1);
-    btn(o, "u-con", "追加", 0xf055, 0);
+    btn(o, "u-con", _("Add"), 0xf055, 0);
   }
   if (t == T_MOD) {
-    if (!d || (d->kind != D_MESH && d->kind != D_CURVE && d->kind != D_TEXT)) buf_str(o, "<div class=\"no\">形のあるオブジェクトを選んでください</div>");
-    else btn(o, "u-mod", "モディファイアーを追加", 0xf055, 0), stack(o, q, 0);
+    if (!d || (d->kind != D_MESH && d->kind != D_CURVE && d->kind != D_TEXT)) buf_str(o, "<div class=\"no\">Select an object with a shape</div>");
+    else btn(o, "u-mod", _("Add modifier"), 0xf055, 0), stack(o, q, 0);
   }
   if (t == T_MAT) {
     Mtl *m = cur_mat();
-    if (!d || d->kind == D_LIGHT || d->kind == D_CAMERA) buf_str(o, "<div class=\"no\">形のあるオブジェクトを選んでください</div>");
+    if (!d || d->kind == D_LIGHT || d->kind == D_CAMERA) buf_str(o, "<div class=\"no\">Select an object with a shape</div>");
     else {
       buf_str(o, "<div class=\"sl\">");
       FOR(i, d->nmat) {
         const Mtl *k = mat_get(sc, d->mat[i]);
-        buf_fmt(o, "<div class=\"rw%s\" id=\"s-%d\" onclick=\"cmd\"><span class=\"sw\" style=\"background:#%06x\"></span><span class=\"ml\">", i == g_slotm ? " on" : "", i, k ? rgb_of(k->view[0], k->view[1], k->view[2]) : 0x888888), hesc(o, k ? k->name : "(なし)"), buf_str(o, "</span></div>");
+        buf_fmt(o, "<div class=\"rw%s\" id=\"s-%d\" onclick=\"cmd\"><span class=\"sw\" style=\"background:#%06x\"></span><span class=\"ml\" translate=\"no\">", i == g_slotm ? " on" : "", i, k ? rgb_of(k->view[0], k->view[1], k->view[2]) : 0x888888), hesc(o, k ? k->name : _("(none)")), buf_str(o, "</span></div>");
       }
       buf_str(o, "</div><div class=\"bs\">");
-      btn(o, "mt-new", "新規", 0xf055, 0), btn(o, "mt-pick", "選ぶ", 0xf0d7, 0);
-      if (d->nmat) btn(o, "mt-del", "外す", 0xf056, 0);
-      if (d->nmat && g_mode == MD_EDIT) btn(o, "mt-set", "選択面に割り当て", 0xf00c, 0);
+      btn(o, "mt-new", _("New"), 0xf055, 0), btn(o, "mt-pick", _("Choose"), 0xf0d7, 0);
+      if (d->nmat) btn(o, "mt-del", _("Take off"), 0xf056, 0);
+      if (d->nmat && g_mode == MD_EDIT) btn(o, "mt-set", _("Assign to the selected faces"), 0xf00c, 0);
       buf_str(o, "</div>");
       if (m) {
         int p = mat_shader(m);
         name_row(o, 0xf53f, "n-mat", m->name);
         if (p >= 0) {
           node_rows(o, O_MAT, m, p, 1);
-          buf_str(o, "<div class=\"bs\">"), btn(o, "u-tex", "テクスチャ", 0xf03e, 0);
-          if (m->n[p].in[0].from >= 0) btn(o, "tx-off", "外す", 0xf00d, 0);
+          buf_str(o, "<div class=\"bs\">"), btn(o, "u-tex", _("Texture"), 0xf03e, 0);
+          if (m->n[p].in[0].from >= 0) btn(o, "tx-off", _("Take off"), 0xf00d, 0);
           buf_str(o, "</div>");
           if (m->n[p].in[0].from >= 0) node_rows(o, O_MAT, m, m->n[p].in[0].from, ~0u);
           node_rows(o, O_MAT, m, p, 1u << 1 | 1u << 2 | 1u << 3 | 1u << 4 | 1u << 14 | 1u << 15 | 1u << 16 | 1u << 19 | 1u << 22 | 1u << 23);
         }
-        buf_str(o, "<div class=\"bs\">"), btn(o, "nodes", g_nodes ? "ノードを隠す" : "すべてのノード", 0xe4e2, g_nodes), buf_str(o, "</div>");
+        buf_str(o, "<div class=\"bs\">"), btn(o, "nodes", g_nodes ? _("Hide nodes") : _("All nodes"), 0xe4e2, g_nodes), buf_str(o, "</div>");
         if (g_nodes || p < 0) FOR(i, m->nn) {
             buf_str(o, "<div class=\"bx\"><div class=\"bh\"><span class=\"bt\">"), hesc(o, node_def[m->n[i].type].label), buf_str(o, "</span></div>");
             node_rows(o, O_MAT, m, i, ~0u);
@@ -2673,63 +2698,63 @@ static void panel_html(Buf *o) {
     }
   }
   if (t == T_DATA) {
-    if (!d) buf_str(o, "<div class=\"no\">エンプティにはデータがありません</div>");
+    if (!d) buf_str(o, "<div class=\"no\">Empties have no data</div>");
     else if (d->kind == D_LIGHT) {
-      row(o, "種類", O_DATA, d->id, "type", 0, P_ENUM, "ポイント|サン|スポット|エリア");
-      row(o, "色", O_DATA, d->id, "color", 0, P_COLOR, NULL);
-      row(o, d->light == L_SUN ? "強さ" : "パワー (W)", O_DATA, d->id, "energy", 0, P_FLOAT, NULL);
-      if (d->light == L_SUN) row(o, "角度", O_DATA, d->id, "angle", 0, P_ANGLE, NULL);
-      else if (d->light != L_AREA) row(o, "半径", O_DATA, d->id, "shadow_soft_size", 0, P_FLOAT, NULL);
-      if (d->light == L_SPOT) row(o, "広がり", O_DATA, d->id, "spot_size", 0, P_ANGLE, NULL), row(o, "ぼかし", O_DATA, d->id, "spot_blend", 0, P_FLOAT, NULL);
-      if (d->light == L_AREA) row(o, "形", O_DATA, d->id, "shape", 0, P_ENUM, "正方形|長方形|円|楕円"), row(o, "サイズ", O_DATA, d->id, "size", 0, P_FLOAT, NULL);
-      if (d->light == L_AREA && (d->shape & 1)) row(o, "サイズ Y", O_DATA, d->id, "size_y", 0, P_FLOAT, NULL);
+      row(o, _("Kind"), O_DATA, d->id, "type", 0, P_ENUM, "Point lamp|Sun lamp|Spot lamp|Area lamp");
+      row(o, _("Colour"), O_DATA, d->id, "color", 0, P_COLOR, NULL);
+      row(o, d->light == L_SUN ? _("Strength") : _("Power (W)"), O_DATA, d->id, "energy", 0, P_FLOAT, NULL);
+      if (d->light == L_SUN) row(o, _("Angle"), O_DATA, d->id, "angle", 0, P_ANGLE, NULL);
+      else if (d->light != L_AREA) row(o, _("Radius"), O_DATA, d->id, "shadow_soft_size", 0, P_FLOAT, NULL);
+      if (d->light == L_SPOT) row(o, _("Angular size"), O_DATA, d->id, "spot_size", 0, P_ANGLE, NULL), row(o, _("Blur"), O_DATA, d->id, "spot_blend", 0, P_FLOAT, NULL);
+      if (d->light == L_AREA) row(o, _("Form"), O_DATA, d->id, "shape", 0, P_ENUM, "Square|Rectangle|Circle|Ellipse"), row(o, _("Extent"), O_DATA, d->id, "size", 0, P_FLOAT, NULL);
+      if (d->light == L_AREA && (d->shape & 1)) row(o, _("Size Y"), O_DATA, d->id, "size_y", 0, P_FLOAT, NULL);
     }
     else if (d->kind == D_CAMERA) {
-      row(o, "平行投影", O_DATA, d->id, "ortho", 0, P_BOOL, NULL);
-      if (d->ortho) row(o, "平行投影の幅", O_DATA, d->id, "ortho_scale", 0, P_FLOAT, NULL);
-      else row(o, "焦点距離 (mm)", O_DATA, d->id, "lens", 0, P_FLOAT, NULL), row(o, "センサー (mm)", O_DATA, d->id, "sensor_width", 0, P_FLOAT, NULL);
-      row(o, "シフト X", O_DATA, d->id, "shift", 0, P_FLOAT, NULL), row(o, "シフト Y", O_DATA, d->id, "shift", 1, P_FLOAT, NULL);
-      row(o, "範囲の開始", O_DATA, d->id, "clip_start", 0, P_FLOAT, NULL), row(o, "範囲の終了", O_DATA, d->id, "clip_end", 0, P_FLOAT, NULL);
-      row(o, "被写界深度", O_DATA, d->id, "use_dof", 0, P_BOOL, NULL);
-      if (d->dof) row(o, "ピント対象", O_DATA, d->id, "focus_object", 0, P_OBJ, NULL), row(o, "ピント距離", O_DATA, d->id, "focus_distance", 0, P_FLOAT, NULL), row(o, "F 値", O_DATA, d->id, "aperture_fstop", 0, P_FLOAT, NULL);
-      buf_str(o, "<div class=\"bs\">"), btn(o, "v-camhere", "今の視点に合わせる", 0xf332, 0), buf_str(o, "</div>");
+      row(o, _("Orthographic"), O_DATA, d->id, "ortho", 0, P_BOOL, NULL);
+      if (d->ortho) row(o, _("Orthographic width"), O_DATA, d->id, "ortho_scale", 0, P_FLOAT, NULL);
+      else row(o, _("Focal length (mm)"), O_DATA, d->id, "lens", 0, P_FLOAT, NULL), row(o, _("Sensor (mm)"), O_DATA, d->id, "sensor_width", 0, P_FLOAT, NULL);
+      row(o, _("Shift X"), O_DATA, d->id, "shift", 0, P_FLOAT, NULL), row(o, _("Shift Y"), O_DATA, d->id, "shift", 1, P_FLOAT, NULL);
+      row(o, _("Clip start"), O_DATA, d->id, "clip_start", 0, P_FLOAT, NULL), row(o, _("Clip end"), O_DATA, d->id, "clip_end", 0, P_FLOAT, NULL);
+      row(o, _("Depth of field"), O_DATA, d->id, "use_dof", 0, P_BOOL, NULL);
+      if (d->dof) row(o, _("Focus object"), O_DATA, d->id, "focus_object", 0, P_OBJ, NULL), row(o, _("Focus distance"), O_DATA, d->id, "focus_distance", 0, P_FLOAT, NULL), row(o, _("F-stop"), O_DATA, d->id, "aperture_fstop", 0, P_FLOAT, NULL);
+      buf_str(o, "<div class=\"bs\">"), btn(o, "v-camhere", _("Match the current view"), 0xf332, 0), buf_str(o, "</div>");
     }
     else if (d->kind == D_MESH) {
-      static const struct { const char *c, *l; } b[] = { { "o:shade_smooth", "スムーズ" }, { "o:shade_auto", "自動スムーズ" }, { "o:shade_flat", "フラット" } }, u[] = { { "o:uv_smart_project", "スマート展開" }, { "o:uv_cube", "立方体" }, { "o:uv_cylinder", "円筒" }, { "o:uv_sphere", "球" } };
-      buf_fmt(o, "<div class=\"no\">頂点 %d ・ 辺 %d ・ 面 %d</div>", d->m->nv, d->m->ne, d->m->nf);
-      if (data_users(sc, d->id) > 1) buf_fmt(o, "<div class=\"no\">%d 個のオブジェクトが共有</div>", data_users(sc, d->id));
-      head(o, "シェーディング"), buf_str(o, "<div class=\"bs\">");
+      static const struct { const char *c, *l; } b[] = { { "o:shade_smooth", "Smooth" }, { "o:shade_auto", "Auto smooth" }, { "o:shade_flat", "Flat" } }, u[] = { { "o:uv_smart_project", "Smart unwrap" }, { "o:uv_cube", "Cube" }, { "o:uv_cylinder", "Tube" }, { "o:uv_sphere", "Sphere" } };
+      (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("Vertices %d, edges %d, faces %d"), d->m->nv, d->m->ne, d->m->nf), buf_fmt(o, "</div>"));
+      if (data_users(sc, d->id) > 1) (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("Objects sharing it: %d"), data_users(sc, d->id)), buf_fmt(o, "</div>"));
+      head(o, _("Shading type")), buf_str(o, "<div class=\"bs\">");
       FOR(i, COUNT(b)) btn(o, b[i].c, b[i].l, 0, 0);
-      buf_str(o, "</div>"), head(o, "UV"), buf_fmt(o, "<div class=\"no\">UV は%s</div><div class=\"bs\">", d->m->uv ? "あります" : "ありません");
+      buf_str(o, "</div>"), head(o, "UV"), (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("UV map: %s"), d->m->uv ? _("there is one") : _("there is none")), buf_fmt(o, "</div><div class=\"bs\">"));
       FOR(i, COUNT(u)) btn(o, u[i].c, u[i].l, 0, 0);
       buf_str(o, "</div>");
     }
     else {
       if (d->kind == D_TEXT) {
-        buf_str(o, "<div class=\"no\">"), hesc(o, d->text ? d->text : ""), buf_str(o, "</div><div class=\"bs\">");
-        btn(o, "c-text", "文字を編集", 0xf044, 0), buf_str(o, "</div>");
-        row(o, "サイズ", O_DATA, d->id, "size", 0, P_FLOAT, NULL), row(o, "そろえ", O_DATA, d->id, "align", 0, P_ENUM, "左|中央|右");
+        buf_str(o, "<div class=\"no\" translate=\"no\">"), hesc(o, d->text ? d->text : ""), buf_str(o, "</div><div class=\"bs\">");
+        btn(o, "c-text", _("Edit the text"), 0xf044, 0), buf_str(o, "</div>");
+        row(o, _("Extent"), O_DATA, d->id, "size", 0, P_FLOAT, NULL), row(o, _("Justification"), O_DATA, d->id, "align", 0, P_ENUM, "Left|Centre|Right");
       }
-      else row(o, "3D カーブ", O_DATA, d->id, "dim3", 0, P_BOOL, NULL);
-      row(o, "解像度", O_DATA, d->id, "resolution_u", 0, P_INT, NULL), row(o, "押し出し", O_DATA, d->id, "extrude", 0, P_FLOAT, NULL);
-      row(o, "ベベルの深さ", O_DATA, d->id, "bevel_depth", 0, P_FLOAT, NULL), row(o, "ベベルの分割", O_DATA, d->id, "bevel_resolution", 0, P_INT, NULL), row(o, "端を閉じる", O_DATA, d->id, "use_fill_caps", 0, P_BOOL, NULL);
-      buf_str(o, "<div class=\"bs\">"), btn(o, "o:convert", "メッシュに変換", 0xf1b2, 0), buf_str(o, "</div>");
+      else row(o, _("3D curve"), O_DATA, d->id, "dim3", 0, P_BOOL, NULL);
+      row(o, _("Resolution"), O_DATA, d->id, "resolution_u", 0, P_INT, NULL), row(o, _("Extrude"), O_DATA, d->id, "extrude", 0, P_FLOAT, NULL);
+      row(o, _("Bevel depth"), O_DATA, d->id, "bevel_depth", 0, P_FLOAT, NULL), row(o, _("Bevel segments"), O_DATA, d->id, "bevel_resolution", 0, P_INT, NULL), row(o, _("Close the ends"), O_DATA, d->id, "use_fill_caps", 0, P_BOOL, NULL);
+      buf_str(o, "<div class=\"bs\">"), btn(o, "o:convert", _("Convert to mesh"), 0xf1b2, 0), buf_str(o, "</div>");
     }
   }
   if (t == T_WORLD) {
     int b = world_node("ShaderNodeBackground"), k = b >= 0 ? sc->world.n[b].in[0].from : -1;
-    head(o, "ワールド (まわりの光)");
+    head(o, _("World (light all around)"));
     if (b >= 0) node_rows(o, O_WORLD, &sc->world, b, 3);
-    buf_str(o, "<div class=\"bs\">"), btn(o, "w-plain", "単色", 0, k < 0), btn(o, "w-sky", "空", 0xf185, k >= 0 && !strcmp(node_def[sc->world.n[k].type].id, "ShaderNodeTexSky")), btn(o, "w-env", "画像 (HDRI)…", 0xf03e, k >= 0 && !strcmp(node_def[sc->world.n[k].type].id, "ShaderNodeTexEnvironment")), buf_str(o, "</div>");
+    buf_str(o, "<div class=\"bs\">"), btn(o, "w-plain", _("Single colour"), 0, k < 0), btn(o, "w-sky", _("Sky"), 0xf185, k >= 0 && !strcmp(node_def[sc->world.n[k].type].id, "ShaderNodeTexSky")), btn(o, "w-env", _("Image (HDRI)…"), 0xf03e, k >= 0 && !strcmp(node_def[sc->world.n[k].type].id, "ShaderNodeTexEnvironment")), buf_str(o, "</div>");
     if (k >= 0) node_rows(o, O_WORLD, &sc->world, k, 1u << 31);
   }
   if (t == T_RENDER) {
-    buf_str(o, "<div class=\"bs\">"), btn(o, "c-render", "レンダー", 0xf03e, 0), btn(o, "c-seq", "アニメーション…", 0xf008, 0), buf_str(o, "</div>");
-    row(o, "方式", O_SCENE, 0, "engine", 0, P_ENUM, "きれい (Cycles 風)|速い|ソリッド"), row(o, "サンプル数", O_SCENE, 0, "samples", 0, P_INT, NULL), row(o, "反射の回数", O_SCENE, 0, "bounces", 0, P_INT, NULL);
-    row(o, "ノイズ除去", O_SCENE, 0, "denoise", 0, P_BOOL, NULL), row(o, "背景を透明に", O_SCENE, 0, "film_transparent", 0, P_BOOL, NULL);
-    head(o, "出力"), row(o, "幅", O_SCENE, 0, "resolution_x", 0, P_INT, NULL), row(o, "高さ", O_SCENE, 0, "resolution_y", 0, P_INT, NULL), row(o, "%", O_SCENE, 0, "resolution_percentage", 0, P_INT, NULL);
-    row(o, "開始フレーム", O_SCENE, 0, "frame_start", 0, P_INT, NULL), row(o, "終了フレーム", O_SCENE, 0, "frame_end", 0, P_INT, NULL), row(o, "毎秒", O_SCENE, 0, "fps", 0, P_INT, NULL);
-    head(o, "色"), row(o, "ビュー変換", O_SCENE, 0, "view_transform", 0, P_ENUM, "標準|AgX|Filmic"), row(o, "露出", O_SCENE, 0, "exposure", 0, P_FLOAT, NULL), row(o, "ガンマ", O_SCENE, 0, "gamma", 0, P_FLOAT, NULL);
+    buf_str(o, "<div class=\"bs\">"), btn(o, "c-render", _("Render"), 0xf03e, 0), btn(o, "c-seq", _("Animation…"), 0xf008, 0), buf_str(o, "</div>");
+    row(o, _("Method"), O_SCENE, 0, "engine", 0, P_ENUM, "Fine (like Cycles)|Fast|Solid shading"), row(o, _("Samples"), O_SCENE, 0, "samples", 0, P_INT, NULL), row(o, _("Bounces"), O_SCENE, 0, "bounces", 0, P_INT, NULL);
+    row(o, _("Denoise"), O_SCENE, 0, "denoise", 0, P_BOOL, NULL), row(o, _("Transparent background"), O_SCENE, 0, "film_transparent", 0, P_BOOL, NULL);
+    head(o, _("Output")), row(o, _("Width"), O_SCENE, 0, "resolution_x", 0, P_INT, NULL), row(o, _("Height"), O_SCENE, 0, "resolution_y", 0, P_INT, NULL), row(o, "%", O_SCENE, 0, "resolution_percentage", 0, P_INT, NULL);
+    row(o, _("First frame"), O_SCENE, 0, "frame_start", 0, P_INT, NULL), row(o, _("Last frame"), O_SCENE, 0, "frame_end", 0, P_INT, NULL), row(o, _("Per second"), O_SCENE, 0, "fps", 0, P_INT, NULL);
+    head(o, _("Colour")), row(o, _("View transform"), O_SCENE, 0, "view_transform", 0, P_ENUM, "Standard|AgX|Filmic"), row(o, _("Exposure"), O_SCENE, 0, "exposure", 0, P_FLOAT, NULL), row(o, _("Gamma"), O_SCENE, 0, "gamma", 0, P_FLOAT, NULL);
   }
 }
 static void row_put(Row *r, int idx, double v) {
@@ -2790,7 +2815,7 @@ static void rename_to(int own, int id, char *name, const char *v) {
   if (!*v || !strcmp(v, name)) return;
   snprintf(name, 64, "%s", v);
   unique_name(sc, own, id, name);
-  commit("名前を変更");
+  commit(_("Rename"));
 }
 static void panel_poll(void) {                               /* takes over what was typed as soon as the field is left */
   static unsigned at;
@@ -2807,11 +2832,11 @@ static void panel_poll(void) {                               /* takes over what 
     if (e < 0 || e == f || !strcmp(luna_get_value(e), r->was)) continue;
     if (calc_ok(luna_get_value(e), &v)) {
       row_put(r, r->idx, r->kind == P_ANGLE ? v * DEG : v);
-      update(), commit("値を変更");
+      update(), commit(_("Change value"));
     }
     else {
       luna_set_value(e, r->was);
-      toast("数を入れてください");
+      toast(_("Enter a number"));
     }
     return;
   }
@@ -2829,18 +2854,18 @@ static void panel_poll(void) {                               /* takes over what 
 static void tree_obj(Buf *o, const Obj *q, int deep, int *n) {
   const Data *d = data_get(sc, q->data);
   if (++*n > 400 || deep > 40) return;
-  buf_fmt(o, "<div class=\"rw%s%s%s\"><div class=\"rl\" id=\"o-%d\" onclick=\"cmd\" style=\"padding-left:%dpx\"><span class=\"ic\">%s</span><span class=\"ml\">", q->sel ? " on" : "", q->id == sc->active && q->sel ? " act" : "", obj_shown(sc, q, 0) ? "" : " hid", q->id, 6 + deep * 12, ic(data_icon(d)));
+  buf_fmt(o, "<div class=\"rw%s%s%s\"><div class=\"rl\" id=\"o-%d\" onclick=\"cmd\" style=\"padding-left:%dpx\"><span class=\"ic\">%s</span><span class=\"ml\" translate=\"no\">", q->sel ? " on" : "", q->id == sc->active && q->sel ? " act" : "", obj_shown(sc, q, 0) ? "" : " hid", q->id, 6 + deep * 12, ic(data_icon(d)));
   hesc(o, q->name);
-  buf_fmt(o, "</span></div><div class=\"ey\" id=\"oe-%d\" onclick=\"cmd\" title=\"表示\"><span class=\"ic\">%s</span></div><div class=\"ey\" id=\"or-%d\" onclick=\"cmd\" title=\"レンダー\"><span class=\"ic\">%s</span></div></div>", q->id, ic(q->hide ? 0xf070 : 0xf06e), q->id, ic(q->hide_render ? 0xf05e : 0xf030));
+  buf_fmt(o, "</span></div><div class=\"ey\" id=\"oe-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"ey\" id=\"or-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div></div>", q->id, _("View"), ic(q->hide ? 0xf070 : 0xf06e), q->id, _("Render"), ic(q->hide_render ? 0xf05e : 0xf030));
   FOR(i, sc->no) if (sc->o[i].parent == q->id) tree_obj(o, &sc->o[i], deep + 1, n);
 }
 static void tree_coll(Buf *o, int id, int deep, int *n) {
   FOR(i, sc->nc) {
     const Coll *c = &sc->c[i];
     if (c->parent != id || deep > 20) continue;
-    buf_fmt(o, "<div class=\"rw%s\"><div class=\"rl cl\" id=\"cl-%d\" onclick=\"cmd\" style=\"padding-left:%dpx\"><span class=\"ic\">%s</span><span class=\"ml\">", coll_shown(sc, c->id, 0) ? "" : " hid", c->id, 6 + deep * 12, ic(c->id == sc->coll ? 0xf07c : 0xf07b));
+    buf_fmt(o, "<div class=\"rw%s\"><div class=\"rl cl\" id=\"cl-%d\" onclick=\"cmd\" style=\"padding-left:%dpx\"><span class=\"ic\">%s</span><span class=\"ml\" translate=\"no\">", coll_shown(sc, c->id, 0) ? "" : " hid", c->id, 6 + deep * 12, ic(c->id == sc->coll ? 0xf07c : 0xf07b));
     hesc(o, c->name);
-    buf_fmt(o, "</span></div><div class=\"ey\" id=\"ce-%d\" onclick=\"cmd\" title=\"表示\"><span class=\"ic\">%s</span></div><div class=\"ey\" id=\"cr-%d\" onclick=\"cmd\" title=\"レンダー\"><span class=\"ic\">%s</span></div></div>", c->id, ic(c->hide ? 0xf070 : 0xf06e), c->id, ic(c->hide_render ? 0xf05e : 0xf030));
+    buf_fmt(o, "</span></div><div class=\"ey\" id=\"ce-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"ey\" id=\"cr-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div></div>", c->id, _("View"), ic(c->hide ? 0xf070 : 0xf06e), c->id, _("Render"), ic(c->hide_render ? 0xf05e : 0xf030));
     FOR(k, sc->no) if (sc->o[k].coll == c->id && !obj_get(sc, sc->o[k].parent)) tree_obj(o, &sc->o[k], deep + 1, n);
     tree_coll(o, c->id, deep + 1, n);
   }
@@ -2849,20 +2874,20 @@ static void tree_html(Buf *o) {
   int n = 0;
   buf_str(o, "");
   tree_coll(o, 0, 0, &n);
-  if (n > 400) buf_fmt(o, "<div class=\"no\">ほか %d 個</div>", sc->no - 400);
+  if (n > 400) (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("and %d more"), sc->no - 400), buf_fmt(o, "</div>"));
 }
 /* ── every command: for menus, the bar and keys ────────────────────── */
 /* "o:op:{json}" is done to the objects, "e:op:{json}" to the mesh in edit mode, "a:type:{json}" adds something */
 static const struct { const char *id, *label, *key; int icon; const char *menu; } cmds[] = {
-  { "c-new", "新規", "^N", 0xf15b, "file" }, { "c-open", "開く…", "^O", 0xf07c, "file" }, { "c-save", "保存", "^S", 0xf0c7, "file" }, { "c-saveas", "別名で保存…", "^!S", 0, "file" }, { "", "", "", 0, "file" }, { "c-import", "読み込み (glTF, OBJ, STL, PLY, STEP, FreeCAD)…", "", 0xf56f, "file" }, { "c-export", "書き出し…", "^E", 0xf56e, "file" }, { "", "", "", 0, "file" }, { "c-quit", "終了", "^Q", 0, "file" },
-  { "c-undo", "取り消し", "^Z", 0xf0e2, "edit" }, { "c-redo", "やり直し", "^!Z", 0xf01e, "edit" }, { "c-last", "最後の操作を調整…", "F9", 0xf1de, "edit" }, { "", "", "", 0, "edit" }, { "c-dup", "複製", "!D", 0xf24d, "edit" }, { "c-del", "削除", "X", 0xf1f8, "edit" }, { "c-all", "すべて選択 / 解除", "A", 0, "edit" }, { "c-inv", "選択を反転", "^I", 0, "edit" }, { "", "", "", 0, "edit" }, { "c-script", "Python スクリプト…", "", 0xf121, "edit" }, { "c-mcp", "MCP サーバー (Claude とつなぐ)…", "", 0xf1e6, "edit" },
-  { "c-human", "人間 (かわいい)…", "", 0xf1ae, "add" }, { "", "", "", 0, "add" }, { "a:cube", "立方体", "", 0xf1b2, "add" }, { "a:uv_sphere", "UV 球", "", 0xf111, "add" }, { "a:ico_sphere", "ICO 球", "", 0xf3a5, "add" }, { "a:cylinder", "円柱", "", 0xf1c0, "add" }, { "a:cone", "円錐", "", 0xf0d8, "add" }, { "a:torus", "トーラス", "", 0xf1ce, "add" }, { "a:plane", "平面", "", 0xf0c8, "add" }, { "a:grid", "グリッド", "", 0xf00a, "add" }, { "a:circle", "円", "", 0xf10c, "add" }, { "a:monkey", "モンキー", "", 0xf118, "add" }, { "", "", "", 0, "add" }, { "a:bezier_curve", "ベジェカーブ", "", 0xf55b, "add" }, { "a:bezier_circle", "ベジェ円", "", 0xf10c, "add" }, { "a:nurbs_path", "パス", "", 0xf55b, "add" }, { "a:text", "テキスト", "", 0xf031, "add" }, { "", "", "", 0, "add" }, { "a:light:{\"kind\":\"POINT\",\"energy\":1000}", "ポイントライト", "", 0xf0eb, "add" }, { "a:light:{\"kind\":\"SUN\",\"energy\":3}", "サンライト", "", 0xf185, "add" }, { "a:light:{\"kind\":\"SPOT\",\"energy\":1000}", "スポットライト", "", 0xf0eb, "add" }, { "a:light:{\"kind\":\"AREA\",\"energy\":500,\"radius\":2}", "エリアライト", "", 0xf0eb, "add" }, { "a:camera", "カメラ", "", 0xf03d, "add" }, { "a:empty", "エンプティ", "", 0xf05b, "add" },
-  { "q-1", "移動", "G", 0xf0b2, "obj" }, { "q-2", "回転", "R", 0xf2f1, "obj" }, { "q-3", "拡大縮小", "S", 0xf424, "obj" }, { "", "", "", 0, "obj" }, { "o:shade_smooth", "スムーズシェード", "", 0xf111, "obj" }, { "o:shade_auto", "自動スムーズ", "", 0, "obj" }, { "o:shade_flat", "フラットシェード", "", 0xf0c8, "obj" }, { "", "", "", 0, "obj" }, { "o:join", "統合", "^J", 0xf247, "obj" }, { "o:separate", "離れた部分を分ける", "", 0xf248, "obj" }, { "o:duplicate:{\"linked\":1}", "リンク複製", "", 0, "obj" }, { "o:convert", "メッシュに変換", "", 0xf1b2, "obj" }, { "", "", "", 0, "obj" }, { "o:parent_set", "親子にする (最後に選んだものが親)", "^P", 0xf0c1, "obj" }, { "o:parent_clear", "親子を解除", "", 0xf127, "obj" }, { "c-coll", "新しいコレクションに入れる", "M", 0xf07b, "obj" }, { "", "", "", 0, "obj" }, { "u-boo", "ブーリアン…", "", 0xf5fd, "obj" }, { "o:transform_apply", "全トランスフォームを適用", "^A", 0, "obj" }, { "o:transform_apply:{\"location\":0,\"rotation\":0}", "スケールを適用", "", 0, "obj" }, { "o:transform_clear", "トランスフォームを初期化", "", 0, "obj" }, { "o:origin_set", "原点を形の中心へ", "", 0, "obj" }, { "o:origin_set:{\"type\":\"GEOMETRY_ORIGIN\"}", "形を原点へ", "", 0, "obj" }, { "", "", "", 0, "obj" }, { "c-key", "キーフレームを挿入", "I", 0xf3a5, "obj" }, { "c-unkey", "キーフレームを削除", "", 0, "obj" }, { "c-unanim", "アニメーションをすべて消す", "", 0, "obj" }, { "", "", "", 0, "obj" }, { "c-hide", "隠す", "H", 0xf070, "obj" }, { "c-reveal", "すべて表示", "", 0xf06e, "obj" }, { "c-tocur", "選択を 3D カーソルへ", "", 0, "obj" },
-  { "x-1", "押し出し", "E", 0xf062, "mesh" }, { "x-6", "個別に押し出し", "", 0, "mesh" }, { "x-2", "面を差し込む", "I", 0xf49e, "mesh" }, { "x-3", "ベベル", "^B", 0xf5ee, "mesh" }, { "x-4", "ループカット", "^R", 0xf0db, "mesh" }, { "x-5", "太らせる / 細らせる", "", 0xf424, "mesh" }, { "", "", "", 0, "mesh" }, { "e:subdivide", "細分化", "", 0xf84c, "mesh" }, { "e:edge_face_add", "辺 / 面を作る", "F", 0xf0fe, "mesh" }, { "e:bridge_edge_loops", "辺ループのブリッジ", "", 0, "mesh" }, { "u-merge", "マージ…", "M", 0xf066, "mesh" }, { "e:split", "分割して離す", "", 0, "mesh" }, { "c-sep", "別オブジェクトに分離", "P", 0xf248, "mesh" }, { "e:spin:{\"steps\":24,\"angle\":6.2831853}", "スピン (Z まわり)", "", 0xf2f1, "mesh" }, { "e:poke", "面を中心で割る", "", 0, "mesh" }, { "", "", "", 0, "mesh" }, { "e:quads_convert_to_tris", "三角面にする", "", 0, "mesh" }, { "e:tris_convert_to_quads", "四角面に戻す", "", 0, "mesh" }, { "e:normals_make_consistent", "面の向きをそろえる", "!N", 0, "mesh" }, { "e:flip_normals", "面の向きを反転", "", 0, "mesh" }, { "e:vertices_smooth", "頂点をなめらかに", "", 0, "mesh" }, { "e:shade_smooth", "スムーズ", "", 0, "mesh" }, { "e:shade_flat", "フラット", "", 0, "mesh" }, { "e:solidify:{\"thickness\":0.1}", "厚みを付ける", "", 0, "mesh" }, { "e:wireframe:{\"thickness\":0.05}", "ワイヤーフレーム", "", 0, "mesh" }, { "e:symmetrize", "対称にする (+X → -X)", "", 0, "mesh" }, { "e:convex_hull", "凸包", "", 0, "mesh" }, { "", "", "", 0, "mesh" }, { "e:select_linked", "つながった部分を選択", "L", 0, "mesh" }, { "e:select_more", "選択を広げる", "", 0, "mesh" }, { "e:select_less", "選択を縮める", "", 0, "mesh" }, { "e:select_random:{\"ratio\":0.5}", "ランダムに選択", "", 0, "mesh" }, { "e:select_non_manifold", "穴のふちを選択", "", 0, "mesh" }, { "e:uv_smart_project:{\"selected\":1}", "UV: スマート展開", "", 0, "mesh" }, { "e:remove_doubles:{\"threshold\":0.001}", "近い頂点をまとめる", "", 0, "mesh" },
-  { "v-cam", "カメラから見る", "0", 0xf03d, "view" }, { "v-front", "前", "1", 0, "view" }, { "v-right", "右", "3", 0, "view" }, { "v-top", "上", "7", 0, "view" }, { "v-back", "後ろ", "", 0, "view" }, { "v-left", "左", "", 0, "view" }, { "v-bottom", "下", "", 0, "view" }, { "v-persp", "透視投影", "5", 0, "view" }, { "", "", "", 0, "view" }, { "v-sel", "選択を大きく表示", ".", 0xf065, "view" }, { "v-all", "全体を表示", "Home", 0xf065, "view" }, { "v-camhere", "カメラを今の視点に合わせる", "", 0xf332, "view" }, { "", "", "", 0, "view" }, { "sh-1", "ソリッド表示", "", 0, "view" }, { "sh-2", "マテリアル表示", "", 0, "view" }, { "sh-0", "レンダー表示", "", 0, "view" }, { "sh-3", "ワイヤーフレーム", "", 0, "view" }, { "v-xray", "透過表示", "", 0, "view" }, { "v-over", "グリッドや枠を表示", "", 0, "view" }, { "v-side", "サイドパネル", "N", 0, "view" }, { "c-cur0", "3D カーソルを原点へ", "", 0, "view" },
-  { "c-render", "画像をレンダリング", "F12", 0xf03e, "render" }, { "c-seq", "アニメーションをレンダリング (連番 PNG)…", "", 0xf008, "render" }, { "c-show", "結果を表示", "F11", 0xf06e, "render" }, { "c-saveimg", "結果を保存…", "", 0xf0c7, "render" }, { "c-stop", "中止", "", 0xf28d, "render" }
+  { "c-new", "New", "^N", 0xf15b, "file" }, { "c-open", "Open…", "^O", 0xf07c, "file" }, { "c-save", "Save", "^S", 0xf0c7, "file" }, { "c-saveas", "Save as…", "^!S", 0, "file" }, { "", "", "", 0, "file" }, { "c-import", "Import (glTF, OBJ, STL, PLY, STEP, FreeCAD)…", "", 0xf56f, "file" }, { "c-export", "Export…", "^E", 0xf56e, "file" }, { "", "", "", 0, "file" }, { "c-quit", "Quit", "^Q", 0, "file" },
+  { "c-undo", "Undo", "^Z", 0xf0e2, "edit" }, { "c-redo", "Redo", "^!Z", 0xf01e, "edit" }, { "c-last", "Adjust the last operation…", "F9", 0xf1de, "edit" }, { "", "", "", 0, "edit" }, { "c-dup", "Duplicate", "!D", 0xf24d, "edit" }, { "c-del", "Delete", "X", 0xf1f8, "edit" }, { "c-all", "Select / deselect all", "A", 0, "edit" }, { "c-inv", "Invert selection", "^I", 0, "edit" }, { "", "", "", 0, "edit" }, { "c-script", "Python script…", "", 0xf121, "edit" }, { "c-mcp", "MCP server (connects Claude)…", "", 0xf1e6, "edit" },
+  { "c-human", "Human (cute)…", "", 0xf1ae, "add" }, { "", "", "", 0, "add" }, { "a:cube", "Cube", "", 0xf1b2, "add" }, { "a:uv_sphere", "UV sphere", "", 0xf111, "add" }, { "a:ico_sphere", "Ico sphere", "", 0xf3a5, "add" }, { "a:cylinder", "Cylinder", "", 0xf1c0, "add" }, { "a:cone", "Cone", "", 0xf0d8, "add" }, { "a:torus", "Torus", "", 0xf1ce, "add" }, { "a:plane", "Plane", "", 0xf0c8, "add" }, { "a:grid", "Grid", "", 0xf00a, "add" }, { "a:circle", "Circle", "", 0xf10c, "add" }, { "a:monkey", "Monkey", "", 0xf118, "add" }, { "", "", "", 0, "add" }, { "a:bezier_curve", "Bézier curve", "", 0xf55b, "add" }, { "a:bezier_circle", "Bézier circle", "", 0xf10c, "add" }, { "a:nurbs_path", "Path", "", 0xf55b, "add" }, { "a:text", "Text", "", 0xf031, "add" }, { "", "", "", 0, "add" }, { "a:light:{\"kind\":\"POINT\",\"energy\":1000}", "Point light", "", 0xf0eb, "add" }, { "a:light:{\"kind\":\"SUN\",\"energy\":3}", "Sun light", "", 0xf185, "add" }, { "a:light:{\"kind\":\"SPOT\",\"energy\":1000}", "Spot light", "", 0xf0eb, "add" }, { "a:light:{\"kind\":\"AREA\",\"energy\":500,\"radius\":2}", "Area light", "", 0xf0eb, "add" }, { "a:camera", "Camera", "", 0xf03d, "add" }, { "a:empty", "Empty", "", 0xf05b, "add" },
+  { "q-1", "Move", "G", 0xf0b2, "obj" }, { "q-2", "Rotation", "R", 0xf2f1, "obj" }, { "q-3", "Scale", "S", 0xf424, "obj" }, { "", "", "", 0, "obj" }, { "o:shade_smooth", "Shade smooth", "", 0xf111, "obj" }, { "o:shade_auto", "Auto smooth", "", 0, "obj" }, { "o:shade_flat", "Shade flat", "", 0xf0c8, "obj" }, { "", "", "", 0, "obj" }, { "o:join", "Join objects", "^J", 0xf247, "obj" }, { "o:separate", "Separate loose parts", "", 0xf248, "obj" }, { "o:duplicate:{\"linked\":1}", "Linked duplicate", "", 0, "obj" }, { "o:convert", "Convert to mesh", "", 0xf1b2, "obj" }, { "", "", "", 0, "obj" }, { "o:parent_set", "Set parent (the last selected)", "^P", 0xf0c1, "obj" }, { "o:parent_clear", "Clear parent", "", 0xf127, "obj" }, { "c-coll", "Move to a new collection", "M", 0xf07b, "obj" }, { "", "", "", 0, "obj" }, { "u-boo", "Boolean…", "", 0xf5fd, "obj" }, { "o:transform_apply", "Apply all transforms", "^A", 0, "obj" }, { "o:transform_apply:{\"location\":0,\"rotation\":0}", "Apply scale", "", 0, "obj" }, { "o:transform_clear", "Reset the transform", "", 0, "obj" }, { "o:origin_set", "Origin to the centre of the shape", "", 0, "obj" }, { "o:origin_set:{\"type\":\"GEOMETRY_ORIGIN\"}", "Shape to the origin", "", 0, "obj" }, { "", "", "", 0, "obj" }, { "c-key", "Insert keyframe", "I", 0xf3a5, "obj" }, { "c-unkey", "Delete keyframe", "", 0, "obj" }, { "c-unanim", "Delete the whole animation", "", 0, "obj" }, { "", "", "", 0, "obj" }, { "c-hide", "Hide", "H", 0xf070, "obj" }, { "c-reveal", "Show all", "", 0xf06e, "obj" }, { "c-tocur", "Selection to the 3D cursor", "", 0, "obj" },
+  { "x-1", "Extrude", "E", 0xf062, "mesh" }, { "x-6", "Extrude one by one", "", 0, "mesh" }, { "x-2", "Inset faces", "I", 0xf49e, "mesh" }, { "x-3", "Bevel", "^B", 0xf5ee, "mesh" }, { "x-4", "Loop cut", "^R", 0xf0db, "mesh" }, { "x-5", "Shrink / fatten", "", 0xf424, "mesh" }, { "", "", "", 0, "mesh" }, { "e:subdivide", "Subdivide", "", 0xf84c, "mesh" }, { "e:edge_face_add", "Make edge / face", "F", 0xf0fe, "mesh" }, { "e:bridge_edge_loops", "Bridge edge loops", "", 0, "mesh" }, { "u-merge", "Merge…", "M", 0xf066, "mesh" }, { "e:split", "Split off", "", 0, "mesh" }, { "c-sep", "Separate into another object", "P", 0xf248, "mesh" }, { "e:spin:{\"steps\":24,\"angle\":6.2831853}", "Spin (about Z)", "", 0xf2f1, "mesh" }, { "e:poke", "Poke faces", "", 0, "mesh" }, { "", "", "", 0, "mesh" }, { "e:quads_convert_to_tris", "Triangulate", "", 0, "mesh" }, { "e:tris_convert_to_quads", "Triangles to quads", "", 0, "mesh" }, { "e:normals_make_consistent", "Make the normals consistent", "!N", 0, "mesh" }, { "e:flip_normals", "Flip the normals", "", 0, "mesh" }, { "e:vertices_smooth", "Smooth vertices", "", 0, "mesh" }, { "e:shade_smooth", "Smooth", "", 0, "mesh" }, { "e:shade_flat", "Flat", "", 0, "mesh" }, { "e:solidify:{\"thickness\":0.1}", "Give thickness", "", 0, "mesh" }, { "e:wireframe:{\"thickness\":0.05}", "Wireframe", "", 0, "mesh" }, { "e:symmetrize", "Symmetrise (+X → -X)", "", 0, "mesh" }, { "e:convex_hull", "Convex hull", "", 0, "mesh" }, { "", "", "", 0, "mesh" }, { "e:select_linked", "Select linked", "L", 0, "mesh" }, { "e:select_more", "Grow the selection", "", 0, "mesh" }, { "e:select_less", "Shrink the selection", "", 0, "mesh" }, { "e:select_random:{\"ratio\":0.5}", "Select at random", "", 0, "mesh" }, { "e:select_non_manifold", "Select the rims of holes", "", 0, "mesh" }, { "e:uv_smart_project:{\"selected\":1}", "UV: smart unwrap", "", 0, "mesh" }, { "e:remove_doubles:{\"threshold\":0.001}", "Merge close vertices", "", 0, "mesh" },
+  { "v-cam", "View through the camera", "0", 0xf03d, "view" }, { "v-front", "Front view", "1", 0, "view" }, { "v-right", "Right", "3", 0, "view" }, { "v-top", "Top", "7", 0, "view" }, { "v-back", "Back view", "", 0, "view" }, { "v-left", "Left", "", 0, "view" }, { "v-bottom", "Bottom", "", 0, "view" }, { "v-persp", "Perspective", "5", 0, "view" }, { "", "", "", 0, "view" }, { "v-sel", "Zoom to the selection", ".", 0xf065, "view" }, { "v-all", "Show everything", "Home", 0xf065, "view" }, { "v-camhere", "Camera to the current view", "", 0xf332, "view" }, { "", "", "", 0, "view" }, { "sh-1", "Solid view", "", 0, "view" }, { "sh-2", "Material view", "", 0, "view" }, { "sh-0", "Rendered view", "", 0, "view" }, { "sh-3", "Wireframe", "", 0, "view" }, { "v-xray", "X-ray", "", 0, "view" }, { "v-over", "Show the grid and outlines", "", 0, "view" }, { "v-side", "Side panel", "N", 0, "view" }, { "c-cur0", "3D cursor to the origin", "", 0, "view" },
+  { "c-render", "Render image", "F12", 0xf03e, "render" }, { "c-seq", "Render animation (numbered PNG)…", "", 0xf008, "render" }, { "c-show", "Show the result", "F11", 0xf06e, "render" }, { "c-saveimg", "Save the result…", "", 0xf0c7, "render" }, { "c-stop", "Stop", "", 0xf28d, "render" }
 };
-static const char *const top_menus[][2] = { { "file", "ファイル" }, { "edit", "編集" }, { "add", "追加" }, { "obj", "オブジェクト" }, { "mesh", "メッシュ" }, { "view", "表示" }, { "render", "レンダー" } };
+static const char *const top_menus[][2] = { { "file", "File" }, { "edit", "Edit" }, { "add", "Add" }, { "obj", "Object" }, { "mesh", "Mesh" }, { "view", "View" }, { "render", "Render" } };
 static int g_panel = 1;
 static int cmd_on(const char *c) {
   if (!strncmp(c, "sh-", 3)) return g_shade == atoi(c + 3);
@@ -2891,7 +2916,7 @@ static void menu_for(const char *id) {
 }
 static const char *cmd_label(const char *c) {
   FOR(i, COUNT(cmds)) if (!strcmp(cmds[i].id, c)) return cmds[i].label;
-  return "操作";
+  return _("Operations");
 }
 
 /* ── dialogs ───────────────────────────────────────────────────────── */
@@ -2921,7 +2946,7 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   int e;
   buf_str(o, "<div class=\"dr\">");
   if (mid) buf_fmt(o, "<div class=\"btn\" id=\"d-mid\" onclick=\"cmd\">%s</div>", mid);
-  if (kind != DL_INFO && kind != DL_MCP && kind != DL_COLOR) buf_fmt(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">%s</div>", kind == DL_SCRIPT ? "閉じる" : "キャンセル");
+  if (kind != DL_INFO && kind != DL_MCP && kind != DL_COLOR) buf_fmt(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">%s</div>", kind == DL_SCRIPT ? _("Close") : _("Cancel"));
   if (ok) buf_fmt(o, "<div class=\"btn pri\" id=\"d-ok\" onclick=\"cmd\">%s</div>", ok);
   buf_str(o, "</div>");
   g_dlg = kind;
@@ -2962,14 +2987,14 @@ static void segs(Buf *o, const char *id, const char *const *w, const char *const
 /* a little person: every choice is shown at once */
 static struct { char v[5][12]; int col[4]; char size[16]; int mai; } H = { { "bob", "tee", "wave", "smile", "none" }, { 0, 0, 0, 0 }, "1.6", 0 };
 static const struct { const char *label, *key, *w[8], *l[8]; } hum_ch[9] = {
-  { "髪型", "hair", { "short", "bob", "long", "twin", "pony" }, { "ショート", "ボブ", "ロング", "ツインテール", "ポニーテール" } }, { "服", "outfit", { "tee", "dress", "hoodie" }, { "T シャツ", "ワンピース", "パーカー" } },
-  { "ポーズ", "pose", { "stand", "wave", "banzai", "walk", "sit" }, { "立つ", "手を振る", "ばんざい", "歩く", "すわる" } }, { "表情", "face", { "smile", "open", "wink", "calm" }, { "にっこり", "口をあける", "ウインク", "おだやか" } }, { "動き", "motion", { "none", "walk", "wave", "bounce" }, { "なし", "歩く", "手を振る", "はずむ" } },
+  { "Hairstyle", "hair", { "short", "bob", "long", "twin", "pony" }, { "Short hair", "Bob", "Long hair", "Twin tails", "Ponytail" } }, { "Clothes", "outfit", { "tee", "dress", "hoodie" }, { "T-shirt", "Dress", "Hoodie" } },
+  { "Pose", "pose", { "stand", "wave", "banzai", "walk", "sit" }, { "Stand", "Wave hello", "Hands up", "Walk", "Sit" } }, { "Expression", "face", { "smile", "open", "wink", "calm" }, { "Smile", "Open mouth", "Wink", "Gentle" } }, { "Motion", "motion", { "none", "walk", "wave", "bounce" }, { "None", "Walk", "Wave hello", "Bounce" } },
   /* the last four for Mai */
-  { "ポーズ", "pose", { "chest", "stand", "hands", "wave", "banzai", "walk", "sit" }, { "むねに手", "立つ", "両手をむねに", "手を振る", "ばんざい", "歩く", "すわる" } }, { "表情", "face", { "open", "happy", "shy", "surprise", "puru", "smile", "wink", "calm" }, { "笑顔", "にこにこ", "照れ", "びっくり", "ぷるぷる", "ほほえみ", "ウインク", "おだやか" } }, { "動き", "motion", { "none", "walk", "wave", "bounce", "puru" }, { "なし", "歩く", "手を振る", "はずむ", "ぷるぷる" } },
-  { "服", "outfit", { "casual", "sailor" }, { "私服", "セーラー服" } } };
+  { "Pose", "pose", { "chest", "stand", "hands", "wave", "banzai", "walk", "sit" }, { "Hand on the chest", "Stand", "Both hands on the chest", "Wave hello", "Hands up", "Walk", "Sit" } }, { "Expression", "face", { "open", "happy", "shy", "surprise", "puru", "smile", "wink", "calm" }, { "Laugh", "Beaming", "Shy", "Surprised", "Trembling", "Soft smile", "Wink", "Gentle" } }, { "Motion", "motion", { "none", "walk", "wave", "bounce", "puru" }, { "None", "Walk", "Wave hello", "Bounce", "Trembling" } },
+  { "Clothes", "outfit", { "casual", "sailor" }, { "Casual clothes", "Sailor uniform" } } };
 static const struct { const char *label, *key; double c[7][3]; } hum_col[4] = {
-  { "髪", "hair_color", { { .16, .065, .03 }, { .02, .015, .02 }, { .5, .22, .07 }, { .85, .55, .2 }, { .75, .2, .32 }, { .16, .3, .75 }, { .7, .7, .76 } } }, { "肌", "skin_color", { { .93, .62, .47 }, { .97, .74, .62 }, { .8, .47, .3 }, { .5, .25, .14 }, { .24, .11, .06 }, { .13, .06, .035 }, { .9, .66, .52 } } },
-  { "上", "top_color", { { .95, .42, .2 }, { .9, .16, .2 }, { .15, .45, .85 }, { .2, .62, .35 }, { .95, .5, .62 }, { .92, .9, .86 }, { .1, .1, .14 } } }, { "下", "bottom_color", { { .07, .15, .36 }, { .1, .1, .12 }, { .55, .4, .24 }, { .7, .7, .7 }, { .55, .12, .2 }, { .2, .4, .3 }, { .9, .75, .3 } } } };
+  { "Hair", "hair_color", { { .16, .065, .03 }, { .02, .015, .02 }, { .5, .22, .07 }, { .85, .55, .2 }, { .75, .2, .32 }, { .16, .3, .75 }, { .7, .7, .76 } } }, { "Skin", "skin_color", { { .93, .62, .47 }, { .97, .74, .62 }, { .8, .47, .3 }, { .5, .25, .14 }, { .24, .11, .06 }, { .13, .06, .035 }, { .9, .66, .52 } } },
+  { "Top", "top_color", { { .95, .42, .2 }, { .9, .16, .2 }, { .15, .45, .85 }, { .2, .62, .35 }, { .95, .5, .62 }, { .92, .9, .86 }, { .1, .1, .14 } } }, { "Bottom", "bottom_color", { { .07, .15, .36 }, { .1, .1, .12 }, { .55, .4, .24 }, { .7, .7, .7 }, { .55, .12, .2 }, { .2, .4, .3 }, { .9, .75, .3 } } } };
 static void human_make(void) {                               /* what was there before the dialog, and the person */
   char err[300] = "";
   Buf a = {0};
@@ -3005,10 +3030,10 @@ static void human_dialog(int first) {
     human_make();
     cam_go(cam_fit(cam_look(v3(-.35, -1, .16), v3(0, 0, 1)), 1));
   }
-  dlg_head(&o, "かわいい人間を追加");
+  dlg_head(&o, _("Add a cute human"));
   {
-    static const char *const w[] = { "chibi", "mai" }, *const l[] = { "オリジナル", "舞雪 (まい)" };
-    buf_str(&o, "<div class=\"dl\">キャラクター</div>"), segs(&o, "h5", w, l, 2, w[H.mai]);
+    static const char *const w[] = { "chibi", "mai" }, *const l[] = { "Original", "Mai" };
+    buf_str(&o, "<div class=\"dl\">Figure</div>"), segs(&o, "h5", w, l, 2, w[H.mai]);
   }
   for (int i = H.mai ? 1 : 0; i < 5; i++) {
     char id[8];
@@ -3018,14 +3043,14 @@ static void human_dialog(int first) {
     buf_fmt(&o, "<div class=\"dl\">%s</div>", hum_ch[t].label);
     segs(&o, id, hum_ch[t].w, hum_ch[t].l, n, H.v[i]);
   }
-  if (!H.mai) buf_str(&o, "<div class=\"dl\">色</div>");
+  if (!H.mai) buf_str(&o, "<div class=\"dl\">Colour</div>");
   FOR(i, H.mai ? 0 : 4) {
     buf_fmt(&o, "<div class=\"cr\"><div class=\"cl_\">%s</div>", hum_col[i].label);
     FOR(k, 7) buf_fmt(&o, "<div class=\"cw%s\" id=\"hc-%d-%d\" onclick=\"cmd\" style=\"background:#%06x\"></div>", H.col[i] == k ? " on" : "", i, k, rgb_of(hum_col[i].c[k][0], hum_col[i].c[k][1], hum_col[i].c[k][2]));
     buf_str(&o, "</div>");
   }
-  dlg_in(&o, "身長 (m)", "d-a", H.size);
-  dlg_open(DL_HUMAN, &o, "追加", NULL, NULL);
+  dlg_in(&o, _("Body height (m)"), "d-a", H.size);
+  dlg_open(DL_HUMAN, &o, _("Add"), NULL, NULL);
 }
 
 /* colours */
@@ -3046,7 +3071,7 @@ static void color_dialog(void) {
   const Row *r = &rw[g_colrow];
   FOR(k, 3) prop_get(sc, r->own, r->id, r->path, k, &c[k]);
   snprintf(t, sizeof t, "%06X", rgb_of(c[0], c[1], c[2]));
-  dlg_head(&o, "色");
+  dlg_head(&o, _("Colour"));
   FOR(y, 7) {
     buf_str(&o, "<div class=\"cg\">");
     FOR(x, 13) {
@@ -3061,14 +3086,14 @@ static void color_dialog(void) {
     buf_str(&o, "</div>");
   }
   buf_fmt(&o, "<div class=\"cols\"><div class=\"cp\" style=\"background:#%s\"></div>", t);
-  dlg_in(&o, "16 進 (RRGGBB)", "d-a", t);
+  dlg_in(&o, _("Hex (RRGGBB)"), "d-a", t);
   buf_str(&o, "</div>");
   dlg_open(DL_COLOR, &o, "OK", NULL, NULL);
 }
 static void color_put(unsigned h) {
   Row *r = &rw[g_colrow];
   FOR(k, 3) row_put(r, k, lin((h >> (16 - 8 * k) & 255) / 255.));
-  update(), commit("色を変更");
+  update(), commit(_("Change colour"));
 }
 
 /* the last operation once more, with other values */
@@ -3077,7 +3102,7 @@ static const struct { const char *op, *key; } last_def[] = {
   { "cube", "size=2" }, { "plane", "size=2" }, { "monkey", "size=2" }, { "grid", "size=2|x_subdivisions=10|y_subdivisions=10" }, { "circle", "vertices=32|radius=1" }, { "uv_sphere", "segments=32|ring_count=16|radius=1" }, { "ico_sphere", "subdivisions=2|radius=1" }, { "cylinder", "vertices=32|radius=1|depth=2" }, { "cone", "vertices=32|radius1=1|radius2=0|depth=2" }, { "torus", "major_radius=1|minor_radius=0.25|major_segments=48|minor_segments=12" }, { "bezier_curve", "radius=1" }, { "bezier_circle", "radius=1" }, { "nurbs_path", "radius=1" }, { "light", "energy=1000|radius=0.1" },
   { "bevel", "offset=0.1|segments=1" }, { "inset", "thickness=0.1|depth=0" }, { "subdivide", "number_cuts=1|smoothness=0" }, { "spin", "steps=24|angle=6.2831853" }, { "vertices_smooth", "factor=0.5|repeat=1" }, { "solidify", "thickness=0.1" }, { "wireframe", "thickness=0.05" }, { "remove_doubles", "threshold=0.001" }, { "select_random", "ratio=0.5|seed=0" }, { "uv_smart_project", "angle=1.1519|margin=0.01" }, { "uv_cube", "size=1" }, { "shade_auto", "angle=0.5236" }, { "poke", "offset=0" }, { "tris_convert_to_quads", "face_threshold=0.698" }, { "symmetrize", "axis=0|negative=0" }, { "dissolve_limited", "angle_limit=0.0873" } };
 static const char *last_ja(const char *k) {
-  static const char *const t[][2] = { { "size", "大きさ (m)" }, { "x_subdivisions", "X の分割" }, { "y_subdivisions", "Y の分割" }, { "vertices", "頂点の数" }, { "segments", "分割" }, { "ring_count", "輪の数" }, { "radius", "半径 (m)" }, { "subdivisions", "細かさ" }, { "depth", "深さ (m)" }, { "radius1", "下の半径 (m)" }, { "radius2", "上の半径 (m)" }, { "major_radius", "大きい半径 (m)" }, { "minor_radius", "小さい半径 (m)" }, { "major_segments", "大きい円の分割" }, { "minor_segments", "小さい円の分割" }, { "energy", "明るさ" }, { "number_cuts", "分割数" }, { "smoothness", "丸み" }, { "steps", "段数" }, { "angle", "角度 (ラジアン)" }, { "factor", "強さ" }, { "repeat", "回数" }, { "thickness", "幅 (m)" }, { "threshold", "距離 (m)" }, { "ratio", "割合" }, { "seed", "乱数の種" }, { "margin", "すき間" }, { "offset", "幅 (m)" }, { "face_threshold", "角度 (ラジアン)" }, { "axis", "軸 (0=X 1=Y 2=Z)" }, { "negative", "逆向き (0/1)" }, { "angle_limit", "角度 (ラジアン)" } };
+  static const char *const t[][2] = { { "size", "Size (m)" }, { "x_subdivisions", "Divisions in X" }, { "y_subdivisions", "Divisions in Y" }, { "vertices", "Vertex count" }, { "segments", "Segments" }, { "ring_count", "Ring count" }, { "radius", "Radius (m)" }, { "subdivisions", "Fineness" }, { "depth", "Depth (m)" }, { "radius1", "Lower radius (m)" }, { "radius2", "Upper radius (m)" }, { "major_radius", "Major radius (m)" }, { "minor_radius", "Minor radius (m)" }, { "major_segments", "Major segments" }, { "minor_segments", "Minor segments" }, { "energy", "Brightness" }, { "number_cuts", "Divisions" }, { "smoothness", "Round-off" }, { "steps", "Step count" }, { "angle", "Angle (radians)" }, { "factor", "Strength" }, { "repeat", "Times to repeat" }, { "thickness", "Width (m)" }, { "threshold", "Distance (m)" }, { "ratio", "Ratio" }, { "seed", "Random seed" }, { "margin", "Gap" }, { "offset", "Width (m)" }, { "face_threshold", "Angle (radians)" }, { "axis", "Axis (0=X 1=Y 2=Z)" }, { "negative", "Reverse (0/1)" }, { "angle_limit", "Angle (radians)" } };
   FOR(i, COUNT(t)) if (!strcmp(t[i][0], k)) return t[i][1];
   return k;
 }
@@ -3104,8 +3129,8 @@ static void do_op(const char *c, const char *label) {        /* "o:op:{json}" an
   else {
     char err[300] = "";
     size_t n = strlen(a);
-    if (!edited()) toast("編集モードで使います (Tab)");
-    else if (!(ok = mesh_do(op, err, sizeof err, "%.*s", (int)(n - 2), a + 1))) toast(*err ? err : "できませんでした");
+    if (!edited()) toast(_("Use this in edit mode (Tab)"));
+    else if (!(ok = mesh_do(op, err, sizeof err, "%.*s", (int)(n - 2), a + 1))) toast(*err ? err : _("Could not do that"));
     update();
     if (ok) commit(label);
   }
@@ -3119,7 +3144,7 @@ static void last_dialog(void) {
   int i = 0;
   FOR(k, COUNT(last_def)) if (!strcmp(last_def[k].op, L.op)) d = last_def[k].key;
   if (!d || L.step != g_iu || !g_iu) {
-    toast("調整できる操作がありません");
+    toast(_("There is no operation to adjust"));
     return;
   }
   dlg_head(&o, L.label);
@@ -3148,7 +3173,7 @@ static void last_apply(void) {
     sscanf(d, "%39[^=]", k);
     snprintf(id, sizeof id, "la-%d", i++);
     if (!calc_ok(val(id), &v)) {
-      toast("数を入れてください");
+      toast(_("Enter a number"));
       return;
     }
     n += snprintf(c + n, sizeof c - (size_t)n, "%s\"%s\":%.9g", i > 1 ? "," : "", k, v);
@@ -3174,36 +3199,36 @@ static size_t u8cut(const char *s, size_t n) {
 }
 static void script_dialog(void) {
   Buf o = {0};
-  dlg_head(&o, "Python スクリプト (bpy)");
+  dlg_head(&o, _("Python script (bpy)"));
   g_area = g_code ? g_code : "import bpy\n\nfor i in range(5):\n    bpy.ops.mesh.primitive_cube_add(size=1, location=(i * 1.5, 0, 0.5))\n";
   if (code_long()) {
     char h[700];
     snprintf(h, sizeof h, "%.*s", (int)u8cut(g_code, 600), g_code);
-    buf_fmt(&o, "<div class=\"dm\">長いスクリプト (%d バイト) なので、ここでは直せません。「実行」では全体を実行します。</div>", (int)strlen(g_code));
+    (buf_fmt(&o, "<div class=\"dm\">"), buf_fmt(&o, _("The script is long (%d bytes) and cannot be edited here. Run executes all of it."), (int)strlen(g_code)), buf_fmt(&o, "</div>"));
     buf_str(&o, "<div class=\"out\">"), lines_html(&o, h), buf_str(&o, "</div>");
   }
   else buf_str(&o, TA_HTML);
   buf_str(&o, "<div class=\"out\" id=\"d-out\">");
-  lines_html(&o, *g_out ? g_out : "結果はここに出ます。Blender の bpy、bmesh、mathutils の書き方で動きます。");
+  lines_html(&o, *g_out ? g_out : _("Results appear here. Scripts use the bpy, bmesh and mathutils of Blender."));
   buf_str(&o, "</div>");
-  dlg_open(DL_SCRIPT, &o, "実行", "ファイルを開く…", "d-code");
+  dlg_open(DL_SCRIPT, &o, _("Run"), _("Open file…"), "d-code");
 }
 static void mcp_dialog(void) {
   Buf o = {0};
 #if HAS_PY
-  dlg_head(&o, "MCP サーバー");
-  buf_str(&o, "<div class=\"dm\">Claude などの AI から、この画面のシーンを直接作ったり直したりできるようにします。Blender 用の MCP (blender-mcp) がそのままつながります。</div><div class=\"cols\">");
-  if (py.port) buf_fmt(&o, "<div class=\"seg on\" id=\"mcp-off\" onclick=\"cmd\">動作中 (127.0.0.1:%d) — 止める</div>", py.port);
-  else buf_str(&o, "<div class=\"seg\" id=\"mcp-on\" onclick=\"cmd\">はじめる</div>");
-  buf_str(&o, "</div><div class=\"dl\">つながった相手は Python を実行できます。このコンピューターの中からだけつながり、b3D を閉じると止まります。</div><div class=\"dl\">AI 側の設定 (例)</div>");
-  buf_str(&o, "<div class=\"out\"><div class=\"dm\">claude mcp add blender -- uvx blender-mcp</div></div><div class=\"dl\">画面を開かずに使うとき</div><div class=\"out\"><div class=\"dm\">claude mcp add b3d -- b3d --mcp 作品.b3d</div></div>");
+  dlg_head(&o, _("MCP server"));
+  buf_str(&o, "<div class=\"dm\">Lets an AI such as Claude build and change the scene on this screen. The MCP server for Blender (blender-mcp) connects as it is.</div><div class=\"cols\">");
+  if (py.port) (buf_fmt(&o, "<div class=\"seg on\" id=\"mcp-off\" onclick=\"cmd\">"), buf_fmt(&o, _("Running (127.0.0.1:%d) — stop"), py.port), buf_fmt(&o, "</div>"));
+  else buf_str(&o, "<div class=\"seg\" id=\"mcp-on\" onclick=\"cmd\">Start it</div>");
+  buf_str(&o, "</div><div class=\"dl\">Whoever connects can run Python. Connections come only from this computer and end when b3D is closed.</div><div class=\"dl\">Settings of the AI (example)</div>");
+  buf_str(&o, "<div class=\"out\"><div class=\"dm\">claude mcp add blender -- uvx blender-mcp</div></div><div class=\"dl\">Without opening the window</div><div class=\"out\"><div class=\"dm\">claude mcp add b3d -- b3d --mcp WORK.b3d</div></div>");
 #endif
-  dlg_open(DL_MCP, &o, "閉じる", NULL, NULL);
+  dlg_open(DL_MCP, &o, _("Close"), NULL, NULL);
 }
 
 /* ── files ─────────────────────────────────────────────────────────── */
 enum { FK_OPEN, FK_IMPORT, FK_TEX, FK_ENV, FK_SCRIPT, FK_SAVE, FK_EXPORT, FK_IMG, FK_SEQ };
-__attribute__((unused)) static const char *const fk_name[] = { "開く", "読み込み", "画像を選ぶ", "環境画像を選ぶ", "スクリプトを開く", "保存", "書き出し", "画像を保存", "連番画像の名前" };
+__attribute__((unused)) static const char *const fk_name[] = { "Open", "Import", "Choose a picture", "Choose an environment image", "Open script", "Save", "Export", "Save image", "Name of the numbered images" };
 static const char *const fk_cmd[] = { "open", "import", "tex", "env", "script", "saveto", "exportto", "imgto", "seqto" };
 static const char *const fk_ext[] = { "b3d blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step stp fcstd brep brp bcad", "blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step stp fcstd brep brp bcad b3d", "png jpg jpeg bmp tga hdr", "hdr png jpg jpeg", "py txt", "b3d", "glb gltf blend fbx obj stl ply 3mf dae off b3d", "png", "png" };
 static int g_fk, g_exsel;
@@ -3267,17 +3292,17 @@ static void files_dialog(const char *name) {                 /* our own file bro
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
   dlg_head(&o, fk_name[g_fk]);
-  buf_str(&o, "<div class=\"dl\">");
+  buf_str(&o, "<div class=\"dl\" translate=\"no\">");
   hesc(&o, g_dir);
-  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">上のフォルダー</span></div>", ic(0xf062));
+  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">Up one folder</span></div>", ic(0xf062));
   FOR(i, g_nfiles) {
-    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
+    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\" translate=\"no\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
     hesc(&o, g_files[i]);
     buf_str(&o, "</span></div>");
   }
   buf_str(&o, "</div>");
-  if (g_fk >= FK_SAVE) dlg_in(&o, "ファイル名", "d-a", name);
-  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? "保存" : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
+  if (g_fk >= FK_SAVE) dlg_in(&o, _("File name"), "d-a", name);
+  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? _("Save") : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
 }
 #endif
 static void ask_file(int kind, const char *ext) {
@@ -3285,7 +3310,7 @@ static void ask_file(int kind, const char *ext) {
   char *dot;
   int out = kind >= FK_SAVE;
   g_fk = kind;
-  snprintf(name, sizeof name, "%.300s", *sc->path ? base_name(sc->path) : "名称未設定");
+  snprintf(name, sizeof name, "%.300s", *sc->path ? base_name(sc->path) : _("Untitled"));
   if ((dot = strrchr(name, '.')) && dot != name) *dot = 0;
   if (kind == FK_SEQ) strcat(name, "_");
   if (out) strcat(name, "."), strcat(name, ext);
@@ -3344,11 +3369,11 @@ static int guard(const char *then) {                         /* 1 = go ahead, 0 
   Buf o = {0};
   if (!changed()) return 1;
   snprintf(g_after, sizeof g_after, "%s", then);
-  dlg_head(&o, "変更を保存しますか？");
-  buf_str(&o, "<div class=\"dm\">保存しないと、「");
-  hesc(&o, *sc->path ? base_name(sc->path) : "名称未設定");
-  buf_str(&o, "」への変更は失われます。</div>");
-  dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
+  dlg_head(&o, _("Save changes?"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("If you do not save, your changes to “"));
+  hesc(&o, *sc->path ? base_name(sc->path) : _("Untitled"));
+  buf_fmt(&o, "%s</div>", _("” are lost."));
+  dlg_open(DL_SAVE, &o, _("Save"), _("Don't save"), NULL);
   return 0;
 }
 static void scene_new_shown(Scene *s) {
@@ -3364,10 +3389,10 @@ static int import_file(const char *p) {
   int ok = scene_import(sc, p, err, sizeof err);
   update();
   if (!ok) {
-    info("読み込めません", *err ? err : p);
+    info(_("Cannot import"), *err ? err : p);
     return 0;
   }
-  snprintf(label, sizeof label, "%.60s を読み込み", base_name(p));
+  snprintf(label, sizeof label, _("Imported %.60s"), base_name(p));
   commit(label);
   cam_go(cam_fit(C, 1));
   if (g_shade == ST_SOLID) g_shade = ST_MATERIAL;
@@ -3385,7 +3410,7 @@ static int open_file(const char *p) {
     return import_file(p);
   }
   if (!(s = scene_open(p, err, sizeof err))) {
-    info("開けません", err);
+    info(_("Cannot open"), err);
     return 0;
   }
   scene_new_shown(s);
@@ -3396,94 +3421,94 @@ static int save_to(const char *path) {
   char err[300] = "", p[1100];
   snprintf(p, sizeof p, same_ext(path, "b3d") ? "%s" : "%s.b3d", path);
   if (!scene_save(sc, p, err, sizeof err)) {
-    info("保存できません", err);
+    info(_("Cannot save"), err);
     return 0;
   }
   snprintf(sc->path, sizeof sc->path, "%.1000s", p);
   g_saved = U[g_iu].s;
   web_download(p);
-  toast("保存しました");
+  toast(_("Saved"));
   g_ui |= 3;
   return 1;
 }
 static void export_to(const char *path) {
   char err[300] = "";
-  if (!scene_export(sc, path, g_exsel, err, sizeof err)) info("書き出せません", err);
-  else web_download(path), toast("書き出しました");
+  if (!scene_export(sc, path, g_exsel, err, sizeof err)) info(_("Cannot export"), err);
+  else web_download(path), toast(_("Exported"));
 }
 static void export_dialog(void) {
-  static const char *const w[] = { "glb", "gltf", "blend", "fbx", "obj", "stl", "3mf", "dae", "ply", "off" }, *const l[] = { "glTF バイナリ (GLB)", "glTF", "Blender (形と材質)", "FBX", "OBJ", "STL (3D プリント)", "3MF (3D プリント、色つき)", "COLLADA (DAE)", "PLY", "OFF" };
+  static const char *const w[] = { "glb", "gltf", "blend", "fbx", "obj", "stl", "3mf", "dae", "ply", "off" }, *const l[] = { "glTF binary (GLB)", "glTF", "Blender (shapes and materials)", "FBX", "OBJ", "STL (3D printing)", "3MF (3D printing, with colours)", "COLLADA (DAE)", "PLY", "OFF" };
   Buf o = {0};
-  dlg_head(&o, "書き出し");
+  dlg_head(&o, _("Export"));
   segs(&o, "ex", w, l, COUNT(w), g_exext);
-  buf_fmt(&o, "<div class=\"segs\"><div class=\"seg%s\" id=\"exsel\" onclick=\"cmd\">選択したものだけ</div></div>", g_exsel ? " on" : "");
-  dlg_open(DL_EXPORT, &o, "書き出す", NULL, NULL);
+  buf_fmt(&o, "<div class=\"segs\"><div class=\"seg%s\" id=\"exsel\" onclick=\"cmd\">Selection only</div></div>", g_exsel ? " on" : "");
+  dlg_open(DL_EXPORT, &o, _("Export now"), NULL, NULL);
 }
 /* ── what is on the screen ─────────────────────────────────────────── */
 static void bar_html(Buf *o) {
-  static const struct { const char *c, *l; int icon; } ob[] = { { "t-0", "選択", 0xf245 }, { "t-1", "移動 (G)", 0xf0b2 }, { "t-2", "回転 (R)", 0xf2f1 }, { "t-3", "拡大縮小 (S)", 0xf424 }, { "t-4", "3D カーソル", 0xf05b } }, ed[] = { { "x-1", "押し出し (E)", 0xf062 }, { "x-2", "差し込み (I)", 0xf49e }, { "x-3", "ベベル (Ctrl+B)", 0xf5ee }, { "x-4", "ループカット (Ctrl+R)", 0xf0db }, { "x-5", "太らせる", 0xf065 }, { "e:subdivide", "細分化", 0xf84c }, { "e:edge_face_add", "面を作る (F)", 0xf0fe } };
+  static const struct { const char *c, *l; int icon; } ob[] = { { "t-0", "Select", 0xf245 }, { "t-1", "Move (G)", 0xf0b2 }, { "t-2", "Rotate (R)", 0xf2f1 }, { "t-3", "Scale (S)", 0xf424 }, { "t-4", "3D cursor", 0xf05b } }, ed[] = { { "x-1", "Extrude (E)", 0xf062 }, { "x-2", "Inset (I)", 0xf49e }, { "x-3", "Bevel (Ctrl+B)", 0xf5ee }, { "x-4", "Loop cut (Ctrl+R)", 0xf0db }, { "x-5", "Fatten", 0xf065 }, { "e:subdivide", "Subdivide", 0xf84c }, { "e:edge_face_add", "Make face (F)", 0xf0fe } };
   buf_str(o, "");
-  if (g_mode == MD_SCULPT) FOR(i, COUNT(brush_def)) buf_fmt(o, "<div class=\"tl%s\" id=\"b-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", g_brush == i ? " on" : "", i, brush_def[i].name, ic(brush_def[i].icon));
-  else FOR(i, COUNT(ob)) buf_fmt(o, "<div class=\"tl%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", g_tool == i ? " on" : "", ob[i].c, ob[i].l, ic(ob[i].icon));
+  if (g_mode == MD_SCULPT) FOR(i, COUNT(brush_def)) buf_fmt(o, "<div class=\"tl%s\" id=\"b-%d\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", g_brush == i ? " on" : "", i, _(brush_def[i].name), ic(brush_def[i].icon));
+  else FOR(i, COUNT(ob)) buf_fmt(o, "<div class=\"tl%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", g_tool == i ? " on" : "", ob[i].c, _(ob[i].l), ic(ob[i].icon));
   if (g_mode == MD_EDIT) {
     buf_str(o, "<div class=\"hs\"></div>");
-    FOR(i, COUNT(ed)) buf_fmt(o, "<div class=\"tl\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", ed[i].c, ed[i].l, ic(ed[i].icon));
+    FOR(i, COUNT(ed)) buf_fmt(o, "<div class=\"tl\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", ed[i].c, _(ed[i].l), ic(ed[i].icon));
   }
 }
 static void hb(Buf *o, const char *id, int icon, const char *title, int on) {
-  buf_fmt(o, "<div class=\"hb%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", on ? " on" : "", id, title, ic(icon));
+  buf_fmt(o, "<div class=\"hb%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", on ? " on" : "", id, _(title), ic(icon));
 }
 static void head_html(Buf *o) {
-  static const char *const w[] = { "オブジェクトモード", "編集モード", "スカルプトモード" };
+  static const char *const w[] = { "Object mode", "Edit mode", "Sculpt mode" };
   if (R.show) {
-    buf_fmt(o, "<div class=\"no\">レンダー結果 %d × %d %s</div><div class=\"fill\"></div>", R.w, R.h, R.kind == 3 ? "(アニメーション)" : "");
-    if (R.r) btn(o, "c-stop", "中止", 0xf28d, 0);
-    btn(o, "c-saveimg", "保存", 0xf0c7, 0), btn(o, "c-show", "閉じる", 0xf00d, 0);
+    (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("Render %d × %d %s"), R.w, R.h, R.kind == 3 ? _("(animation)") : ""), buf_fmt(o, "</div><div class=\"fill\"></div>"));
+    if (R.r) btn(o, "c-stop", _("Stop"), 0xf28d, 0);
+    btn(o, "c-saveimg", _("Save"), 0xf0c7, 0), btn(o, "c-show", _("Close"), 0xf00d, 0);
     return;
   }
   buf_fmt(o, "<div class=\"en md\" id=\"u-mode\" onclick=\"cmd\"><span class=\"ml\">%s</span><span class=\"ic\">%s</span></div>", w[g_mode], ic(0xf0d7));
-  if (g_mode == MD_EDIT) hb(o, "sm-0", 0xf192, "頂点 (1)", g_sm == 0), hb(o, "sm-1", 0xf715, "辺 (2)", g_sm == 1), hb(o, "sm-2", 0xf0c8, "面 (3)", g_sm == 2);
+  if (g_mode == MD_EDIT) hb(o, "sm-0", 0xf192, _("Vertices (1)"), g_sm == 0), hb(o, "sm-1", 0xf715, _("Edges (2)"), g_sm == 1), hb(o, "sm-2", 0xf0c8, _("Faces (3)"), g_sm == 2);
   if (g_mode == MD_SCULPT) {
-    buf_fmt(o, "<div class=\"no\">太さ %.0f (F)　強さ %.2f (Shift+F)</div>", g_brad, g_bstr);
-    hb(o, "b-mir", 0xf07e, "左右対称", g_bmirror);
+    (buf_fmt(o, "<div class=\"no\">"), buf_fmt(o, _("Size %.0f (F)   Strength %.2f (Shift+F)"), g_brad, g_bstr), buf_fmt(o, "</div>"));
+    hb(o, "b-mir", 0xf07e, _("Mirrored left to right"), g_bmirror);
   }
-  if (g_mode == MD_EDIT) hb(o, "c-prop", 0xf140, "プロポーショナル編集 (O)", g_prop);
+  if (g_mode == MD_EDIT) hb(o, "c-prop", 0xf140, _("Proportional editing (O)"), g_prop);
   buf_str(o, "<div class=\"fill\"></div>");
-  hb(o, "v-cam", 0xf03d, "カメラ (0)", g_cam), hb(o, "v-persp", 0xf1b2, "透視投影 (5)", g_persp), hb(o, "v-xray", 0xf5fd, "透過表示", g_xray), hb(o, "v-over", 0xf00a, "グリッドや枠", g_overlay);
+  hb(o, "v-cam", 0xf03d, _("Camera (0)"), g_cam), hb(o, "v-persp", 0xf1b2, _("Perspective (5)"), g_persp), hb(o, "v-xray", 0xf5fd, _("X-ray"), g_xray), hb(o, "v-over", 0xf00a, _("Grid and outlines"), g_overlay);
   buf_str(o, "<div class=\"vs\"></div>");
-  hb(o, "sh-3", 0xf0ac, "ワイヤーフレーム", g_shade == ST_WIRE), hb(o, "sh-1", 0xf111, "ソリッド", g_shade == ST_SOLID), hb(o, "sh-2", 0xf042, "マテリアル", g_shade == ST_MATERIAL), hb(o, "sh-0", 0xf0eb, "レンダー", g_shade == ST_RENDER);
-  hb(o, "v-side", 0xf1de, "サイドパネル (N)", g_panel);
+  hb(o, "sh-3", 0xf0ac, _("Wireframe"), g_shade == ST_WIRE), hb(o, "sh-1", 0xf111, _("Solid shading"), g_shade == ST_SOLID), hb(o, "sh-2", 0xf042, _("Material"), g_shade == ST_MATERIAL), hb(o, "sh-0", 0xf0eb, _("Render"), g_shade == ST_RENDER);
+  hb(o, "v-side", 0xf1de, _("Side panel (N)"), g_panel);
 }
 static void side_html(Buf *o) {                              /* the tabs */
-  static const struct { const char *l; int icon; } t[T_COUNT] = { { "オブジェクト", 0xf0c8 }, { "モディファイアー", 0xf0ad }, { "マテリアル", 0xf53f }, { "データ", 0xf5ee }, { "ワールド", 0xf0ac }, { "レンダー", 0xf03e } };
+  static const struct { const char *l; int icon; } t[T_COUNT] = { { "Object", 0xf0c8 }, { "Modifiers", 0xf0ad }, { "Material", 0xf53f }, { "Data", 0xf5ee }, { "World", 0xf0ac }, { "Render", 0xf03e } };
   FOR(i, T_COUNT) hb(o, i == 0 ? "tab-0" : i == 1 ? "tab-1" : i == 2 ? "tab-2" : i == 3 ? "tab-3" : i == 4 ? "tab-4" : "tab-5", t[i].icon, t[i].l, g_tab == i);
 }
 static void time_html(Buf *o) {
   hb(o, "p-", 0, "", 0);
   o->n = 0;
-  hb(o, "tm-first", 0xf049, "最初へ", 0), hb(o, "tm-prev", 0xf048, "前のキー", 0), hb(o, "tm-play", g_play > 0 ? 0xf04c : 0xf04b, "再生 (Space)", g_play > 0), hb(o, "tm-next", 0xf051, "次のキー", 0), hb(o, "tm-last", 0xf050, "最後へ", 0), hb(o, "tm-auto", 0xf111, "自動キー", g_autokey), hb(o, "c-key", 0xf3a5, "キーフレームを挿入 (I)", 0);
+  hb(o, "tm-first", 0xf049, _("To the start"), 0), hb(o, "tm-prev", 0xf048, _("Previous key"), 0), hb(o, "tm-play", g_play > 0 ? 0xf04c : 0xf04b, _("Play (Space)"), g_play > 0), hb(o, "tm-next", 0xf051, _("Next key"), 0), hb(o, "tm-last", 0xf050, _("To the end"), 0), hb(o, "tm-auto", 0xf111, _("Automatic keys"), g_autokey), hb(o, "c-key", 0xf3a5, _("Insert keyframe (I)"), 0);
 }
 static void status(char *o, size_t cap) {
-  static const char *const w[] = { "", "移動", "回転", "拡大縮小", "差し込み", "ベベル", "太らせる", "ループカット", "スライド", "押し出し", "ブラシの太さ", "ブラシの強さ" };
+  static const char *const w[] = { "", "Move", "Rotation", "Scale", "Inset tool", "Bevel", "Fatten", "Loop cut", "Slide", "Extrude", "Brush size", "Brush strength" };
   const Data *d = edited();
   *o = 0;
-  if (R.r && R.kind == 3) snprintf(o, cap, "レンダリング中 %d / %d 枚目 %.0f%%", R.f - R.f0 + 1, R.f1 - R.f0 + 1, render_part(R.r) * 100);
-  else if (R.r && R.kind != 1) snprintf(o, cap, "レンダリング中 %.0f%%　Esc で結果を閉じる", render_part(R.r) * 100);
+  if (R.r && R.kind == 3) snprintf(o, cap, _("Rendering %d / %d %.0f%%"), R.f - R.f0 + 1, R.f1 - R.f0 + 1, render_part(R.r) * 100);
+  else if (R.r && R.kind != 1) snprintf(o, cap, _("Rendering %.0f%%   Esc closes the result"), render_part(R.r) * 100);
   else if (Q.kind) {
     char v[80] = "";
     if (Q.kind == Q_MOVE) snprintf(v, sizeof v, "%s, %s, %s", nf(Q.normal.x), nf(Q.normal.y), nf(Q.normal.z));
     else if (Q.kind != Q_LOOP && Q.kind < Q_RADIUS) snprintf(v, sizeof v, Q.kind == Q_ROT ? "%s°" : "%s", nf(Q.v));
-    snprintf(o, cap, "%s%s%s %s%s%s　%s", w[Q.kind], Q.axis >= 0 ? Q.plane ? " 平面 " : " 軸 " : "", Q.axis >= 0 ? ax_name[Q.axis] : "", v, *Q.num ? "　入力: " : "", Q.num,
-             Q.kind <= Q_SCALE ? "X / Y / Z で軸、数字で値、Ctrl で刻み、クリックで決定、右クリックで中止" : Q.kind == Q_LOOP || Q.kind == Q_BEVEL ? "ホイールで本数、クリックで決定、右クリックで中止" : "クリックで決定、右クリックで中止");
+    snprintf(o, cap, "%s%s%s %s%s%s　%s", _(w[Q.kind]), Q.axis >= 0 ? Q.plane ? _(" Plane ") : _(" axis") : "", Q.axis >= 0 ? ax_name[Q.axis] : "", v, *Q.num ? _("   typed: ") : "", Q.num,
+             Q.kind <= Q_SCALE ? _("X / Y / Z for the axis, digits for the value, Ctrl for steps, click to confirm, right-click to cancel") : Q.kind == Q_LOOP || Q.kind == Q_BEVEL ? _("Wheel for the number of cuts, click to confirm, right-click to cancel") : _("Click to confirm, right-click to cancel"));
   }
-  else if (d) snprintf(o, cap, "%s　頂点 %d / %d　辺 %d　面 %d", active()->name, sel_count(), d->m->nv, d->m->ne, d->m->nf);
+  else if (d) snprintf(o, cap, _("%s   vertices %d / %d   edges %d   faces %d"), active()->name, sel_count(), d->m->nv, d->m->ne, d->m->nf);
   else {
     int nv = 0, nf_ = 0;
     FOR(i, sc->no) if (sc->o[i].ev && obj_shown(sc, &sc->o[i], 0)) nv += sc->o[i].ev->nv, nf_ += sc->o[i].ev->nf;
-    snprintf(o, cap, "%s%sオブジェクト %d / %d　頂点 %d　面 %d", active() && active()->sel ? active()->name : "", active() && active()->sel ? "　" : "", sel_count(), sc->no, nv, nf_);
+    snprintf(o, cap, _("%s%sobjects %d / %d   vertices %d   faces %d"), active() && active()->sel ? active()->name : "", active() && active()->sel ? "　" : "", sel_count(), sc->no, nv, nf_);
   }
 #if HAS_PY
-  if (py.port && strlen(o) + 40 < cap) snprintf(o + strlen(o), cap - strlen(o), "　● MCP 待機中 :%d", py.port);
+  if (py.port && strlen(o) + 40 < cap) snprintf(o + strlen(o), cap - strlen(o), _("   ● MCP waiting :%d"), py.port);
 #endif
 }
 static void ui_sync(void) {
@@ -3492,7 +3517,7 @@ static void ui_sync(void) {
   static char *last[COUNT(el)], ts[2][500];
   char t[2][500];
   int all = g_ui & 2 && g_ui & 1;
-  snprintf(t[0], 500, "%s%.300s", changed() ? "● " : "", *sc->path ? base_name(sc->path) : "名称未設定");
+  snprintf(t[0], 500, "%s%.300s", changed() ? "● " : "", *sc->path ? base_name(sc->path) : _("Untitled"));
   status(t[1], 500);
   FOR(i, 2) if (strcmp(t[i], ts[i])) {
       luna_set_text(g_el[i ? E_STAT : E_TITLE], t[i]);
@@ -3536,12 +3561,12 @@ static void sel_all(int how) {                               /* 0 none, 1 all, 2
   if (edited()) {
     static const char *const w[] = { "DESELECT", "SELECT", "INVERT", "TOGGLE" };
     char err[200];
-    if (mesh_do("select_all", err, sizeof err, "\"action\":\"%s\"", w[how])) update(), commit("選択");
+    if (mesh_do("select_all", err, sizeof err, "\"action\":\"%s\"", w[how])) update(), commit(_("Select"));
     return;
   }
   if (how == 3) how = sel_count() ? 0 : 1;
   FOR(i, sc->no) if (obj_shown(sc, &sc->o[i], 0)) sc->o[i].sel = how == 2 ? !sc->o[i].sel : how;
-  update(), commit("選択");
+  update(), commit(_("Select"));
 }
 static void key_insert(int off) {
   int n = 0;
@@ -3560,8 +3585,8 @@ static void key_insert(int off) {
       sc->nfc--, i--;
     }
   }
-  if (off ? !n : !sel_count()) toast(off ? "ここにキーフレームはありません" : "オブジェクトを選んでください");
-  else update(), commit(off ? "キーフレームを削除" : "キーフレームを挿入"), toast(off ? "削除しました" : "位置・回転・スケールのキーを入れました");
+  if (off ? !n : !sel_count()) toast(off ? _("There is no keyframe here") : _("Select an object"));
+  else update(), commit(off ? _("Delete keyframe") : _("Insert keyframe")), toast(off ? _("Deleted") : _("Set keys for location, rotation and scale"));
 }
 static void row_key(int n, int cnt) {
   int have = 0;
@@ -3583,7 +3608,7 @@ static void row_key(int n, int cnt) {
     memmove(&sc->fc[i], &sc->fc[i + 1], sizeof *sc->fc * (size_t)(sc->nfc - i - 1));
     sc->nfc--, i--;
   }
-  update(), commit(have ? "キーフレームを削除" : "キーフレームを挿入");
+  update(), commit(have ? _("Delete keyframe") : _("Insert keyframe"));
 }
 static void context(double x, double y) {
   g_nmenu = 0;
@@ -3593,7 +3618,7 @@ static void context(double x, double y) {
     if (by_id(id) < 0 || !inside(el_box(g_el[E_TREE]), x, y) || !inside(el_box(by_id(id)), x, y)) continue;
     if (!sc->o[i].sel) run(id);
     snprintf(id, sizeof id, "rn-%d", sc->o[i].id);
-    mi(id, "名前を変更…", "", 0xf044, 0), mi("v-sel", "大きく表示", "", 0xf065, 0), mi("c-dup", "複製", "", 0xf24d, 0), mi("c-coll", "新しいコレクションに入れる", "", 0xf07b, 0), mi("c-del", "削除", "", 0xf1f8, 0);
+    mi(id, _("Rename…"), "", 0xf044, 0), mi("v-sel", _("Zoom to it"), "", 0xf065, 0), mi("c-dup", _("Duplicate"), "", 0xf24d, 0), mi("c-coll", _("Move to a new collection"), "", 0xf07b, 0), mi("c-del", _("Delete"), "", 0xf1f8, 0);
     menu_open((float)x, (float)y, 170);
     return;
   }
@@ -3617,7 +3642,7 @@ static void mat_new(void) {
   d->mat = xrealloc(d->mat, sizeof(int) * (size_t)(d->nmat + 1));
   g_slotm = d->nmat, d->mat[d->nmat++] = id;
   if (d->kind == D_MESH && g_mode == MD_EDIT) run("mt-set");
-  else update(), commit("新しいマテリアル");
+  else update(), commit(_("New material"));
 }
 static void world_link(const char *id) {                     /* something in front of the background colour, or nothing */
   int b = world_node("ShaderNodeBackground"), k;
@@ -3631,7 +3656,7 @@ static void world_link(const char *id) {                     /* something in fro
   update();
 }
 static void bool_menu(void) {
-  static const char *const w[][2] = { { "2", "差分 (選択を引く)" }, { "1", "合体" }, { "0", "交差" } };
+  static const char *const w[][2] = { { "2", "Difference (subtract the selection)" }, { "1", "Union" }, { "0", "Intersect" } };
   g_nmenu = 0;
   FOR(i, 3) {
     char c[20];
@@ -3645,7 +3670,7 @@ static void bool_do(int op) {                                /* the other select
   Data *d = o ? data_get(sc, o->data) : NULL;
   int n = 0, id = sc->active;
   if (!d || d->kind != D_MESH) {
-    toast("まず相手を、最後に残すメッシュを選んでください (Shift+クリック)");
+    toast(_("First select the other mesh, then the one to keep (Shift+click)"));
     return;
   }
   FOR(i, sc->no) if (sc->o[i].sel && sc->o[i].id != id && sc->o[i].ev && sc->o[i].ev->nf) {
@@ -3654,8 +3679,8 @@ static void bool_do(int op) {                                /* the other select
       sc->o[i].display = 1, sc->o[i].hide_render = 1;
       n++;
     }
-  if (!n) toast("まず相手を、最後に残すメッシュを選んでください (Shift+クリック)");
-  else update(), commit("ブーリアン");
+  if (!n) toast(_("First select the other mesh, then the one to keep (Shift+click)"));
+  else update(), commit(_("Boolean"));
 }
 static void pop_close(void) {
   if (!g_popon) return;
@@ -3670,17 +3695,17 @@ static void mod_menu(int con) {
   FOR(i, con ? n_con_def : n_mod_def) snprintf(c, sizeof c, "%s-%d", con ? "ca" : "mn", i), mi(c, (con ? con_def : mod_def)[i].label, "", 0, 0);
   menu_open((float)g_mx, (float)g_my, 180);
 }
-#define NO_PY "Python 3 が必要です。https://www.python.org/ などから入れてください。場所は環境変数 B3D_PYTHON でも指定できます。"
+#define NO_PY _("Python 3 is needed. Get it from https://www.python.org/ or elsewhere. Its place can also be set with the environment variable B3D_PYTHON.")
 static int g_pyok;                                           /* it has answered before */
 static void py_run(const char *name, const char *code) {
 #if HAS_PY
   char err[300];
   if (!py_start(err, sizeof err)) {
-    snprintf(g_out, sizeof g_out, "エラー\n%s\n%s", err, NO_PY);
-    if (g_dlg != DL_SCRIPT) info("Python を使えません", NO_PY);
+    snprintf(g_out, sizeof g_out, _("Error\n%s\n%s"), err, NO_PY);
+    if (g_dlg != DL_SCRIPT) info(_("Python cannot be used"), NO_PY);
     return;
   }
-  snprintf(g_out, sizeof g_out, "実行中…");
+  snprintf(g_out, sizeof g_out, _("Running…"));
   py_event("run", "name", name, "code", code, 0);
 #else
   (void)name, (void)code;
@@ -3692,8 +3717,8 @@ static void name_dialog(int id) {
   const Obj *q = obj_get(sc, id);
   if (!q) return;
   g_target = id;
-  dlg_head(&o, "名前を変更");
-  dlg_in(&o, "名前", "d-a", q->name);
+  dlg_head(&o, _("Rename"));
+  dlg_in(&o, _("Name"), "d-a", q->name);
   dlg_open(DL_NAME, &o, "OK", NULL, "d-a");
 }
 static void dlg_ok(void) {
@@ -3723,9 +3748,9 @@ static void dlg_ok(void) {
   else if (g_dlg == DL_HUMAN) {
     if (strcmp(val("d-a"), H.size)) snprintf(H.size, sizeof H.size, "%.15s", val("d-a")), human_make();
     dlg_close();
-    commit("人間を追加");
+    commit(_("Human added"));
     cam_go(cam_fit(C, 1));
-    if (strcmp(H.v[4], "none")) toast("スペースキーか ▶ で動きます");
+    if (strcmp(H.v[4], "none")) toast(_("Press Space or ▶ to play"));
   }
   else if (g_dlg == DL_NAME) {
     Obj *q = obj_get(sc, g_target);
@@ -3739,7 +3764,7 @@ static void dlg_ok(void) {
       const char *v = val("d-code");
       free(d->text);
       d->text = strcpy(xalloc(strlen(v) + 1), v);
-      update(), commit("文字を変更");
+      update(), commit(_("Change text"));
     }
     dlg_close();
   }
@@ -3761,7 +3786,7 @@ static void dlg_ok(void) {
     snprintf(p, sizeof p, "%s/%s", g_dir, val("d-a"));
     if (!stat(p, &st) && strcmp(g_after, p) && g_fk != FK_SEQ) {      /* the second time it is meant */
       snprintf(g_after, sizeof g_after, "%.1090s", p);
-      toast("同じ名前のファイルがあります。上書きするには、もう一度「保存」を押してください");
+      toast(_("A file with this name exists. Press Save once more to overwrite it"));
       return;
     }
     *g_after = 0;
@@ -3875,36 +3900,36 @@ static void run(const char *c) {
   else if (IS("c-dup")) {
     if (edited()) {
       char err[200] = "";
-      if (mesh_do("duplicate", err, sizeof err, NULL)) update(), q_begin(Q_MOVE, "複製"), Q.made = 1;
+      if (mesh_do("duplicate", err, sizeof err, NULL)) update(), q_begin(Q_MOVE, _("Duplicate")), Q.made = 1;
       else toast(err);
     }
     else if (sel_count()) {
       char err[200] = "";
       J *j = j_parse("{}", 2, err, sizeof err);
-      if (scene_op(sc, "duplicate", j, NULL, err, sizeof err)) update(), q_begin(Q_MOVE, "複製"), Q.made = 1;
+      if (scene_op(sc, "duplicate", j, NULL, err, sizeof err)) update(), q_begin(Q_MOVE, _("Duplicate")), Q.made = 1;
       else toast(err);
       j_free(j);
     }
   }
   else if (IS("c-del")) {
     if (edited()) {
-      if (sel_count()) MESH("削除", "delete", "\"type\":\"%s\"", g_sm == 0 ? "VERT" : g_sm == 1 ? "EDGE" : "FACE");
+      if (sel_count()) MESH(_("Delete"), "delete", "\"type\":\"%s\"", g_sm == 0 ? "VERT" : g_sm == 1 ? "EDGE" : "FACE");
     }
-    else if (sel_count()) act("削除", "delete", NULL);
+    else if (sel_count()) act(_("Delete"), "delete", NULL);
   }
   else if (IS("u-del")) {
-    static const char *const w[][2] = { { "VERT", "頂点" }, { "EDGE", "辺" }, { "FACE", "面" }, { "ONLY_FACE", "面だけ" } };
+    static const char *const w[][2] = { { "VERT", "Vertices" }, { "EDGE", "Edges" }, { "FACE", "Faces" }, { "ONLY_FACE", "Only faces" } };
     g_nmenu = 0;
     FOR(i, 4) {
       char t[60];
       snprintf(t, sizeof t, "e:delete:{\"type\":\"%s\"}", w[i][0]);
       mi(t, w[i][1], "", 0xf1f8, 0);
     }
-    mi("e:dissolve_verts", "頂点を溶かす", "", 0, 0), mi("e:dissolve_edges", "辺を溶かす", "", 0, 0), mi("e:dissolve_faces", "面を溶かす", "", 0, 0), mi("e:dissolve_limited", "平らな部分をまとめる", "", 0, 0);
+    mi("e:dissolve_verts", _("Dissolve vertices"), "", 0, 0), mi("e:dissolve_edges", _("Dissolve edges"), "", 0, 0), mi("e:dissolve_faces", _("Dissolve faces"), "", 0, 0), mi("e:dissolve_limited", _("Merge flat areas"), "", 0, 0);
     menu_open((float)g_mx, (float)g_my, 150);
   }
   else if (IS("u-merge")) {
-    static const char *const w[][2] = { { "CENTER", "中心に" }, { "CURSOR", "3D カーソルに" }, { "COLLAPSE", "つながりごとに" } };
+    static const char *const w[][2] = { { "CENTER", "At the centre" }, { "CURSOR", "At the 3D cursor" }, { "COLLAPSE", "By connected parts" } };
     g_nmenu = 0;
     FOR(i, 3) {
       char t[120];
@@ -3915,10 +3940,10 @@ static void run(const char *c) {
       else snprintf(t, sizeof t, "e:merge:{\"type\":\"%s\"}", w[i][0]);
       mi(t, w[i][1], "", 0xf066, 0);
     }
-    mi("e:remove_doubles:{\"threshold\":0.001}", "近い頂点をまとめる", "", 0, 0);
+    mi("e:remove_doubles:{\"threshold\":0.001}", _("Merge close vertices"), "", 0, 0);
     menu_open((float)g_mx, (float)g_my, 150);
   }
-  else if (IS("c-sep")) act("分離", "separate", "{\"type\":\"SELECTED\"}");
+  else if (IS("c-sep")) act(_("Separate"), "separate", "{\"type\":\"SELECTED\"}");
   else if (IS("c-all")) sel_all(3);
   else if (IS("c-none")) sel_all(0);
   else if (IS("c-inv")) sel_all(2);
@@ -3932,23 +3957,23 @@ static void run(const char *c) {
       mesh_new_gen(m);
     }
     else FOR(i, sc->no) if (sc->o[i].sel) sc->o[i].hide = 1, sc->o[i].sel = 0;
-    update(), commit("隠す");
+    update(), commit(_("Hide"));
   }
   else if (IS("c-reveal")) {
-    if (edited()) MESH("表示", "reveal", NULL);
+    if (edited()) MESH(_("View"), "reveal", NULL);
     else {
       FOR(i, sc->no) if (sc->o[i].hide) sc->o[i].hide = 0, sc->o[i].sel = 1;
-      update(), commit("表示");
+      update(), commit(_("View"));
     }
   }
-  else if (IS("c-cur0")) memset(sc->cursor, 0, sizeof sc->cursor), update(), commit("3D カーソル");
+  else if (IS("c-cur0")) memset(sc->cursor, 0, sizeof sc->cursor), update(), commit(_("3D cursor"));
   else if (IS("c-tocur")) {
     FOR(i, sc->no) if (sc->o[i].sel) {
       Mat w = sc->o[i].world;
       FOR(k, 3) w.m[k][3] = sc->cursor[k];
       obj_set_world(sc, &sc->o[i], &w);
     }
-    update(), commit("カーソルへ移動");
+    update(), commit(_("Move to the cursor"));
   }
   else if (IS("c-coll")) {
     Coll k = { .id = ++sc->next, .parent = 0 };
@@ -3957,7 +3982,7 @@ static void run(const char *c) {
     sc->c = xrealloc(sc->c, sizeof *sc->c * (size_t)(sc->nc + 1));
     sc->c[sc->nc++] = k;
     FOR(i, sc->no) if (sc->o[i].sel) sc->o[i].coll = k.id;
-    update(), commit("コレクションへ");
+    update(), commit(_("To collection"));
   }
   else if (IS("c-key")) key_insert(0);
   else if (IS("c-unkey")) key_insert(1);
@@ -3965,7 +3990,7 @@ static void run(const char *c) {
   else if (IS("c-text")) {
     Buf b = {0};
     if (!d || d->kind != D_TEXT) return;
-    dlg_head(&b, "文字を編集");
+    dlg_head(&b, _("Edit the text"));
     g_area = d->text;
     buf_str(&b, TA_HTML);
     dlg_open(DL_TEXT, &b, "OK", NULL, "d-code");
@@ -3976,15 +4001,15 @@ static void run(const char *c) {
   else if (IS("mcp-on")) {
     char err[300];
     const char *p = getenv("BLENDER_PORT");
-    if (!py_start(err, sizeof err)) info("Python を使えません", err);
-    else py_event("serve", NULL, NULL, NULL, NULL, p && atoi(p) ? atoi(p) : 9876), toast("MCP サーバーを始めています…");
+    if (!py_start(err, sizeof err)) info(_("Python cannot be used"), err);
+    else py_event("serve", NULL, NULL, NULL, NULL, p && atoi(p) ? atoi(p) : 9876), toast(_("Starting the MCP server…"));
   }
   else if (IS("mcp-off")) py_event("stop", NULL, NULL, NULL, NULL, 0);
 #endif
   else if (PRE("script:")) {
     size_t n = 0;
     unsigned char *f = file_read(a, &n);
-    if (!f) info("開けません", a);
+    if (!f) info(_("Cannot open"), a);
     else {
       free(g_code);
       g_code = xalloc(n + 1);
@@ -4000,13 +4025,13 @@ static void run(const char *c) {
   else if (PRE("b-")) g_brush = CLAMP(atoi(a), 0, COUNT(brush_def) - 1);
   else if (PRE("x-")) {
     int k = atoi(a);
-    if (!edited()) toast("編集モードで使います (Tab)");
+    if (!edited()) toast(_("Use this in edit mode (Tab)"));
     else if (k == 1 || k == 6) extrude(k == 6);
     else q_begin(k == 2 ? Q_INSET : k == 3 ? Q_BEVEL : k == 4 ? Q_LOOP : Q_FATTEN, cmd_label(c));
   }
   else if (IS("u-mode")) {
     g_nmenu = 0;
-    mi("md-0", "オブジェクトモード", "", 0xf1b2, g_mode == 0), mi("md-1", "編集モード", "Tab", 0xf5ee, g_mode == 1), mi("md-2", "スカルプトモード", "", 0xf55d, g_mode == 2);
+    mi("md-0", _("Object mode"), "", 0xf1b2, g_mode == 0), mi("md-1", _("Edit mode"), "Tab", 0xf5ee, g_mode == 1), mi("md-2", _("Sculpt mode"), "", 0xf55d, g_mode == 2);
     {
       Box b = el_box(by_id("u-mode"));
       menu_open(b.x, b.y + b.h + 2, 180);
@@ -4029,21 +4054,21 @@ static void run(const char *c) {
     if (!(g_mods & (LUNA_MOD_SHIFT | LUNA_MOD_CONTROL))) FOR(i, sc->no) sc->o[i].sel = 0;
     o->sel = (g_mods & (LUNA_MOD_SHIFT | LUNA_MOD_CONTROL)) ? !o->sel : 1;
     sc->active = id;
-    update(), commit("選択");
+    update(), commit(_("Select"));
   }
   else if (PRE("rn-")) name_dialog(atoi(a));
   else if ((PRE("oe-") || PRE("or-")) && obj_get(sc, atoi(a))) {
     o = obj_get(sc, atoi(a));
     if (c[1] == 'e') o->hide = !o->hide;
     else o->hide_render = !o->hide_render;
-    mode_check(), update(), commit("表示の切り替え");
+    mode_check(), update(), commit(_("Display mode"));
   }
   else if (PRE("cl-")) sc->coll = atoi(a);
   else if ((PRE("ce-") || PRE("cr-")) && coll_get(sc, atoi(a))) {
     Coll *k = coll_get(sc, atoi(a));
     if (c[1] == 'e') k->hide = !k->hide;
     else k->hide_render = !k->hide_render;
-    mode_check(), update(), commit("表示の切り替え");
+    mode_check(), update(), commit(_("Display mode"));
   }
   /* the panel */
   else if (PRE("tab-")) g_tab = atoi(a);
@@ -4051,7 +4076,7 @@ static void run(const char *c) {
   else if (PRE("r-") && atoi(a) < nrw) {
     Row *r = &rw[atoi(a)];
     char t[24], w[80];
-    if (r->kind == P_BOOL) row_put(r, r->idx, row_get(r) == 0), update(), commit("値を変更");
+    if (r->kind == P_BOOL) row_put(r, r->idx, row_get(r) == 0), update(), commit(_("Change value"));
     else if (r->kind == P_COLOR) g_colrow = atoi(a), color_dialog();
     else {
       int n = 1;
@@ -4059,7 +4084,7 @@ static void run(const char *c) {
       g_nmenu = 0;
       g_target = atoi(a);
       if (r->kind == P_OBJ) {
-        mi("w-v-0", "(なし)", "", 0, row_get(r) == 0);
+        mi("w-v-0", _("(none)"), "", 0, row_get(r) == 0);
         FOR(i, sc->no) if (sc->o[i].id != sc->active) snprintf(t, sizeof t, "w-v-%d", sc->o[i].id), mi(t, sc->o[i].name, "", data_icon(data_get(sc, sc->o[i].data)), (int)row_get(r) == sc->o[i].id);
       }
       else {
@@ -4069,7 +4094,7 @@ static void run(const char *c) {
       menu_open((float)g_mx, (float)g_my, 130);
     }
   }
-  else if (PRE("w-v-") && g_target < nrw) row_put(&rw[g_target], rw[g_target].idx, atoi(a)), update(), commit("値を変更");
+  else if (PRE("w-v-") && g_target < nrw) row_put(&rw[g_target], rw[g_target].idx, atoi(a)), update(), commit(_("Change value"));
   else if (PRE("k-")) {
     int n = 0, k = 1;
     sscanf(a, "%d-%d", &n, &k);
@@ -4079,13 +4104,13 @@ static void run(const char *c) {
   else if (IS("u-con")) mod_menu(1);
   else if ((PRE("mn-") || PRE("ca-")) && o) {
     int con = c[0] == 'c';
-    if (g_mode == MD_SCULPT) commit("スカルプト");
+    if (g_mode == MD_SCULPT) commit(_("Sculpt"));
     mod_add(o, atoi(a), con);
     if (con) {                                               /* the other selected one is what is meant */
       Mod *m = &o->con[o->ncon - 1];
       FOR(i, sc->no) if (sc->o[i].sel && sc->o[i].id != o->id && con_def[m->type].p[0].kind == P_OBJ) m->v[0] = sc->o[i].id;
     }
-    update(), commit(con ? "コンストレイントを追加" : "モディファイアーを追加");
+    update(), commit(con ? _("Add constraint") : _("Add modifier"));
     if (!con) g_tab = T_MOD;
   }
   else if (o && (PRE("ms-") || PRE("cs-") || PRE("mx-") || PRE("cx") || PRE("mu-") || PRE("ma-"))) {
@@ -4101,10 +4126,10 @@ static void run(const char *c) {
     if (c[1] == 'a') {
       char t[90];
       snprintf(t, sizeof t, "{\"id\":%d,\"modifier\":\"%s\"}", o->id, m[i].name);
-      act("モディファイアーを適用", "modifier_apply", "%s", t);
+      act(_("Apply modifier"), "modifier_apply", "%s", t);
       return;
     }
-    update(), commit("モディファイアー");
+    update(), commit(_("Modifiers"));
   }
   else if (IS("mt-new")) mat_new();
   else if (IS("mt-pick")) {
@@ -4116,7 +4141,7 @@ static void run(const char *c) {
   else if (PRE("mp-") && d && mat_get(sc, atoi(a))) {
     if (!d->nmat) d->mat = xrealloc(d->mat, sizeof(int)), d->nmat = 1, g_slotm = 0;
     d->mat[CLAMP(g_slotm, 0, d->nmat - 1)] = atoi(a);
-    update(), commit("マテリアルを選択");
+    update(), commit(_("Choose material"));
   }
   else if (PRE("s-")) g_slotm = atoi(a);
   else if (IS("mt-del") && d && d->nmat) {
@@ -4128,17 +4153,17 @@ static void run(const char *c) {
       FOR(i, m->nf) if (m->fm[i] >= k && m->fm[i] > 0) m->fm[i]--;
       mesh_new_gen(m);
     }
-    update(), commit("マテリアルを外す");
+    update(), commit(_("Remove material"));
   }
   else if (IS("mt-set") && edited()) {
     PMesh *m = data_own(edited());
     FOR(i, m->nf) if (m->ff[i] & SEL) m->fm[i] = (short)g_slotm;
-    mesh_new_gen(m), update(), commit("マテリアルを割り当て");
+    mesh_new_gen(m), update(), commit(_("Assign material"));
   }
   else if (IS("u-tex")) {
     static const char *const w[] = { "ShaderNodeTexChecker", "ShaderNodeTexNoise", "ShaderNodeTexVoronoi", "ShaderNodeTexWave", "ShaderNodeTexBrick", "ShaderNodeTexGradient", "ShaderNodeTexMagic" };
     g_nmenu = 0;
-    mi("tx-img", "画像…", "", 0xf03e, 0);
+    mi("tx-img", _("Image…"), "", 0xf03e, 0);
     FOR(i, COUNT(w)) {
       char t[24];
       int k = node_find(w[i]);
@@ -4147,39 +4172,39 @@ static void run(const char *c) {
     menu_open((float)g_mx, (float)g_my, 150);
   }
   else if (IS("tx-img")) ask_file(FK_TEX, "");
-  else if (PRE("tx-") && cur_mat()) mat_texture(cur_mat(), IS("tx-off") ? -1 : atoi(a), 5, 0), update(), commit("テクスチャ");
+  else if (PRE("tx-") && cur_mat()) mat_texture(cur_mat(), IS("tx-off") ? -1 : atoi(a), 5, 0), update(), commit(_("Texture"));
   else if (PRE("tex:") && cur_mat()) {
     char err[300] = "";
     int id = img_load(sc, a, err, sizeof err);
-    if (!id) info("画像を開けません", err);
+    if (!id) info(_("Cannot open the image"), err);
     else {
-      mat_texture(cur_mat(), node_find("ShaderNodeTexImage"), 1, id), update(), commit("画像テクスチャ");
-      if (d && d->kind == D_MESH && !d->m->uv) toast("UV がありません。データのタブで展開してください");
+      mat_texture(cur_mat(), node_find("ShaderNodeTexImage"), 1, id), update(), commit(_("Image texture"));
+      if (d && d->kind == D_MESH && !d->m->uv) toast(_("There is no UV map. Unwrap on the Data tab"));
       if (g_shade == ST_SOLID) g_shade = ST_MATERIAL;
     }
   }
-  else if (IS("w-plain")) world_link(NULL), commit("ワールド");
+  else if (IS("w-plain")) world_link(NULL), commit(_("World"));
   else if (IS("w-sky")) {
     int k = world_node("ShaderNodeBackground");
     if (k >= 0 && sc->world.n[k].in[1].v[0] == 1) sc->world.n[k].in[1].v[0] = .15f;      /* the sun is bright */
-    world_link("ShaderNodeTexSky"), commit("ワールド: 空");
+    world_link("ShaderNodeTexSky"), commit(_("World: sky"));
   }
   else if (IS("w-env")) ask_file(FK_ENV, "");
   else if (PRE("env:")) {
     char err[300] = "";
     int id = img_load(sc, a, err, sizeof err), k;
-    if (!id) info("画像を開けません", err);
+    if (!id) info(_("Cannot open the image"), err);
     else {
       world_link("ShaderNodeTexEnvironment");
       if ((k = world_node("ShaderNodeTexEnvironment")) >= 0) sc->world.n[k].img = id;
-      update(), commit("ワールド: 画像");
+      update(), commit(_("World: image"));
     }
   }
   /* seeing */
   else if (PRE("sh-")) g_shade = atoi(a), R.show = 0;
   else if (IS("v-cam")) {
     if (g_cam) cam_free();
-    else if (!obj_get(sc, sc->camera)) toast("カメラがありません (追加 → カメラ)");
+    else if (!obj_get(sc, sc->camera)) toast(_("There is no camera (Add → Camera)"));
     else g_cam = 1;
   }
   else if (IS("v-persp")) cam_free(), g_persp = !g_persp;
@@ -4198,7 +4223,7 @@ static void run(const char *c) {
     obj_set_world(sc, k, &w);
     e->ortho = W.ortho;
     if (W.ortho) e->ortho_scale = 2 * MAX(W.tx, W.ty);
-    update(), commit("カメラを視点に合わせる");
+    update(), commit(_("Match the camera to the view"));
     g_cam = 1;
   }
   else if (PRE("v-")) {
@@ -4208,11 +4233,11 @@ static void run(const char *c) {
     axis_view(t);
   }
   else if (IS("c-render")) {
-    if (R.kind >= 2) toast("レンダリング中です");
+    if (R.kind >= 2) toast(_("Already rendering"));
     else render_go(2, 1);
   }
   else if (IS("c-show")) {
-    if (!R.show && (!R.tex || g_shade == ST_RENDER)) toast("まだ結果がありません (F12)");
+    if (!R.show && (!R.tex || g_shade == ST_RENDER)) toast(_("There is no result yet (F12)"));
     else R.show = !R.show;
   }
   else if (IS("c-stop")) {
@@ -4220,12 +4245,12 @@ static void run(const char *c) {
     if (R.kind >= 2) render_kill();
   }
   else if (IS("c-saveimg")) {
-    if (!R.show || !R.last) toast("まだ結果がありません (F12)");
+    if (!R.show || !R.last) toast(_("There is no result yet (F12)"));
     else ask_file(FK_IMG, "png");
   }
   else if (PRE("imgto:")) {
-    if (R.last && png_save(a, R.last, R.lw, R.lh)) web_download(a), toast("画像を保存しました");
-    else info("保存できません", a);
+    if (R.last && png_save(a, R.last, R.lw, R.lh)) web_download(a), toast(_("Image saved"));
+    else info(_("Cannot save"), a);
   }
   else if (IS("c-seq")) ask_file(FK_SEQ, "png");
   else if (PRE("seqto:")) {
@@ -4245,7 +4270,7 @@ static void run(const char *c) {
   else if (IS("u-add")) g_nmenu = 0, menu_fill("add"), menu_open((float)g_mx, (float)g_my, 190);
   else if (IS("u-shade")) {
     g_nmenu = 0;
-    mi("sh-3", "ワイヤーフレーム", "", 0, g_shade == ST_WIRE), mi("sh-1", "ソリッド", "", 0, g_shade == ST_SOLID), mi("sh-2", "マテリアル", "", 0, g_shade == ST_MATERIAL), mi("sh-0", "レンダー", "", 0, g_shade == ST_RENDER);
+    mi("sh-3", _("Wireframe"), "", 0, g_shade == ST_WIRE), mi("sh-1", _("Solid shading"), "", 0, g_shade == ST_SOLID), mi("sh-2", _("Material"), "", 0, g_shade == ST_MATERIAL), mi("sh-0", _("Render"), "", 0, g_shade == ST_RENDER);
     menu_open((float)g_mx, (float)g_my, 160);
   }
   else if (PRE("boo-")) bool_do(atoi(a));
@@ -4376,7 +4401,7 @@ static void release(double x, double y) {
     if (edited()) commit(brush_def[g_brush].name);
     Sc.on = 0;
   }
-  if (k == M_SCRUB && M.moved) commit("値を変更");
+  if (k == M_SCRUB && M.moved) commit(_("Change value"));
   if ((k == M_BOX || (k == M_ORBIT && g_touched)) && !M.moved && g_mode != MD_SCULPT) {
     if (edited()) click_elem(x, y, g_mods);
     else click_object(x, y, g_mods);
@@ -4619,7 +4644,7 @@ static int on_key(int key, int scan, int action, int mods, void *ud) {
   else if (key == LUNA_KEY_LEFT || key == LUNA_KEY_RIGHT) frame_to(sc->set.frame + (key == LUNA_KEY_LEFT ? -1 : 1));
   else if (key == LUNA_KEY_UP || key == LUNA_KEY_DOWN) key_jump(key == LUNA_KEY_UP ? 1 : -1);
   else if (g_mode == MD_SCULPT && key == LUNA_KEY_F && !ctl) {
-    q_begin(sh ? Q_STRENGTH : Q_RADIUS, "ブラシ");
+    q_begin(sh ? Q_STRENGTH : Q_RADIUS, _("Brush"));
     Q.was = sh ? g_bstr : g_brad;
   }
   else if (g_mode == MD_SCULPT && (key == '[' || key == ']')) g_brad = CLAMP(g_brad * (key == '[' ? .85 : 1.18), 4, 500), touch();
@@ -4676,7 +4701,7 @@ static int host_op(const char *op, const J *a, Buf *o, char *err, size_t cap, in
     if (g_dlg == DL_HUMAN) run("d-no");
     if (g_mode) set_mode(MD_OBJECT);
     g_in = 1, g_ingen = sc->gen;
-    snprintf(g_inlabel, sizeof g_inlabel, "%s", j_str(a, "label", "スクリプト"));
+    snprintf(g_inlabel, sizeof g_inlabel, "%s", j_str(a, "label", _("Script")));
     return 1;
   }
   if (!strcmp(op, "end")) {
@@ -4687,7 +4712,7 @@ static int host_op(const char *op, const J *a, Buf *o, char *err, size_t cap, in
   }
   if (!strcmp(op, "ui")) return ui_op(a, o);
   if (!strcmp(op, "render")) {
-    if (R.kind >= 2) return snprintf(err, cap, "ほかのレンダリングが進行中です"), 0;
+    if (R.kind >= 2) return snprintf(err, cap, _("Another rendering is running")), 0;
     *later = 1;
     return 1;
   }
@@ -4728,7 +4753,7 @@ static int frames_out(const char *out, int f0, int f1) {
   J none = {0};
   const char *no = strchr(out, '#');
   int digits = no ? (int)strspn(no, "#") : 0;
-  if (!no || !same_ext(out, "png")) return fputs("連番の出力名には #### を入れてください (例 cut_####.png)\n", stderr), 2;
+  if (!no || !same_ext(out, "png")) return fputs(_("Put #### into the name for numbered images (e.g. cut_####.png)\n"), stderr), 2;
   for (int f = f0; f <= f1 + 2; f++) {
     Fr *open = &a[(f - f0) % 3], *trace = &a[(f - f0 + 2) % 3], *write = &a[(f - f0 + 1) % 3];
     pthread_t t, w;
@@ -4742,7 +4767,7 @@ static int frames_out(const char *out, int f0, int f1) {
     else if (write->r) fr_write(write);
     if (write->r) {
       render_free(write->r), free(write->px), write->r = NULL;
-      if (!write->ok) return fprintf(stderr, "画像を書き込めません: %s\n", write->path), 1;
+      if (!write->ok) return fprintf(stderr, _("Cannot write the image: %s\n"), write->path), 1;
       printf("%d\n", write->f), fflush(stdout);
     }
     if (f <= f1 && !made) return fprintf(stderr, "%s\n", err), 1;
@@ -4764,7 +4789,7 @@ static void py_told(const J *j) {
   }
   if (j_get(j, "done")) {
     int ok = (int)j_num(j, "done", 0);
-    snprintf(g_out, sizeof g_out, "%s%s", ok ? "" : "エラー\n", t && *t ? t : ok ? "終わりました" : "");
+    snprintf(g_out, sizeof g_out, "%s%s", ok ? "" : _("Error\n"), t && *t ? t : ok ? _("Finished") : "");
     if (g_dlg == DL_SCRIPT) {
       if (!code_long()) {
         const char *v = val("d-code");
@@ -4773,7 +4798,7 @@ static void py_told(const J *j) {
       }
       script_dialog();
     }
-    else toast(ok ? "スクリプトが終わりました" : "スクリプトでエラーが起きました");
+    else toast(ok ? _("The script has finished") : _("An error occurred in the script"));
   }
 }
 static void pump(void) {                                     /* a script asks for many things: they are answered without waiting for the next frame */
@@ -4783,12 +4808,12 @@ static void pump(void) {                                     /* a script asks fo
     if (l->from == 2) {
       py_stop();
       g_in = 0;
-      toast("Python が終了しました");
-      if (!strcmp(g_out, "実行中…")) {
-        snprintf(g_out, sizeof g_out, "エラー\n%s", g_pyok ? "Python が途中で終了しました" : NO_PY);
+      toast(_("Python has ended"));
+      if (!strcmp(g_out, _("Running…"))) {
+        snprintf(g_out, sizeof g_out, _("Error\n%s"), g_pyok ? _("Python ended early") : NO_PY);
         if (g_dlg == DL_SCRIPT) script_dialog();
       }
-      else if (!g_pyok) info("Python を使えません", NO_PY);
+      else if (!g_pyok) info(_("Python cannot be used"), NO_PY);
       touch();
     }
     else if (l->from == 0) {
@@ -4817,7 +4842,7 @@ static int headless(int mcp, const char *script, int port, int argc, char **argv
     unsigned char *f = file_read(script, &n);
     char *t = xalloc(n + 1);
     Buf o = {0};
-    if (!f) return fprintf(stderr, "開けません: %s\n", script), py_stop(), 1;
+    if (!f) return fprintf(stderr, _("Cannot open: %s\n"), script), py_stop(), 1;
     memcpy(t, f, n);
     buf_str(&o, "{\"ev\":\"run\",\"name\":"), j_text(&o, script), buf_str(&o, ",\"code\":"), j_text(&o, t), buf_str(&o, ",\"argv\":[");
     FOR(i, argc) buf_str(&o, i ? "," : ""), j_text(&o, argv[i]);
@@ -5114,15 +5139,17 @@ static char *page(void) {
   Buf o = {0};
   buf_fmt(&o, "<!DOCTYPE html><html><head><title>" NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"logo\">b3D</div><div class=\"tb nar\" id=\"p-burger\" onclick=\"cmd\"><span class=\"ic\">%s</span></div>", ic(0xf0c9));
   FOR(i, COUNT(top_menus)) buf_fmt(&o, "<div class=\"tab\" id=\"p-%s\" onclick=\"cmd\">%s</div>", top_menus[i][0], top_menus[i][1]);
-  buf_fmt(&o, "<div id=\"title\"></div>");
-  if (HAS_PY) buf_fmt(&o, "<div class=\"tb wide\" id=\"c-script\" onclick=\"cmd\" title=\"Python スクリプト\"><span class=\"ic\">%s</span></div><div class=\"tb wide\" id=\"c-mcp\" onclick=\"cmd\" title=\"MCP サーバー\"><span class=\"ic\">%s</span></div>", ic(0xf121), ic(0xf1e6));
-  buf_fmt(&o, "<div class=\"tb\" id=\"c-human\" onclick=\"cmd\" title=\"人間を追加\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"取り消し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"やり直し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"保存\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-render\" onclick=\"cmd\">レンダー</div></div>", ic(0xf1ae), ic(0xf0e2), ic(0xf01e), ic(0xf0c7));
+  buf_fmt(&o, "<div id=\"title\" translate=\"no\"></div>");
+  if (HAS_PY) buf_fmt(&o, "<div class=\"tb wide\" id=\"c-script\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb wide\" id=\"c-mcp\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div>", _("Python script"), ic(0xf121), _("MCP server"), ic(0xf1e6));
+  buf_fmt(&o, "<div class=\"tb\" id=\"c-human\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-render\" onclick=\"cmd\">Render</div></div>", _("Human added"), ic(0xf1ae), _("Undo"), ic(0xf0e2), _("Redo"), ic(0xf01e), _("Save"), ic(0xf0c7));
   buf_str(&o, "<div id=\"mid\"><div id=\"bar\"></div><div id=\"cen\"><div id=\"head\"></div><div id=\"view\"></div></div><div id=\"right\"><div id=\"tree\"></div><div id=\"side\"></div><div id=\"panel\"></div></div></div>");
-  buf_str(&o, "<div id=\"low\"><div id=\"time\"></div><div id=\"line\"></div></div><div id=\"bottom\"><div id=\"stat\"></div></div></div>");
+  buf_str(&o, "<div id=\"low\"><div id=\"time\"></div><div id=\"line\"></div></div><div id=\"bottom\"><div id=\"stat\" translate=\"no\"></div></div></div>");
   buf_str(&o, "<div id=\"menu\" class=\"off\"></div><div id=\"pop\" class=\"off\"></div><div id=\"back\" class=\"off\"><div id=\"dlg\"></div></div><div id=\"toast\" class=\"off\"></div></body></html>");
   return o.p;
 }
 LunaAppConfig luna_app_config(void) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   static char *h;
   LunaAppConfig c;
   font_loader = ui_font;
@@ -5202,24 +5229,15 @@ static int save_as(const char *p, char *err, size_t cap) {
   return scene_export(sc, p, 0, err, cap);
 }
 static int app_main(int argc, char **argv) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   char err[400] = "";
   int inf = 0, nout = 0, mcp = 0, port = 0, frame = INT_MIN, f0 = 1, f1 = 0, samples = 0, w = 0, h = 0, rc = 0;
   const char *in = NULL, *s, *out[16], *script_ = NULL, *save = NULL;
   font_loader = disk_font;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
-      puts("b3d [作品.b3d]              (blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad も開けます)\n"
-           "b3d --convert 入力 出力...   (b3d glb gltf blend fbx obj stl ply 3mf dae off、png はレンダリング)\n"
-           "  --frame 番号  --samples 数  --size 幅x高さ      png の設定\n"
-           "  --frames 開始-終了       連番の png (出力名の #### が番号になる)。1 枚ずつ描くより速い\n"
-           "  --alone                  連番でも前のコマの光を使い回さず、1 枚ずつ最初から計算する\n"
-           "  --device cpu|gpu|auto    描画に使うもの (普通は auto: OpenGL 4.3 が使えれば GPU も使う)\n"
-           "  --threads 本数           CPU のスレッド数 (普通は連番なら実コアの数、1 枚なら全部)\n"
-           "b3d --info 作品.b3d         中身を JSON で出力\n"
-           "b3d --python 台本.py [作品.b3d] [--save 出力] [-- 台本への引数...]    bpy のスクリプトを画面なしで実行\n"
-           "b3d --mcp [作品.b3d]        標準入出力の MCP サーバー (画面なし)\n"
-           "b3d --serve [ポート] [作品.b3d]   blender-mcp がつながるサーバー (画面なし、127.0.0.1 だけ、普通は 9876)\n"
-           "b3d --shot 画面.png [作品.b3d]");
+      puts(_("b3d [WORK.b3d]               (also opens blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad)\nb3d --convert IN OUT...     (b3d glb gltf blend fbx obj stl ply 3mf dae off; png is rendered)\n  --frame N  --samples N  --size WxH      settings for png\n  --frames FIRST-LAST       numbered png (#### in the name becomes the number); faster than one by one\n  --alone                   compute every frame from scratch, without reusing light of the previous one\n  --device cpu|gpu|auto     what renders (normally auto: also the GPU if OpenGL 4.3 is there)\n  --threads N               CPU threads (normally the real cores for numbered images, all for a single one)\nb3d --info WORK.b3d         contents as JSON\nb3d --python SCRIPT.py [WORK.b3d] [--save OUT] [-- ARGUMENTS...]    run a bpy script without a window\nb3d --mcp [WORK.b3d]        MCP server on standard input and output (no window)\nb3d --serve [PORT] [WORK.b3d]   server for blender-mcp (no window, only 127.0.0.1, normally 9876)\nb3d --shot OUT.png [WORK.b3d]"));
       return 0;
     }
     if (!strcmp(argv[i], "--")) break;                       /* the rest is for the script, which finds it in sys.argv as in Blender */
@@ -5229,7 +5247,7 @@ static int app_main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--frame") && i + 1 < argc) frame = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--alone")) g_alone = 1;
     else if (!strcmp(argv[i], "--frames") && i + 1 < argc) {
-      if (sscanf(argv[++i], "%d-%d", &f0, &f1) != 2) return fputs("--frames は 1-96 のように指定してください\n", stderr), 2;
+      if (sscanf(argv[++i], "%d-%d", &f0, &f1) != 2) return fputs(_("Write --frames as in 1-96\n"), stderr), 2;
     }
     else if (!strcmp(argv[i], "--device") && i + 1 < argc) render_device(argv[++i]);
     else if (!strcmp(argv[i], "--threads") && i + 1 < argc) render_threads(atoi(argv[++i]));
@@ -5241,7 +5259,7 @@ static int app_main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--info")) inf |= 1;
     else if (!strcmp(argv[i], "--convert")) inf |= 2;
     else if (argv[i][0] == '-' && argv[i][1] == '-') {
-      fprintf(stderr, "知らないオプションです: %s\n", argv[i]);
+      fprintf(stderr, _("Unknown option: %s\n"), argv[i]);
       return 2;
     }
     else if (argv[i][0] == '-' && argv[i][1]) continue;      /* what the system adds */
@@ -5251,7 +5269,7 @@ static int app_main(int argc, char **argv) {
   if (inf || mcp || port || script_) {
     int lit = 0;
     if (inf && (!in || (inf & 2 && !nout))) {
-      fputs("ファイルを指定してください (--help)\n", stderr);
+      fputs(_("No file given (--help)\n"), stderr);
       return 2;
     }
     if (in && !(same_ext(in, "b3d") && !inf && access(in, 0))) {
@@ -5274,7 +5292,7 @@ static int app_main(int argc, char **argv) {
     scene_update(sc);
     if (inf & 2 && f0 <= f1) return frames_out(out[0], f0, f1);
     if (inf) {
-      if (!obj_get(sc, sc->camera) && !sc->no) return fputs("何も入っていません\n", stderr), 1;
+      if (!obj_get(sc, sc->camera) && !sc->no) return fputs(_("There is nothing in it\n"), stderr), 1;
       FOR(i, sc->no) {
         const Data *d = data_get(sc, sc->o[i].data);
         lit |= d && d->kind == D_LIGHT;
@@ -5304,7 +5322,7 @@ static int app_main(int argc, char **argv) {
     return rc;
 #else
     (void)save, (void)rc;
-    fputs("ここでは Python を使えません\n", stderr);
+    fputs(_("Python cannot be used here\n"), stderr);
     return 1;
 #endif
   }

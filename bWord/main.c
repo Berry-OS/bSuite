@@ -12,6 +12,9 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
+#define _(s) lang_tr(s)
+extern const char *(*text_tr)(const char *);           /* the texts of the engine, ../common/tr.h */
 #define Style WcStyle                    /* the macOS headers have a Style of their own */
 #include "word.h"
 #include <math.h>
@@ -489,6 +492,19 @@ static void stroke(float ax, float ay, float bx, float by, float t, uint32_t c) 
   tri(ax + u, ay + v, bx + u, by + v, bx - u, by - v, c);
   tri(ax + u, ay + v, bx - u, by - v, ax - u, ay - v, c);
 }
+static float g_dx, g_dy;                          /* where the borders and shaded areas being drawn count from, points */
+static void deco_rc(void *u, float x, float y, float w, float h, uint32_t rgb) {
+  float a = roundf(X(g_dx + x)), b = roundf(Y(g_dy + y));
+  if (!u) rect(a, b, fmaxf(roundf(w * g_s), 1), fmaxf(roundf(h * g_s), 1), rgb, 1);                   /* lines are never thinner than a pixel */
+  else rect(X(g_dx + x), Y(g_dy + y), w * g_s, h * g_s, rgb, 1);
+}
+static void decos(const Layout *L, int page, float x, float y, int fill) {
+  int i;
+  g_dx = x;
+  g_dy = y;
+  for (i = 0; i < L->ndc; i++) if (L->dc[i].page == page && (L->dc[i].edge == 0) == fill) deco_rects(&L->dc[i], deco_rc, fill ? &fill : NULL);
+}
+static void draw_doc(const Doc *d, float x, float y);
 static void draw_shape(const VShape *v) {
   const Shape *s = shape_get(v->id);
   float x = X(v->x), y = Y(v->y), w = s->w * g_s, h = s->h * g_s, lw = fmaxf(s->lw * g_s, 1);
@@ -520,11 +536,24 @@ static void draw_shape(const VShape *v) {
     if (s->line != NO_COLOR) for (i = 0; i < N; i++) stroke(p[i][0], p[i][1], p[(i + 1) % N][0], p[(i + 1) % N][1], lw, s->line);
   }
   if (!s->text) return;
-  const Layout *T = s->text->L;
-  float t = v->y + shape_top(s);
-  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].shade != NO_COLOR) rect(X(v->x + T->b[i].x), Y(t + T->b[i].y), T->b[i].w * g_s, T->b[i].h * g_s, T->b[i].shade, 1);
-  for (i = 0; i < T->nv; i++) if (!T->v[i].page) draw_line(s->text->s.p[T->v[i].p], vline(s->text, &T->v[i]), v->x + T->v[i].x, t + T->v[i].y, T->v[i].li ? NULL : T->label[T->v[i].p]);
-  for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].borders) frame(X(v->x + T->b[i].x), Y(t + T->b[i].y), T->b[i].w * g_s + 1, T->b[i].h * g_s + 1, fmaxf(floorf(.5f * g_s), 1), 0x30363A, 1);
+  draw_doc(s->text, v->x, v->y + shape_top(s));
+}
+static void draw_doc(const Doc *d, float x, float y) {                      /* a text box, header or footer */
+  const Layout *T = d->L;
+  int i, k;
+  for (k = 0; k < 2; k++) {
+    for (i = 0; i < T->nsh; i++) if (!T->sh[i].page && (shape_get(T->sh[i].id)->below == 0) == k) {
+        VShape v = T->sh[i];
+        v.x += x;
+        v.y += y;
+        draw_shape(&v);
+      }
+    if (k) return;
+    for (i = 0; i < T->nb; i++) if (!T->b[i].page && T->b[i].shade != NO_COLOR) rect(X(x + T->b[i].x), Y(y + T->b[i].y), T->b[i].w * g_s, T->b[i].h * g_s, T->b[i].shade, 1);
+    decos(T, 0, x, y, 1);
+    for (i = 0; i < T->nv; i++) if (!T->v[i].page) draw_line(d->s.p[T->v[i].p], vline(d, &T->v[i]), x + T->v[i].x, y + T->v[i].y, T->v[i].li ? NULL : T->label[T->v[i].p]);
+    decos(T, 0, x, y, 0);
+  }
 }
 static Pos g_img = { -1, 0 };
 static Box g_img_box;                              /* the picture that is selected */
@@ -541,7 +570,9 @@ static void draw_hf(const Layout *L, int foot, int page) {
   char s[512];
   CharFmt f;
   float pt, x, y;
-  if (hf_place(D, L, foot, page, s, sizeof s, &f, &pt, &x, &y)) draw_str(s, &f, pt, x, y, ink(f.color));
+  const Doc *t = hf_doc(D, foot, page);
+  if (t) draw_doc(t, 0, 0);
+  else if (hf_place(D, L, foot, page, s, sizeof s, &f, &pt, &x, &y)) draw_str(s, &f, pt, x, y, ink(f.color));
 }
 static void draw_pages(void) {
   Layout *L = doc_layout(D);
@@ -568,6 +599,7 @@ static void draw_pages(void) {
     rect(g_ox, g_oy, L->pw * g_s, L->ph * g_s, 0xFFFFFF, 1);
     for (i = 0; i < L->nsh; i++) if (L->sh[i].page == pg && shape_get(L->sh[i].id)->below) draw_shape(&L->sh[i]);
     for (i = 0; i < L->nb; i++) if (L->b[i].page == pg && L->b[i].shade != NO_COLOR) rect(X(L->b[i].x), Y(L->b[i].y), L->b[i].w * g_s, L->b[i].h * g_s, L->b[i].shade, 1);
+    decos(L, pg, 0, 0, 1);
     for (i = L->pv[pg]; i < L->nv && L->v[i].page <= pg + 1; i++) {
       const VLine *v = &L->v[i];
       const PLine *l = vline(D, v);
@@ -593,10 +625,10 @@ static void draw_pages(void) {
     }
     for (i = 0; i < L->nb; i++) if (L->b[i].page == pg) {
         const VBox *z = &L->b[i];
-        if (z->borders) frame(X(z->x), Y(z->y), z->w * g_s + 1, z->h * g_s + 1, fmaxf(floorf(.5f * g_s), 1), 0x30363A, 1);
-        else frame(X(z->x), Y(z->y), z->w * g_s + 1, z->h * g_s + 1, 1, 0x9FB8C8, .5f);
+        if (!z->borders) frame(X(z->x), Y(z->y), z->w * g_s + 1, z->h * g_s + 1, 1, 0x9FB8C8, .5f);
         if (cells && z->tbl == D->s.p[a.p]->tbl && z->row >= r0 && z->row <= r1 && z->col >= c0 && z->col <= c1) rect(X(z->x), Y(z->y), z->w * g_s, z->h * g_s, 0x3C8C5A, .28f);
       }
+    decos(L, pg, 0, 0, 0);
     if (D->s.pg.sep) for (i = 1; i < L->cols; i++) rect(X(L->ml + (L->cw + L->gap) * (float)i - L->gap / 2), Y(L->mt), g_px, L->th * g_s, 0x888888, 1);
     for (i = k = 0; i < L->nnt; i++) if (L->nt[i].page == pg) {
         Note *n = note_get(L->nt[i].id);
@@ -727,24 +759,24 @@ typedef struct {
   const char *label;
 } Item;
 static const Item items[] = {
-  {'h','g',0,0,"クリップボード"}, {'h','B',"c-paste",0xf0ea,"貼り付け"}, {'h','r',0,0,0}, {'h','t',"c-cut",0xf0c4,"切り取り"}, {'h','n',0,0,0}, {'h','t',"c-copy",0xf0c5,"コピー"},
-  {'h','g',0,0,"フォント"}, {'h','r',0,0,0}, {'h','d',"p-font",0,"font"}, {'h','d',"p-size",0,"size"}, {'h','b',"c-bigger",'+',0}, {'h','b',"c-smaller",'-',0}, {'h','n',0,0,0},
+  {'h','g',0,0,"Clipboard"}, {'h','B',"c-paste",0xf0ea,"Paste"}, {'h','r',0,0,0}, {'h','t',"c-cut",0xf0c4,"Cut"}, {'h','n',0,0,0}, {'h','t',"c-copy",0xf0c5,"Copy"},
+  {'h','g',0,0,"Font"}, {'h','r',0,0,0}, {'h','d',"p-font",0,"font"}, {'h','d',"p-size",0,"size"}, {'h','b',"c-bigger",'+',0}, {'h','b',"c-smaller",'-',0}, {'h','n',0,0,0},
   {'h','b',"c-bold",0xf032,0}, {'h','b',"c-italic",0xf033,0}, {'h','b',"c-under",0xf0cd,0}, {'h','b',"c-strike",0xf0cc,0}, {'h','b',"c-sub",0xf12c,0}, {'h','b',"c-super",0xf12b,0}, {'h','b',"p-color",0xf031,0}, {'h','b',"p-hilite",0xf591,0}, {'h','b',"c-clear",0xf12d,0},
-  {'h','g',0,0,"段落"}, {'h','r',0,0,0}, {'h','b',"c-bullet",0xf0ca,0}, {'h','b',"c-number",0xf0cb,0}, {'h','b',"c-outdent",0xf03b,0}, {'h','b',"c-indent",0xf03c,0}, {'h','t',"p-line",0xf034,"行間"}, {'h','n',0,0,0}, {'h','b',"c-left",0xf036,0}, {'h','b',"c-center",0xf037,0}, {'h','b',"c-right",0xf038,0}, {'h','b',"c-justify",0xf039,0}, {'h','t',"c-para",0xf1dd,"詳細"},
-  {'h','g',0,0,"スタイル"}, {'h','r',0,0,0}, {'h','d',"p-style",0,"style"}, {'h','n',0,0,0}, {'h','t',"c-stylesel",0xf2f9,"選択に合わせて更新"},
-  {'h','g',0,0,"編集"}, {'h','B',"c-find",0xf002,"検索と置換"},
-  {'i','g',0,0,"表"}, {'i','B',"c-table",0xf0ce,"表"}, {'i','g',0,0,"図とリンク"}, {'i','B',"c-image",0xf03e,"画像"}, {'i','B',"c-link",0xf0c1,"リンク"},
-  {'i','g',0,0,"参考資料"}, {'i','B',"c-note",0xf249,"脚注"}, {'i','B',"c-toc",0xf03a,"目次"}, {'i','g',0,0,"コメント"}, {'i','B',"c-comment",0xf075,"コメント"}, {'i','B',"c-nextcmt",0xf061,"次へ"}, {'i','g',0,0,"ページ"}, {'i','B',"c-header",0xf15c,"ヘッダー/フッター"}, {'i','B',"c-break",0xf56e,"改ページ"},
-  {'i','g',0,0,"テキスト"}, {'i','B',"p-symbol",0xf534,"記号"}, {'i','B',"c-date",0xf133,"日付"},
-  {'l','g',0,0,"ページ設定"}, {'l','B',"p-paper",0xf15b,"サイズ"}, {'l','B',"c-orient",0xf2f9,"縦/横"}, {'l','B',"p-margin",0xf0b2,"余白"}, {'l','B',"p-cols",0xf0db,"段組み"}, {'l','B',"c-page",0xf013,"詳細設定"}, {'l','g',0,0,"段落"}, {'l','B',"c-para",0xf1dd,"インデントと間隔"}, {'l','B',"c-pgbefore",0xf56e,"段落前で改ページ"},
-  {'t','g',0,0,"挿入"}, {'t','B',"c-table",0xf0ce,"新しい表"}, {'t','r',0,0,0}, {'t','t',"t-0",0xf062,"上に行"}, {'t','t',"t-2",0xf060,"左に列"}, {'t','n',0,0,0}, {'t','t',"t-1",0xf063,"下に行"}, {'t','t',"t-3",0xf061,"右に列"},
-  {'t','g',0,0,"削除"}, {'t','r',0,0,0}, {'t','t',"t-4",0xf00d,"行"}, {'t','t',"t-5",0xf00d,"列"}, {'t','n',0,0,0}, {'t','t',"t-6",0xf2ed,"表を削除"}, {'t','g',0,0,"セル"}, {'t','r',0,0,0}, {'t','t',"t-7",0xf066,"結合"}, {'t','n',0,0,0}, {'t','t',"t-8",0xf065,"解除"},
-  {'t','g',0,0,"デザイン"}, {'t','r',0,0,0}, {'t','t',"p-shade",0xf575,"塗りつぶし"}, {'t','n',0,0,0}, {'t','t',"t-9",0xf0c8,"罫線"}, {'t','t',"t-10",0xf0c9,"見出し行を繰り返す"},
-  {'k','g',0,0,"変更履歴"}, {'k','B',"c-track",0xf044,"変更を記録"}, {'k','B',"c-prevchg",0xf060,"前へ"}, {'k','B',"c-nextchg",0xf061,"次へ"}, {'k','g',0,0,"反映"}, {'k','B',"c-accept",0xf00c,"承諾"}, {'k','B',"c-reject",0xf00d,"元に戻す"}, {'k','B',"c-acceptall",0xf058,"すべて承諾"}, {'k','B',"c-rejectall",0xf057,"すべて元に戻す"},
-  {'k','g',0,0,"コメント"}, {'k','B',"c-comment",0xf075,"コメント"}, {'k','B',"c-nextcmt",0xf061,"次へ"}, {'k','g',0,0,"設定"}, {'k','B',"c-author",0xf007,"作成者名"},
-  {'v','g',0,0,"倍率"}, {'v','B',"c-zoomin",0xf00e,"拡大"}, {'v','B',"c-zoomout",0xf010,"縮小"}, {'v','B',"c-zoom100",0xf002,"100%"}, {'v','B',"c-fit",0xf07e,"幅に合わせる"}, {'v','g',0,0,"表示"}, {'v','B',"c-ruler",0xf545,"ルーラー"}, {'v','B',"c-marks",0xf1dd,"編集記号"}, {'v','g',0,0,"文書"}, {'v','B',"c-stats",0xf1ec,"文字カウント"}, {'v','B',"c-about",0xf05a,"情報"},
+  {'h','g',0,0,"Paragraph"}, {'h','r',0,0,0}, {'h','b',"c-bullet",0xf0ca,0}, {'h','b',"c-number",0xf0cb,0}, {'h','b',"c-outdent",0xf03b,0}, {'h','b',"c-indent",0xf03c,0}, {'h','t',"p-line",0xf034,"Line spacing"}, {'h','n',0,0,0}, {'h','b',"c-left",0xf036,0}, {'h','b',"c-center",0xf037,0}, {'h','b',"c-right",0xf038,0}, {'h','b',"c-justify",0xf039,0}, {'h','t',"c-para",0xf1dd,"Details"},
+  {'h','g',0,0,"Styles"}, {'h','r',0,0,0}, {'h','d',"p-style",0,"style"}, {'h','n',0,0,0}, {'h','t',"c-stylesel",0xf2f9,"Update to match"},
+  {'h','g',0,0,"Edit"}, {'h','B',"c-find",0xf002,"Find and replace"},
+  {'i','g',0,0,"Table"}, {'i','B',"c-table",0xf0ce,"Table"}, {'i','g',0,0,"Pictures and links"}, {'i','B',"c-image",0xf03e,"Picture"}, {'i','B',"c-link",0xf0c1,"Link"},
+  {'i','g',0,0,"References"}, {'i','B',"c-note",0xf249,"Footnote"}, {'i','B',"c-toc",0xf03a,"Contents"}, {'i','g',0,0,"Comment"}, {'i','B',"c-comment",0xf075,"Comment"}, {'i','B',"c-nextcmt",0xf061,"Next"}, {'i','g',0,0,"Page layout"}, {'i','B',"c-header",0xf15c,"Header/footer"}, {'i','B',"c-break",0xf56e,"Page break"},
+  {'i','g',0,0,"Text"}, {'i','B',"p-symbol",0xf534,"Symbol"}, {'i','B',"c-date",0xf133,"Date"},
+  {'l','g',0,0,"Page setup"}, {'l','B',"p-paper",0xf15b,"Size"}, {'l','B',"c-orient",0xf2f9,"Portrait/landscape"}, {'l','B',"p-margin",0xf0b2,"Margins"}, {'l','B',"p-cols",0xf0db,"Column layout"}, {'l','B',"c-page",0xf013,"More settings"}, {'l','g',0,0,"Paragraph"}, {'l','B',"c-para",0xf1dd,"Indents and spacing"}, {'l','B',"c-pgbefore",0xf56e,"Page break before"},
+  {'t','g',0,0,"Insert"}, {'t','B',"c-table",0xf0ce,"New table"}, {'t','r',0,0,0}, {'t','t',"t-0",0xf062,"Row above"}, {'t','t',"t-2",0xf060,"Column left"}, {'t','n',0,0,0}, {'t','t',"t-1",0xf063,"Row below"}, {'t','t',"t-3",0xf061,"Column right"},
+  {'t','g',0,0,"Delete"}, {'t','r',0,0,0}, {'t','t',"t-4",0xf00d,"Rows"}, {'t','t',"t-5",0xf00d,"Columns"}, {'t','n',0,0,0}, {'t','t',"t-6",0xf2ed,"Delete table"}, {'t','g',0,0,"Cells"}, {'t','r',0,0,0}, {'t','t',"t-7",0xf066,"Merge"}, {'t','n',0,0,0}, {'t','t',"t-8",0xf065,"Unmerge"},
+  {'t','g',0,0,"Design"}, {'t','r',0,0,0}, {'t','t',"p-shade",0xf575,"Shading"}, {'t','n',0,0,0}, {'t','t',"t-9",0xf0c8,"Borders"}, {'t','t',"t-10",0xf0c9,"Repeat header rows"},
+  {'k','g',0,0,"Changes"}, {'k','B',"c-track",0xf044,"Track changes"}, {'k','B',"c-prevchg",0xf060,"Previous"}, {'k','B',"c-nextchg",0xf061,"Next"}, {'k','g',0,0,"Accept or reject"}, {'k','B',"c-accept",0xf00c,"Accept"}, {'k','B',"c-reject",0xf00d,"Reject"}, {'k','B',"c-acceptall",0xf058,"Accept all"}, {'k','B',"c-rejectall",0xf057,"Reject all"},
+  {'k','g',0,0,"Comment"}, {'k','B',"c-comment",0xf075,"Comment"}, {'k','B',"c-nextcmt",0xf061,"Next"}, {'k','g',0,0,"Options"}, {'k','B',"c-author",0xf007,"Author name"},
+  {'v','g',0,0,"Zoom"}, {'v','B',"c-zoomin",0xf00e,"Zoom in"}, {'v','B',"c-zoomout",0xf010,"Zoom out"}, {'v','B',"c-zoom100",0xf002,"100%"}, {'v','B',"c-fit",0xf07e,"Fit width"}, {'v','g',0,0,"View"}, {'v','B',"c-ruler",0xf545,"Ruler"}, {'v','B',"c-marks",0xf1dd,"Marks"}, {'v','g',0,0,"Document"}, {'v','B',"c-stats",0xf1ec,"Word count"}, {'v','B',"c-about",0xf05a,"Information"},
 };
-static const char *const tabs[][2] = { {"h", "ホーム"}, {"i", "挿入"}, {"l", "レイアウト"}, {"t", "表"}, {"k", "校閲"}, {"v", "表示"} };
+static const char *const tabs[][2] = { {"h", "Home"}, {"i", "Insert"}, {"l", "Layout"}, {"t", "Table"}, {"k", "Review"}, {"v", "View"} };
 static char g_tab = 'h';
 static void ribbon(Buf *o) {
   int i, grp = 0, rows = 0;
@@ -842,7 +874,7 @@ static void palette_open(int kind, float x, float y) {
   int i;
   g_pal = kind;
   g_nmenu = 0;
-  buf_fmt(&o, "<div class=\"mi\" id=\"k-none\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>%s</span></div><div class=\"sws\">", ic(0xf05e), kind == 'c' ? "自動" : "なし");
+  buf_fmt(&o, "<div class=\"mi\" id=\"k-none\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>%s</span></div><div class=\"sws\">", ic(0xf05e), kind == 'c' ? _("Automatic") : _("None"));
   for (i = 0; i < COUNT(palette); i++) buf_fmt(&o, "<div class=\"sw\" id=\"k-%06X\" style=\"background:#%06X\" onclick=\"cmd\"></div>", palette[i], palette[i]);
   buf_str(&o, "</div>");
   menu_place(&o, x, y, 172, 214);
@@ -897,7 +929,7 @@ static void menu_for(const char *id) {
     w = 130;
     for (i = 0; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "line:%d", l[i]);
-      snprintf(t, sizeof t, "%g 行", l[i] / 100.);
+      snprintf(t, sizeof t, _("%g lines"), l[i] / 100.);
       mi(c, t, 0, !p->pf.rule && p->pf.line == LINE_PCT(l[i]));
     }
   }
@@ -908,7 +940,7 @@ static void menu_for(const char *id) {
     mi("paper:10318x14570", "B5 (182 × 257 mm)", 0, 0);
     mi("paper:14570x20636", "B4 (257 × 364 mm)", 0, 0);
     mi("paper:12240x15840", "Letter (8.5 × 11 in)", 0, 0);
-    mi("paper:5669x8391", "はがき (100 × 148 mm)", 0, 0);
+    mi("paper:5669x8391", _("Postcard (100 × 148 mm)"), 0, 0);
     w = 220;
     for (i = 0; i < g_nmenu; i++) {
       int pw, ph;
@@ -917,18 +949,18 @@ static void menu_for(const char *id) {
     }
   }
   else if (!strcmp(id, "p-cols")) {
-    mi("cols:1", "1 段", 0, D->s.pg.cols < 2);
-    mi("cols:2", "2 段", 0, D->s.pg.cols == 2);
-    mi("cols:3", "3 段", 0, D->s.pg.cols == 3);
-    mi("cols:4", "4 段", 0, D->s.pg.cols == 4);
-    mi("cols:0", "段の間に線を引く", 0, D->s.pg.sep);
+    mi("cols:1", _("1 column"), 0, D->s.pg.cols < 2);
+    mi("cols:2", _("2 columns"), 0, D->s.pg.cols == 2);
+    mi("cols:3", _("3 columns"), 0, D->s.pg.cols == 3);
+    mi("cols:4", _("4 columns"), 0, D->s.pg.cols == 4);
+    mi("cols:0", _("Line between columns"), 0, D->s.pg.sep);
   }
   else if (!strcmp(id, "p-margin")) {
-    mi("margin:30", "標準 (30 mm)", 0, 0);
-    mi("margin:25", "やや狭い (25 mm)", 0, 0);
-    mi("margin:13", "狭い (13 mm)", 0, 0);
-    mi("margin:45", "広い (45 mm)", 0, 0);
-    mi("c-page", "詳細設定…", 0xf013, 0);
+    mi("margin:30", _("Normal (30 mm)"), 0, 0);
+    mi("margin:25", _("Slightly narrow (25 mm)"), 0, 0);
+    mi("margin:13", _("Narrow (13 mm)"), 0, 0);
+    mi("margin:45", _("Wide (45 mm)"), 0, 0);
+    mi("c-page", _("More settings…"), 0xf013, 0);
   }
   else if (!strcmp(id, "p-symbol")) {
     static const char *const s[] = { "…", "—", "・", "※", "→", "←", "↑", "↓", "●", "○", "■", "□", "◆", "★", "☆", "✓", "①", "②", "③", "④", "⑤", "℃", "％", "±", "×", "÷", "≠", "≦", "≧", "∞", "√", "∑", "α", "β", "π", "Ω", "©", "®", "™", "€", "£", "¥", "〒", "々", "〆", "「」", "『』", "【】" };
@@ -946,27 +978,27 @@ static void menu_for(const char *id) {
   else if (!strcmp(id, "p-file")) {
     const char *k = MAC ? "⌘" : "Ctrl+";
     char q[4][64];
-    snprintf(q[0], 64, "新規作成  %sN", k);
-    snprintf(q[1], 64, "開く…  %sO", k);
-    snprintf(q[2], 64, "上書き保存  %sS", k);
-    snprintf(q[3], 64, "PDF に書き出す…  %sP", k);
+    snprintf(q[0], 64, _("New  %sN"), k);
+    snprintf(q[1], 64, _("Open…  %sO"), k);
+    snprintf(q[2], 64, _("Save  %sS"), k);
+    snprintf(q[3], 64, _("Export as PDF…  %sP"), k);
     w = 236;
     mi("c-new", q[0], 0xf15b, 0);
     mi("c-open", q[1], 0xf07c, 0);
     mi("", "", 0, 0);
     mi("c-save", q[2], 0xf0c7, 0);
-    mi("save:docx", "Word 文書で保存 (.docx)…", 0xf56d, 0);
-    mi("save:rtf", "リッチテキストで保存 (.rtf)…", 0xf56d, 0);
-    mi("save:html", "Web ページで保存 (.html)…", 0xf56d, 0);
-    mi("save:md", "Markdown で保存 (.md)…", 0xf56d, 0);
-    mi("save:txt", "テキストで保存 (.txt)…", 0xf56d, 0);
+    mi("save:docx", _("Save as Word document (.docx)…"), 0xf56d, 0);
+    mi("save:rtf", _("Save as rich text (.rtf)…"), 0xf56d, 0);
+    mi("save:html", _("Save as web page (.html)…"), 0xf56d, 0);
+    mi("save:md", _("Save as Markdown (.md)…"), 0xf56d, 0);
+    mi("save:txt", _("Save as text (.txt)…"), 0xf56d, 0);
     mi("", "", 0, 0);
     mi("save:pdf", q[3], 0xf1c1, 0);
     mi("", "", 0, 0);
-    mi("c-title", "文書のタイトル…", 0xf02b, 0);
-    mi("c-stats", "文字カウント…", 0xf1ec, 0);
-    mi("c-about", WC_NAME " について", 0xf05a, 0);
-    if (!MOBILE) mi("c-quit", "終了", 0xf011, 0);
+    mi("c-title", _("Document title…"), 0xf02b, 0);
+    mi("c-stats", _("Word count…"), 0xf1ec, 0);
+    mi("c-about", _("About bWord"), 0xf05a, 0);
+    if (!MOBILE) mi("c-quit", _("Quit"), 0xf011, 0);
   } else return;
   menu_open(b.x, y, w);
 }
@@ -976,34 +1008,34 @@ static void context_menu(float x, float y) {
   g_nmenu = 0;
   g_from[0] = 0;
   if (has_sel(D)) {
-    mi("c-cut", "切り取り", 0xf0c4, 0);
-    mi("c-copy", "コピー", 0xf0c5, 0);
+    mi("c-cut", _("Cut"), 0xf0c4, 0);
+    mi("c-copy", _("Copy"), 0xf0c5, 0);
   }
-  mi("c-paste", "貼り付け", 0xf0ea, 0);
-  if (MOBILE) mi("c-all", "すべて選択", 0xf246, 0);
+  mi("c-paste", _("Paste"), 0xf0ea, 0);
+  if (MOBILE) mi("c-all", _("Select all"), 0xf246, 0);
   mi("", "", 0, 0);
   if (f.link) {
-    mi("c-openlink", "リンクを開く", 0xf08e, 0);
-    mi("c-link", "リンクの編集…", 0xf0c1, 0);
-    mi("c-unlink", "リンクの解除", 0xf127, 0);
+    mi("c-openlink", _("Open link"), 0xf08e, 0);
+    mi("c-link", _("Edit link…"), 0xf0c1, 0);
+    mi("c-unlink", _("Remove link"), 0xf127, 0);
   }
-  else mi("c-link", "リンク…", 0xf0c1, 0);
+  else mi("c-link", _("Link…"), 0xf0c1, 0);
   if (p->tbl) {
     mi("", "", 0, 0);
-    mi("t-0", "上に行を挿入", 0xf062, 0);
-    mi("t-1", "下に行を挿入", 0xf063, 0);
-    mi("t-2", "左に列を挿入", 0xf060, 0);
-    mi("t-3", "右に列を挿入", 0xf061, 0);
-    mi("t-4", "行を削除", 0, 0);
-    mi("t-5", "列を削除", 0, 0);
-    mi("t-7", "セルを結合", 0xf066, 0);
-    mi("t-8", "結合を解除", 0xf065, 0);
-    mi("t-6", "表を削除", 0xf2ed, 0);
+    mi("t-0", _("Insert rows above"), 0xf062, 0);
+    mi("t-1", _("Insert Row Below"), 0xf063, 0);
+    mi("t-2", _("Insert columns left"), 0xf060, 0);
+    mi("t-3", _("Insert Column Right"), 0xf061, 0);
+    mi("t-4", _("Delete rows"), 0, 0);
+    mi("t-5", _("Delete columns"), 0, 0);
+    mi("t-7", _("Merge cells"), 0xf066, 0);
+    mi("t-8", _("Split cells"), 0xf065, 0);
+    mi("t-6", _("Delete table"), 0xf2ed, 0);
   }
   else {
-    mi("c-para", "段落…", 0xf1dd, 0);
-    mi("c-note", "脚注を挿入…", 0xf249, 0);
-    mi("c-comment", comment_at(D, D->s.car, NULL, NULL) ? "コメントの編集…" : "コメント…", 0xf075, 0);
+    mi("c-para", _("Paragraph…"), 0xf1dd, 0);
+    mi("c-note", _("Insert footnote…"), 0xf249, 0);
+    mi("c-comment", comment_at(D, D->s.car, NULL, NULL) ? _("Edit comment…") : _("Comment…"), 0xf075, 0);
   }
   menu_open(x, y, 200);
 }
@@ -1011,7 +1043,7 @@ static void context_menu(float x, float y) {
 /* ── dialogs ───────────────────────────────────────────────────────── */
 /* ── settings: one "key=value" per line ────────────────────────────── */
 static int author_named(void) {
-  return strcmp(author(), "作成者") != 0;
+  return strcmp(author(), _("Author")) != 0;
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(int, web_set, (const char *v), { try {
@@ -1134,7 +1166,7 @@ static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   buf_str(o, "<div class=\"dr\">");
   if (mid) buf_fmt(o, "<div class=\"btn\" id=\"d-mid\" onclick=\"cmd\">%s</div>", mid);
-  if (kind != DL_INFO) buf_fmt(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">%s</div>", kind == DL_REC ? "あとで" : "キャンセル");
+  if (kind != DL_INFO) buf_fmt(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">%s</div>", kind == DL_REC ? _("Later") : _("Cancel"));
   if (ok) buf_fmt(o, "<div class=\"btn pri\" id=\"d-ok\" onclick=\"cmd\">%s</div>", ok);
   buf_str(o, "</div>");
   g_dlg = kind;
@@ -1195,22 +1227,22 @@ static int cur_link(void) {
 }
 static void dlg_show(int k) {
   Buf o = {0};
-  static const char *const al[3] = { "左", "中央", "右" };
+  static const char *const al[3] = { "Left", "Centre", "Right" };
   if (k == DL_TABLE) {
-    dlg_head(&o, "表の挿入");
+    dlg_head(&o, _("Insert table"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "行数", "d-a", 3);
-    dlg_num(&o, "列数", "d-b", 3);
+    dlg_num(&o, _("Row count"), "d-a", 3);
+    dlg_num(&o, _("Column count"), "d-b", 3);
     buf_str(&o, "</div>");
-    dlg_open(k, &o, "挿入", NULL, "d-a");
+    dlg_open(k, &o, _("Insert"), NULL, "d-a");
   }
   else if (k == DL_LINK) {
     link_range();
     char *t = has_sel(D) ? sel_text(D) : dup_str("");
     int l = cur_link();
-    dlg_head(&o, "リンク");
-    if (!has_sel(D)) dlg_in(&o, "表示する文字列", "d-b", t);
-    dlg_in(&o, "アドレス (URL)", "d-a", l ? str_get(l) : "https://");
+    dlg_head(&o, _("Link"));
+    if (!has_sel(D)) dlg_in(&o, _("Text to show"), "d-b", t);
+    dlg_in(&o, _("Address (URL)"), "d-a", l ? str_get(l) : "https://");
     free(t);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
@@ -1219,8 +1251,8 @@ static void dlg_show(int k) {
     Pos a, b;
     sel_range(D, &a, &b);
     if (b.o == a.o + 1 && a.p == b.p && fmt_get(D->s.p[a.p]->t[a.o].f)->kind == K_NOTE) id = fmt_get(D->s.p[a.p]->t[a.o].f)->obj;
-    dlg_head(&o, id ? "脚注の編集" : "脚注の挿入");
-    dlg_in(&o, "脚注の内容 (ページの下に表示されます)", "d-a", id ? note_get(id)->text : "");
+    dlg_head(&o, id ? _("Edit footnote") : _("Insert footnote"));
+    dlg_in(&o, _("Footnote text (shown at the foot of the page)"), "d-a", id ? note_get(id)->text : "");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_COMMENT) {
@@ -1233,7 +1265,7 @@ static void dlg_show(int k) {
     if (!id && !has_sel(D)) {
       word_at(D, D->s.car, &a, &b);
       if (pos_cmp(a, b) >= 0) {
-        toast("コメントを付ける文字を選択してください");
+        toast(_("Select the text to comment on"));
         free(t.p);
         return;
       }
@@ -1245,62 +1277,62 @@ static void dlg_show(int k) {
     for (; *s; s++) if (*s == '\n') buf_str(&t, "⏎");
       else buf_add(&t, s, 1);
     buf_str(&t, "");
-    dlg_head(&o, id ? "コメントの編集" : "コメントの挿入");
-    dlg_in(&o, "コメント (印刷や PDF には出ません)", "d-a", t.p);
+    dlg_head(&o, id ? _("Edit comment") : _("Insert comment"));
+    dlg_in(&o, _("Comment (not printed and not in PDFs)"), "d-a", t.p);
     free(t.p);
-    dlg_open(k, &o, "OK", id ? "削除" : NULL, "d-a");
+    dlg_open(k, &o, "OK", id ? _("Delete") : NULL, "d-a");
   }
   else if (k == DL_HEADER) {
-    dlg_head(&o, "ヘッダーとフッター");
-    dlg_in(&o, "ヘッダー", "d-a", str_get(D->s.hdr));
+    dlg_head(&o, _("Header and footer"));
+    dlg_in(&o, _("Page header"), "d-a", str_get(D->s.hdr));
     dlg_seg(&o, 0, D->s.hal, al, 3);
-    dlg_in(&o, "フッター", "d-b", str_get(D->s.ftr));
+    dlg_in(&o, _("Page footer"), "d-b", str_get(D->s.ftr));
     dlg_seg(&o, 1, D->s.fal, al, 3);
-    buf_str(&o, "<div class=\"dl\">{page} ページ番号　{pages} 総ページ数　{title} タイトル　{date} 日付</div>");
-    dlg_open(k, &o, "OK", "ページ番号を付ける", "d-a");
+    buf_str(&o, "<div class=\"dl\">{page} page number   {pages} number of pages   {title} title   {date} date</div>");
+    dlg_open(k, &o, "OK", _("Show page numbers"), "d-a");
   }
   else if (k == DL_PAGE) {
     const PageSetup *g = &D->s.pg;
-    static const char *const or[2] = { "縦", "横" };
-    dlg_head(&o, "ページ設定 (mm)");
+    static const char *const or[2] = { "Portrait", "Landscape" };
+    dlg_head(&o, _("Page setup (mm)"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "幅", "d-a", round(g->w / MM * 10) / 10);
-    dlg_num(&o, "高さ", "d-b", round(g->h / MM * 10) / 10);
+    dlg_num(&o, _("Width"), "d-a", round(g->w / MM * 10) / 10);
+    dlg_num(&o, _("Height"), "d-b", round(g->h / MM * 10) / 10);
     buf_str(&o, "</div>");
     dlg_seg(&o, 0, g->w > g->h, or, 2);
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "上余白", "d-c", round(g->t / MM * 10) / 10);
-    dlg_num(&o, "下余白", "d-d", round(g->b / MM * 10) / 10);
+    dlg_num(&o, _("Top margin"), "d-c", round(g->t / MM * 10) / 10);
+    dlg_num(&o, _("Bottom margin"), "d-d", round(g->b / MM * 10) / 10);
     buf_str(&o, "</div><div class=\"cols\">");
-    dlg_num(&o, "左余白", "d-e", round(g->l / MM * 10) / 10);
-    dlg_num(&o, "右余白", "d-f", round(g->r / MM * 10) / 10);
+    dlg_num(&o, _("Left margin"), "d-e", round(g->l / MM * 10) / 10);
+    dlg_num(&o, _("Right margin"), "d-f", round(g->r / MM * 10) / 10);
     buf_str(&o, "</div>");
     dlg_open(k, &o, "OK", NULL, NULL);
   }
   else if (k == DL_PARA) {
     const ParaFmt *f = &D->s.p[D->s.car.p]->pf;
-    dlg_head(&o, "段落");
+    dlg_head(&o, _("Paragraph"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "左インデント (mm)", "d-a", round(f->left / MM * 10) / 10);
-    dlg_num(&o, "右インデント (mm)", "d-b", round(f->right / MM * 10) / 10);
+    dlg_num(&o, _("Left indent (mm)"), "d-a", round(f->left / MM * 10) / 10);
+    dlg_num(&o, _("Right indent (mm)"), "d-b", round(f->right / MM * 10) / 10);
     buf_str(&o, "</div>");
-    dlg_num(&o, "最初の行 (mm、マイナスでぶら下げ)", "d-c", round(f->first / MM * 10) / 10);
+    dlg_num(&o, _("First line (mm, negative = hanging)"), "d-c", round(f->first / MM * 10) / 10);
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "段落前 (pt)", "d-d", f->before / 20.);
-    dlg_num(&o, "段落後 (pt)", "d-e", f->after / 20.);
+    dlg_num(&o, _("Before paragraph (pt)"), "d-d", f->before / 20.);
+    dlg_num(&o, _("After paragraph (pt)"), "d-e", f->after / 20.);
     buf_str(&o, "</div>");
-    dlg_num(&o, f->rule == LINE_EXACT ? "行間 (固定、pt)" : f->rule ? "行間 (最小、pt)" : "行間 (%)", "d-f", f->rule ? f->line / 20. : round(f->line / .24) / 10);
+    dlg_num(&o, f->rule == LINE_EXACT ? _("Line spacing (exact, pt)") : f->rule ? _("Line spacing (at least, pt)") : _("Line spacing (%)"), "d-f", f->rule ? f->line / 20. : round(f->line / .24) / 10);
     dlg_open(k, &o, "OK", NULL, NULL);
   }
   else if (k == DL_TITLE) {
-    dlg_head(&o, "文書のタイトル");
-    dlg_in(&o, "ヘッダーの {title} や PDF の情報に使われます", "d-a", str_get(D->s.title));
+    dlg_head(&o, _("Document title"));
+    dlg_in(&o, _("Used for {title} in headers and in the PDF information"), "d-a", str_get(D->s.title));
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_AUTHOR) {
-    dlg_head(&o, "作成者名");
-    dlg_in(&o, "これから付けるコメントと変更履歴の名前", "d-a", author_named() ? author() : "");
-    buf_str(&o, "<div class=\"dl\">保存した文書にも残ります。空欄なら「作成者」です。</div>");
+    dlg_head(&o, _("Author name"));
+    dlg_in(&o, _("Name for your next comments and tracked changes"), "d-a", author_named() ? author() : "");
+    buf_str(&o, "<div class=\"dl\">It stays in saved documents. If empty, “Author” is used.</div>");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
 }
@@ -1319,8 +1351,8 @@ static void set_doc(Doc *d, const char *path) {
   changed();
   if (*d->lost) {
     char t[600];
-    snprintf(t, sizeof t, "この文書には " WC_NAME " で扱えない要素があります。\n表示されず、保存すると失われるもの: %s\n元のファイルを残すには、別の名前で保存してください。", d->lost);
-    info("一部の要素を読み込めませんでした", t);
+    snprintf(t, sizeof t, _("This document has parts that bWord cannot handle.\nThey are not shown and are lost when you save: %s\nTo keep the original, save under another name."), d->lost);
+    info(_("Some parts could not be read"), t);
   }
 }
 static void insert_image(const char *path) {
@@ -1331,7 +1363,7 @@ static void insert_image(const char *path) {
   float w = (float)page_colw(&D->s.pg) / 20;
   free(b);
   if (!id) {
-    info("画像を挿入できません", "PNG、JPEG、GIF、BMP の画像を選んでください。");
+    info(_("Cannot insert the picture"), _("Choose a PNG, JPEG, GIF or BMP picture."));
     return;
   }
   im = image_get(id);
@@ -1354,7 +1386,7 @@ static void open_file(const char *path) {
   snprintf(p, sizeof p, "%s", path);
   Doc *d = doc_open(p, err, sizeof err);
   if (d) set_doc(d, p);
-  else info("開けません", err);
+  else info(_("Cannot open"), err);
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_open, (int image), {
@@ -1377,7 +1409,7 @@ static int save_to(const char *path) {
   pdf = !strcmp(path_ext(p), "pdf");
   copy = pdf;
   if (!doc_save(D, p, err, sizeof err)) {
-    info("保存できません", err);
+    info(_("Cannot save"), err);
     return 0;
   }
 #ifdef __EMSCRIPTEN__
@@ -1388,7 +1420,7 @@ static int save_to(const char *path) {
     doc_saved(D);
     D->lost[0] = 0;
   }
-  toast(pdf ? "PDF に書き出しました" : !strcmp(path_ext(p), "txt") ? "保存しました (テキスト形式では書式は残りません)" : !strcasecmp(path_ext(p), "md") || !strcasecmp(path_ext(p), "markdown") ? "保存しました (色や配置など Markdown にない書式は残りません)" : !pdf && strcmp(path_ext(p), "docx") && (comment_next(D, (Pos) {
+  toast(pdf ? _("Exported as PDF") : !strcmp(path_ext(p), "txt") ? _("Saved (plain text keeps no formatting)") : !strcasecmp(path_ext(p), "md") || !strcasecmp(path_ext(p), "markdown") ? _("Saved (formatting that Markdown does not have, such as colours and positions, is not kept)") : !pdf && strcmp(path_ext(p), "docx") && (comment_next(D, (Pos) {
     0, 0
   }, &(Pos) {
     0, 0
@@ -1396,7 +1428,7 @@ static int save_to(const char *path) {
     0, 0
   }, &(Pos) {
     0, 0
-  })) ? "保存しました (この形式ではコメントと変更履歴は残りません)" : "保存しました");
+  })) ? _("Saved (this format keeps no comments or tracked changes)") : _("Saved"));
   touch();
   return 1;
 }
@@ -1431,18 +1463,18 @@ static void files_dialog(const char *name) {                                    
   }
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
-  dlg_head(&o, g_fk == FK_SAVE ? "名前を付けて保存" : g_fk == FK_IMAGE ? "画像を選ぶ" : "開く");
-  buf_str(&o, "<div class=\"dl\">");
+  dlg_head(&o, g_fk == FK_SAVE ? _("Save as") : g_fk == FK_IMAGE ? _("Choose a picture") : _("Open"));
+  buf_str(&o, "<div class=\"dl\" translate=\"no\">");
   hesc(&o, g_dir);
-  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>上のフォルダー</span></div>", ic(0xf062));
+  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>Up one folder</span></div>", ic(0xf062));
   for (i = 0; i < g_nfiles; i++) {
-    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
+    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span translate=\"no\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
     hesc(&o, g_files[i]);
     buf_str(&o, "</span></div>");
   }
   buf_str(&o, "</div>");
-  if (g_fk == FK_SAVE) dlg_in(&o, "ファイル名", "d-a", name);
-  dlg_open(DL_FILES, &o, g_fk == FK_SAVE ? "保存" : NULL, NULL, g_fk == FK_SAVE ? "d-a" : NULL);
+  if (g_fk == FK_SAVE) dlg_in(&o, _("File name"), "d-a", name);
+  dlg_open(DL_FILES, &o, g_fk == FK_SAVE ? _("Save") : NULL, NULL, g_fk == FK_SAVE ? "d-a" : NULL);
 }
 #endif
 static void picked(const char *p) {
@@ -1455,7 +1487,7 @@ static void ask_file(int kind, const char *ext) {
   char *dot;
   g_fk = kind;
   snprintf(g_fext, sizeof g_fext, "%s", ext);
-  snprintf(name, sizeof name, "%.300s", *g_path ? base_name(g_path) : *str_get(D->s.title) ? str_get(D->s.title) : "文書");
+  snprintf(name, sizeof name, "%.300s", *g_path ? base_name(g_path) : *str_get(D->s.title) ? str_get(D->s.title) : _("Document"));
   if ((dot = strrchr(name, '.')) && dot != name) *dot = 0;
   for (dot = name; *dot; dot++) if (strchr("/\\:*?\"<>|", *dot)) *dot = '_';
   if (kind == FK_SAVE) {
@@ -1507,11 +1539,11 @@ static int guard(const char *then) {                                            
   Buf o = {0};
   if (!doc_dirty(D)) return 1;
   snprintf(g_after, sizeof g_after, "%s", then);
-  dlg_head(&o, "変更を保存しますか？");
-  buf_str(&o, "<div class=\"dm\">保存しないと、「");
-  hesc(&o, *g_path ? base_name(g_path) : "無題の文書");
-  buf_str(&o, "」への変更は失われます。</div>");
-  dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
+  dlg_head(&o, _("Save changes?"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("If you do not save, your changes to “"));
+  hesc(&o, *g_path ? base_name(g_path) : _("Untitled document"));
+  buf_fmt(&o, "%s</div>", _("” are lost."));
+  dlg_open(DL_SAVE, &o, _("Save"), _("Don't save"), NULL);
   return 0;
 }
 static int read_only_kind(const char *p) {
@@ -1524,17 +1556,17 @@ static int save(void) {
     return *g_path && !doc_dirty(D);
   }
   if (read_only_kind(g_path)) {
-    toast("この形式では保存できないため、.docx で保存します");
+    toast(_("This format cannot be written, so the document is saved as .docx"));
     ask_file(FK_SAVE, "docx");
     return !read_only_kind(g_path) && !doc_dirty(D);
   }
   if (*D->lost) {
     Buf o = {0};
-    dlg_head(&o, "上書きすると失われる要素があります");
+    dlg_head(&o, _("Overwriting would lose some parts"));
     buf_str(&o, "<div class=\"dm\">");
     hesc(&o, D->lost);
     buf_str(&o, "</div>");
-    dlg_open(DL_LOST, &o, "別の名前で保存", "上書き", NULL);
+    dlg_open(DL_LOST, &o, _("Save under another name"), _("Overwrite"), NULL);
     return 0;
   }
   return save_to(g_path);
@@ -1551,11 +1583,11 @@ static void open_url(const char *u) {
         changed();
         return;
       }
-    toast("リンク先が見つかりません");
+    toast(_("The target of the link was not found"));
     return;
   }
   if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8) && strncmp(u, "mailto:", 7)) {
-    toast("この種類のリンクは開けません");  /* a document must not start programs */
+    toast(_("Links of this kind cannot be opened"));  /* a document must not start programs */
     return;
   }
 #if MAC
@@ -1569,7 +1601,7 @@ static void open_url(const char *u) {
   EM_ASM({ window.open(UTF8ToString($0), '_blank', 'noopener'); }, u);
 #elif defined(__ANDROID__)
   luna_clipboard_set(u);
-  toast("リンクをコピーしました");
+  toast(_("Copied the link"));
 #else
   if (!fork()) {
     execlp("xdg-open", "xdg-open", u, (char *)NULL);
@@ -1689,7 +1721,7 @@ static int find_go(int back) {
   } : (Pos) {
     0, 0
   }, back, &a, &b)) {
-    toast("見つかりません");
+    toast(_("Not found"));
     return 0;
   }
   set_caret(D, a, 0);
@@ -1706,7 +1738,7 @@ static void find_replace(int all) {
   if (!*q) return;
   if (all) {
     n = ed_replace_all(D, q, w, !g_case);
-    snprintf(t, sizeof t, "%d 件を置き換えました", n);
+    snprintf(t, sizeof t, _("Replaced %d"), n);
     toast(t);
     changed();
     return;
@@ -2003,7 +2035,7 @@ static void rec_save(void) {
   }
   if (!ok && !g_rec.failed) {
     g_rec.failed = 1;
-    toast("自動保存できません。こまめに保存してください");
+    toast(_("Cannot save automatically. Save often"));
   }
   if (ok) g_rec.failed = 0;
   t = luna_platform_time() - t;
@@ -2049,12 +2081,12 @@ static void orphan_take(Buf *b, int more) {
 static void rec_dialog(void) {
   Buf o = {0};
   g_orph.ready = 0;
-  dlg_head(&o, "保存されていない文書があります");
-  buf_str(&o, "<div class=\"dm\">「");
-  hesc(&o, *g_orph.path ? base_name(g_orph.path) : "無題の文書");
-  buf_fmt(&o, "」を保存する前に終了したようです。</div><div class=\"dm\">自動保存: %s</div>", *g_orph.when ? g_orph.when : "日時不明");
-  if (g_orph.more > 0) buf_fmt(&o, "<div class=\"dl\">ほかに %d 件あります。次に起動したときに確認できます。</div>", g_orph.more);
-  dlg_open(DL_REC, &o, "復元", "破棄", NULL);
+  dlg_head(&o, _("There is an unsaved document"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("“"));
+  hesc(&o, *g_orph.path ? base_name(g_orph.path) : _("Untitled document"));
+  (buf_fmt(&o, _("” seems to have been closed before it was saved.")), buf_fmt(&o, "</div><div class=\"dm\">"), buf_fmt(&o, _("Saved automatically: %s"), *g_orph.when ? g_orph.when : _("Unknown time")), buf_fmt(&o, "</div>"));
+  if (g_orph.more > 0) (buf_fmt(&o, "<div class=\"dl\">"), buf_fmt(&o, _("There are %d more. You will be asked about them at the next start."), g_orph.more), buf_fmt(&o, "</div>"));
+  dlg_open(DL_REC, &o, _("Recover"), _("Discard"), NULL);
 }
 static void rec_restore(void) {
   char mark[64], path[1024], t[64], lost[256];
@@ -2076,7 +2108,7 @@ static void rec_restore(void) {
   };
   if (!d) {
     orphan_end(0, 0);
-    info("復元できません", "自動保存したデータが壊れています。");
+    info(_("Cannot recover"), _("The automatically saved data is damaged."));
     return;
   }
   *d->lost = 0;
@@ -2092,7 +2124,7 @@ static void rec_restore(void) {
   rec_save();
   if (g_rec.has) orphan_end(1, 0);
   else orphan_end(0, 0);   /* the old copy goes when there is a new one */
-  toast("復元しました。元のファイルは、保存するまで変わりません");
+  toast(_("Recovered. The original file does not change until you save"));
 }
 static void rec_frame(void) {
   int dirty = doc_dirty(D);
@@ -2123,7 +2155,7 @@ EMSCRIPTEN_KEEPALIVE void web_rec_failed(void) {
   g_rec.has = 0;
   if (!g_rec.failed) {
     g_rec.failed = 1;
-    toast("自動保存できません。こまめに保存してください");
+    toast(_("Cannot save automatically. Save often"));
   }
 }
 EMSCRIPTEN_KEEPALIVE void web_orphan(const char *p, int n, int more) {
@@ -2167,7 +2199,7 @@ static void dlg_done(const char *btn) {                                         
   else if (k == DL_REC) {
     if (mid) {
       orphan_end(1, 1);
-      toast("自動保存したデータを破棄しました");
+      toast(_("Discarded the automatically saved data"));
     }
     else run("c-recover");
   }
@@ -2176,7 +2208,7 @@ static void dlg_done(const char *btn) {                                         
     else ask_file(FK_SAVE, "docx");
   }
   else if (k == DL_TABLE) {
-    if (D->s.p[D->s.car.p]->tbl) toast("表の中に表は挿入できません");
+    if (D->s.p[D->s.car.p]->tbl) toast(_("A table cannot go inside a table"));
     else {
       ed_table(D, (int)CLAMP(n[0], 1, 500), (int)CLAMP(n[1], 1, MAX_TCOLS));
       changed();
@@ -2264,10 +2296,10 @@ static void dlg_done(const char *btn) {                                         
   }
   else if (k == DL_AUTHOR) {
     author_set(a);
-    if (!settings_save()) toast("作成者名を保存できませんでした。次に起動するまで有効です");
+    if (!settings_save()) toast(_("Could not store the author name. It is valid until you quit"));
     else {
       char t[200];
-      snprintf(t, sizeof t, "作成者名を「%s」にしました", author());
+      snprintf(t, sizeof t, _("The author name is now “%s”"), author());
       toast(t);
     }
   }
@@ -2276,14 +2308,14 @@ static void dlg_done(const char *btn) {                                         
     char p[2300];
     struct stat st;
     if (strchr(a, '/')) {
-      toast("ファイル名に / は使えません");
+      toast(_("A file name cannot contain /"));
       return;
     }
     snprintf(p, sizeof p, "%s/%s%s%s", g_dir, a, *path_ext(a) ? "" : ".", *path_ext(a) ? "" : g_fext);
     if (!stat(p, &st) && strcmp(p, g_path) && strcmp(p, g_dlg_path)) {
       snprintf(g_dlg_path, sizeof g_dlg_path, "%.1000s", p);
       files_dialog(a);
-      toast("同じ名前のファイルがあります。もう一度「保存」を押すと置き換えます");
+      toast(_("A file with this name exists. Press Save again to replace it"));
       return;
     }
     picked(p);
@@ -2364,8 +2396,8 @@ static void run(const char *c0) {
   }
   else if (PRE("t-")) {
     n = atoi(c + 2);
-    if (!p.style && !D->s.p[D->s.car.p]->tbl) toast("表の中にカーソルを置いてください");
-    else if (!ed_table_op(D, n)) toast(n == TB_MERGE ? "結合するセルを選択してください" : n == TB_SPLIT ? "結合されたセルではありません" : "この操作はできません");
+    if (!p.style && !D->s.p[D->s.car.p]->tbl) toast(_("Put the cursor in a table"));
+    else if (!ed_table_op(D, n)) toast(n == TB_MERGE ? _("Select the cells to merge") : n == TB_SPLIT ? _("This is not a merged cell") : _("This cannot be done here"));
     changed();
   }
 #ifndef _WIN32
@@ -2536,7 +2568,7 @@ static void run(const char *c0) {
   else if (IS("c-stylesel")) {
     ed_style_from_sel(D, p.style);
     changed();
-    snprintf(c, sizeof c, "「%s」を更新しました", style_label[p.style]);
+    snprintf(c, sizeof c, _("Updated “%s”"), _(style_label[p.style]));
     toast(c);
   }
   else if (IS("c-pgbefore")) {
@@ -2561,25 +2593,25 @@ static void run(const char *c0) {
   else if (IS("c-author")) dlg_show(DL_AUTHOR);
   else if (IS("c-track")) {
     D->track = !D->track;
-    toast(D->track ? author_named() ? "変更の記録を始めました" : "変更の記録を始めました (名前は「作成者名」で設定できます)" : "変更の記録を止めました");
+    toast(D->track ? author_named() ? _("Changes are now tracked") : _("Changes are now tracked (set your name under “Author name”)") : _("Changes are no longer tracked"));
     g_ui = 1;
     touch();
   }
   else if (IS("c-nextchg") || IS("c-prevchg")) {
     Pos q;
     if ((IS("c-nextchg") ? change_next : change_prev)(D, D->s.car, &q)) go(q, 0, 0);
-    else toast("変更履歴はありません");
+    else toast(_("There are no tracked changes"));
   }
   else if (IS("c-accept") || IS("c-reject")) {
     if (ed_change(D, IS("c-accept"))) changed();
-    else toast("ここに変更履歴はありません");
+    else toast(_("There is no tracked change here"));
   }
   else if (IS("c-acceptall") || IS("c-rejectall")) {
     if (ed_change_all(D, IS("c-acceptall"))) {
       changed();
-      toast(IS("c-acceptall") ? "すべての変更を承諾しました" : "すべての変更を元に戻しました");
+      toast(IS("c-acceptall") ? _("Accepted all changes") : _("Rejected all changes"));
     }
-    else toast("変更履歴はありません");
+    else toast(_("There are no tracked changes"));
   }
   else if (IS("c-nextcmt")) {
     Pos q;
@@ -2587,7 +2619,7 @@ static void run(const char *c0) {
       q.o++;
       go(q, 0, 0);
     }
-    else toast("コメントはありません");
+    else toast(_("There are no comments"));
   }
   else if (IS("c-delcmt")) {
     Pos x, y;
@@ -2602,11 +2634,11 @@ static void run(const char *c0) {
   else if (IS("c-title")) dlg_show(DL_TITLE);
   else if (IS("c-toc")) {
     for (i = n = 0; i < D->s.n; i++) n += D->s.p[i]->pf.style >= ST_H1 && D->s.p[i]->pf.style <= ST_H3;
-    if (!n) info("目次を作成できません", "見出し 1～3 のスタイルを付けた段落がありません。");
+    if (!n) info(_("Cannot make a table of contents"), _("No paragraph has the style Heading 1 to 3."));
     else {
       ed_toc(D);
       changed();
-      toast("目次を作成しました (F9 で更新)");
+      toast(_("Made the table of contents (F9 updates it)"));
     }
   }
   else if (IS("c-break")) {
@@ -2627,7 +2659,7 @@ static void run(const char *c0) {
   else if (IS("c-date")) {
     time_t t = time(NULL);
     struct tm *m = localtime(&t);
-    snprintf(c, sizeof c, "%d年%d月%d日", m->tm_year + 1900, m->tm_mon + 1, m->tm_mday);
+    snprintf(c, sizeof c, _("%d-%02d-%02d"), m->tm_year + 1900, m->tm_mon + 1, m->tm_mday);
     ed_text(D, c);
     changed();
   }
@@ -2663,10 +2695,10 @@ static void run(const char *c0) {
   else if (IS("c-stats")) {
     Stats s;
     doc_stats(D, &s);
-    snprintf(c, sizeof c, "ページ数: %d\n文字数 (スペースを含む): %d\n文字数 (スペースを含まない): %d\n単語数: %d\n段落数: %d\n脚注: %d", doc_layout(D)->npages, s.chars, s.chars_ns, s.words, s.paras, s.notes);
-    info("文字カウント", c);
+    snprintf(c, sizeof c, _("Pages: %d\nCharacters (with spaces): %d\nCharacters (without spaces): %d\nWords: %d\nParagraphs: %d\nFootnotes: %d"), doc_layout(D)->npages, s.chars, s.chars_ns, s.words, s.paras, s.notes);
+    info(_("Word count"), c);
   }
-  else if (IS("c-about")) info(WC_NAME, "C 言語と luna-ui で作られたワープロです。\nDOCX / RTF / HTML / テキストの読み書きと PDF の書き出しに対応しています。");
+  else if (IS("c-about")) info(WC_NAME, _("A word processor written in C with luna-ui.\nReads and writes DOCX, RTF, HTML and text, and exports PDF."));
 #undef IS
 #undef PRE
 }
@@ -3304,15 +3336,15 @@ static void ui_sync(int all) {
       int in = kd ? chg_origin(i) : 0;
       if (kd) {
         chg_parts(i, who, sizeof who, when, sizeof when);
-        s = kd == 'D' ? "削除された文字です" : "挿入された文字です";
+        s = kd == 'D' ? _("This text was deleted") : _("This text was inserted");
       }
       if (in) {
         chg_parts(in, by, sizeof by, t0, sizeof t0);
-        snprintf(m, sizeof m, "%s が挿入し、そのあと削除された文字です", by);
+        snprintf(m, sizeof m, _("Inserted by %s and deleted afterwards"), by);
         s = m;
       }
       when[10] = 0;
-      buf_str(&o, "<div class=\"ch\"><div class=\"cw\">");
+      buf_str(&o, "<div class=\"ch\"><div class=\"cw\" translate=\"no\">");
       hesc(&o, who);
       buf_fmt(&o, "</div><div class=\"cd\">%s</div></div>", when);
       for (; *s; s = *e ? e + 1 : e) {
@@ -3323,8 +3355,8 @@ static void ui_sync(int all) {
         hesc(&o, t);
         buf_str(&o, "</div>");
       }
-      if (kd) buf_str(&o, "<div class=\"fr\"><div class=\"btn\" id=\"c-accept\" onclick=\"cmd\">承諾</div><div class=\"btn\" id=\"c-reject\" onclick=\"cmd\">元に戻す</div><div class=\"btn\" id=\"c-nextchg\" onclick=\"cmd\">次へ</div></div>");
-      else buf_str(&o, "<div class=\"fr\"><div class=\"btn\" id=\"c-comment\" onclick=\"cmd\">編集</div><div class=\"btn\" id=\"c-delcmt\" onclick=\"cmd\">削除</div><div class=\"btn\" id=\"c-nextcmt\" onclick=\"cmd\">次へ</div></div>");
+      if (kd) buf_str(&o, "<div class=\"fr\"><div class=\"btn\" id=\"c-accept\" onclick=\"cmd\">Accept</div><div class=\"btn\" id=\"c-reject\" onclick=\"cmd\">Reject</div><div class=\"btn\" id=\"c-nextchg\" onclick=\"cmd\">Next</div></div>");
+      else buf_str(&o, "<div class=\"fr\"><div class=\"btn\" id=\"c-comment\" onclick=\"cmd\">Edit</div><div class=\"btn\" id=\"c-delcmt\" onclick=\"cmd\">Delete</div><div class=\"btn\" id=\"c-nextcmt\" onclick=\"cmd\">Next</div></div>");
       html(E_CMT, o.p);
       free(o.p);
     }
@@ -3333,8 +3365,8 @@ static void ui_sync(int all) {
   }
   was = on;
   doc_stats(D, &st);
-  snprintf(t[0], 400, "%.300s%s", *g_path ? base_name(g_path) : "無題の文書", doc_dirty(D) ? " •" : "");
-  snprintf(t[1], 400, "ページ %d / %d　　%d 文字%s", v >= 0 ? L->v[v].page + 1 : 1, L->npages, st.chars_ns, D->track ? "　　変更を記録中" : "");
+  snprintf(t[0], 400, "%.300s%s", *g_path ? base_name(g_path) : _("Untitled document"), doc_dirty(D) ? " •" : "");
+  snprintf(t[1], 400, _("Page %d / %d   %d characters%s"), v >= 0 ? L->v[v].page + 1 : 1, L->npages, st.chars_ns, D->track ? _("   tracking changes") : "");
   snprintf(t[2], 400, "%.0f%%", g_zoom * 100);
   snprintf(t[3], 400, "%.60s", str_get(f.font));
   snprintf(t[4], 400, "%g", f.hps / 2.);
@@ -3585,17 +3617,17 @@ static const char css[] =
 static char *page(void) {
   Buf o = {0};
   int i;
-  buf_fmt(&o, "<!DOCTYPE html><html><head><title>" WC_NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">%s</div><div class=\"tab\" id=\"p-file\" onclick=\"cmd\">ファイル</div>", ic(0xf0c7), ic(0xf0e2), ic(0xf01e));
+  buf_fmt(&o, "<!DOCTYPE html><html><head><title>" WC_NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">%s</div><div class=\"tab\" id=\"p-file\" onclick=\"cmd\">File</div>", ic(0xf0c7), ic(0xf0e2), ic(0xf01e));
   for (i = 0; i < COUNT(tabs); i++) buf_fmt(&o, "<div class=\"tab%s\" id=\"r-%s\" onclick=\"cmd\">%s</div>", tabs[i][0][0] == g_tab ? " on" : "", tabs[i][0], tabs[i][1]);
-  buf_str(&o, "<div id=\"title\"></div></div><div id=\"ribbon\">");
+  buf_str(&o, "<div id=\"title\" translate=\"no\"></div></div><div id=\"ribbon\">");
   ribbon(&o);
-  buf_fmt(&o, "</div><div id=\"ruler\"></div><div id=\"view\"></div><div id=\"bottom\"><div id=\"stat\"></div><div class=\"b\" id=\"c-zoomout\" onclick=\"cmd\"><span class=\"ic\">-</span></div><div id=\"zoomv\"></div><div class=\"b\" id=\"c-zoomin\" onclick=\"cmd\"><span class=\"ic\">+</span></div></div></div>"
-              "<div id=\"find\" class=\"off\"><div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-a\" placeholder=\"検索する文字列\"><div class=\"b\" id=\"q-prev\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-next\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-x\" onclick=\"cmd\"><span class=\"ic\">%s</span></div></div>", ic(0xf077), ic(0xf078), ic(0xf00d));
-  buf_str(&o, "<div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-b\" placeholder=\"置換後の文字列\"><div class=\"btn\" id=\"q-rep\" onclick=\"cmd\">置換</div><div class=\"btn\" id=\"q-all\" onclick=\"cmd\">すべて</div></div><div class=\"fr\"><div class=\"seg\" id=\"q-case\" onclick=\"cmd\">大文字と小文字を区別</div></div></div>"
-              "<div id=\"cmt\" class=\"off\"></div><div id=\"menu\" class=\"off\"></div><div id=\"back\" class=\"off\"><div id=\"dlg\"></div></div><div id=\"toast\" class=\"off\"></div></body></html>");
+  buf_fmt(&o, "</div><div id=\"ruler\"></div><div id=\"view\"></div><div id=\"bottom\"><div id=\"stat\" translate=\"no\"></div><div class=\"b\" id=\"c-zoomout\" onclick=\"cmd\"><span class=\"ic\">-</span></div><div id=\"zoomv\"></div><div class=\"b\" id=\"c-zoomin\" onclick=\"cmd\"><span class=\"ic\">+</span></div></div></div><div id=\"find\" class=\"off\"><div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-a\" placeholder=\"Text to find\"><div class=\"b\" id=\"q-prev\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-next\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-x\" onclick=\"cmd\"><span class=\"ic\">%s</span></div></div>", ic(0xf077), ic(0xf078), ic(0xf00d));
+  buf_str(&o, "<div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-b\" placeholder=\"Replace with\"><div class=\"btn\" id=\"q-rep\" onclick=\"cmd\">Replace</div><div class=\"btn\" id=\"q-all\" onclick=\"cmd\">All</div></div><div class=\"fr\"><div class=\"seg\" id=\"q-case\" onclick=\"cmd\">Match case</div></div></div><div id=\"cmt\" class=\"off\"></div><div id=\"menu\" class=\"off\"></div><div id=\"back\" class=\"off\"><div id=\"dlg\"></div></div><div id=\"toast\" class=\"off\"></div></body></html>");
   return o.p;
 }
 LunaAppConfig luna_app_config(void) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   static char *h;
   LunaAppConfig c;
   if (!D) D = doc_new();
@@ -3623,6 +3655,8 @@ LunaAppConfig luna_app_config(void) {
 }
 #ifndef __ANDROID__
 static int app_main(int argc, char **argv) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   char err[300];
   int i;
   const char *s;
@@ -3633,12 +3667,12 @@ static int app_main(int argc, char **argv) {
         fprintf(stderr, "%s\n", err);
         return 1;
       }
-      if (*d->lost) fprintf(stderr, "変換されなかった要素: %s\n", d->lost);
+      if (*d->lost) fprintf(stderr, _("Not converted: %s\n"), d->lost);
       return 0;
     }
     if (!strcmp(argv[i], "--shot") && i + 1 < argc) full_path(argv[++i], g_shot, sizeof g_shot);
     else if (!strcmp(argv[i], "--help")) {
-      puts("bword [文書]\nbword --convert 入力 出力   (docx doc rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot 画面.png [文書]");
+      puts(_("bword [FILE]\nbword --convert IN OUT   (docx doc rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot OUT.png [FILE]"));
       return 0;
     }
     else if (argv[i][0] != '-') full_path(argv[i], g_arg, sizeof g_arg);

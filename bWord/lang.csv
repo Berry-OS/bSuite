@@ -1,0 +1,315 @@
+en,ja
+About bWord,bWord について
+Clipboard,クリップボード
+Paste,貼り付け
+Cut,切り取り
+Copy,コピー
+Font,フォント
+Paragraph,段落
+Line spacing,行間
+Details,詳細
+Styles,スタイル
+Update to match,選択に合わせて更新
+Edit,編集
+Find and replace,検索と置換
+Table,表
+Pictures and links,図とリンク
+Picture,画像
+Link,リンク
+References,参考資料
+Footnote,脚注
+Contents,目次
+Comment,コメント
+Next,次へ
+Page layout,ページ
+Header/footer,ヘッダー/フッター
+Page break,改ページ
+Text,テキスト
+Symbol,記号
+Date,日付
+Page setup,ページ設定
+Size,サイズ
+Portrait/landscape,縦/横
+Margins,余白
+Column layout,段組み
+More settings,詳細設定
+Indents and spacing,インデントと間隔
+Page break before,段落前で改ページ
+Insert,挿入
+New table,新しい表
+Row above,上に行
+Column left,左に列
+Row below,下に行
+Column right,右に列
+Delete,削除
+Rows,行
+Columns,列
+Delete table,表を削除
+Cells,セル
+Merge,結合
+Unmerge,解除
+Design,デザイン
+Shading,塗りつぶし
+Borders,罫線
+Repeat header rows,見出し行を繰り返す
+Changes,変更履歴
+Track changes,変更を記録
+Previous,前へ
+Accept or reject,反映
+Accept,承諾
+Reject,元に戻す
+Accept all,すべて承諾
+Reject all,すべて元に戻す
+Options,設定
+Author name,作成者名
+Zoom,倍率
+Zoom in,拡大
+Zoom out,縮小
+Fit width,幅に合わせる
+View,表示
+Ruler,ルーラー
+Marks,編集記号
+Document,文書
+Word count,文字カウント
+Information,情報
+Home,ホーム
+Layout,レイアウト
+Review,校閲
+Automatic,自動
+None,なし
+%g lines,%g 行
+Postcard (100 × 148 mm),はがき (100 × 148 mm)
+1 column,1 段
+2 columns,2 段
+3 columns,3 段
+4 columns,4 段
+Line between columns,段の間に線を引く
+Normal (30 mm),標準 (30 mm)
+Slightly narrow (25 mm),やや狭い (25 mm)
+Narrow (13 mm),狭い (13 mm)
+Wide (45 mm),広い (45 mm)
+More settings…,詳細設定…
+New  %sN,新規作成  %sN
+Open…  %sO,開く…  %sO
+Save  %sS,上書き保存  %sS
+Export as PDF…  %sP,PDF に書き出す…  %sP
+Save as Word document (.docx)…,Word 文書で保存 (.docx)…
+Save as rich text (.rtf)…,リッチテキストで保存 (.rtf)…
+Save as web page (.html)…,Web ページで保存 (.html)…
+Save as Markdown (.md)…,Markdown で保存 (.md)…
+Save as text (.txt)…,テキストで保存 (.txt)…
+Document title…,文書のタイトル…
+Word count…,文字カウント…
+Quit,終了
+Select all,すべて選択
+Open link,リンクを開く
+Edit link…,リンクの編集…
+Remove link,リンクの解除
+Link…,リンク…
+Insert rows above,上に行を挿入
+Insert Row Below,下に行を挿入
+Insert columns left,左に列を挿入
+Insert Column Right,右に列を挿入
+Delete rows,行を削除
+Delete columns,列を削除
+Merge cells,セルを結合
+Split cells,結合を解除
+Paragraph…,段落…
+Insert footnote…,脚注を挿入…
+Edit comment…,コメントの編集…
+Comment…,コメント…
+Author,作成者
+Later,あとで
+Cancel,キャンセル
+Left,左
+Centre,中央
+Right,右
+Insert table,表の挿入
+Row count,行数
+Column count,列数
+Text to show,表示する文字列
+Address (URL),アドレス (URL)
+Edit footnote,脚注の編集
+Insert footnote,脚注の挿入
+Footnote text (shown at the foot of the page),脚注の内容 (ページの下に表示されます)
+Select the text to comment on,コメントを付ける文字を選択してください
+Edit comment,コメントの編集
+Insert comment,コメントの挿入
+Comment (not printed and not in PDFs),コメント (印刷や PDF には出ません)
+Header and footer,ヘッダーとフッター
+Page header,ヘッダー
+Page footer,フッター
+{page} page number   {pages} number of pages   {title} title   {date} date,{page} ページ番号　{pages} 総ページ数　{title} タイトル　{date} 日付
+Show page numbers,ページ番号を付ける
+Portrait,縦
+Landscape,横
+Page setup (mm),ページ設定 (mm)
+Width,幅
+Height,高さ
+Top margin,上余白
+Bottom margin,下余白
+Left margin,左余白
+Right margin,右余白
+Left indent (mm),左インデント (mm)
+Right indent (mm),右インデント (mm)
+"First line (mm, negative = hanging)",最初の行 (mm、マイナスでぶら下げ)
+Before paragraph (pt),段落前 (pt)
+After paragraph (pt),段落後 (pt)
+"Line spacing (exact, pt)",行間 (固定、pt)
+"Line spacing (at least, pt)",行間 (最小、pt)
+Line spacing (%),行間 (%)
+Document title,文書のタイトル
+Used for {title} in headers and in the PDF information,ヘッダーの {title} や PDF の情報に使われます
+Name for your next comments and tracked changes,これから付けるコメントと変更履歴の名前
+"It stays in saved documents. If empty, “Author” is used.",保存した文書にも残ります。空欄なら「作成者」です。
+"This document has parts that bWord cannot handle.\nThey are not shown and are lost when you save: %s\nTo keep the original, save under another name.",この文書には bWord で扱えない要素があります。\n表示されず、保存すると失われるもの: %s\n元のファイルを残すには、別の名前で保存してください。
+Some parts could not be read,一部の要素を読み込めませんでした
+Cannot insert the picture,画像を挿入できません
+"Choose a PNG, JPEG, GIF or BMP picture.",PNG、JPEG、GIF、BMP の画像を選んでください。
+Cannot open,開けません
+Cannot save,保存できません
+Exported as PDF,PDF に書き出しました
+Saved (plain text keeps no formatting),保存しました (テキスト形式では書式は残りません)
+"Saved (formatting that Markdown does not have, such as colours and positions, is not kept)",保存しました (色や配置など Markdown にない書式は残りません)
+Saved (this format keeps no comments or tracked changes),保存しました (この形式ではコメントと変更履歴は残りません)
+Saved,保存しました
+Save as,名前を付けて保存
+Choose a picture,画像を選ぶ
+Open,開く
+Up one folder,上のフォルダー
+File name,ファイル名
+Save,保存
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+Untitled document,無題の文書
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+"This format cannot be written, so the document is saved as .docx",この形式では保存できないため、.docx で保存します
+Overwriting would lose some parts,上書きすると失われる要素があります
+Save under another name,別の名前で保存
+Overwrite,上書き
+The target of the link was not found,リンク先が見つかりません
+Links of this kind cannot be opened,この種類のリンクは開けません
+Copied the link,リンクをコピーしました
+Not found,見つかりません
+Replaced %d,%d 件を置き換えました
+Cannot save automatically. Save often,自動保存できません。こまめに保存してください
+There is an unsaved document,保存されていない文書があります
+“,「
+” seems to have been closed before it was saved.,」を保存する前に終了したようです。
+Saved automatically: %s,自動保存: %s
+Unknown time,日時不明
+There are %d more. You will be asked about them at the next start.,ほかに %d 件あります。次に起動したときに確認できます。
+Recover,復元
+Discard,破棄
+Cannot recover,復元できません
+The automatically saved data is damaged.,自動保存したデータが壊れています。
+Recovered. The original file does not change until you save,復元しました。元のファイルは、保存するまで変わりません
+Discarded the automatically saved data,自動保存したデータを破棄しました
+A table cannot go inside a table,表の中に表は挿入できません
+Could not store the author name. It is valid until you quit,作成者名を保存できませんでした。次に起動するまで有効です
+The author name is now “%s”,作成者名を「%s」にしました
+A file name cannot contain /,ファイル名に / は使えません
+A file with this name exists. Press Save again to replace it,同じ名前のファイルがあります。もう一度「保存」を押すと置き換えます
+Put the cursor in a table,表の中にカーソルを置いてください
+Select the cells to merge,結合するセルを選択してください
+This is not a merged cell,結合されたセルではありません
+This cannot be done here,この操作はできません
+Updated “%s”,「%s」を更新しました
+Changes are now tracked,変更の記録を始めました
+Changes are now tracked (set your name under “Author name”),変更の記録を始めました (名前は「作成者名」で設定できます)
+Changes are no longer tracked,変更の記録を止めました
+There are no tracked changes,変更履歴はありません
+There is no tracked change here,ここに変更履歴はありません
+Accepted all changes,すべての変更を承諾しました
+Rejected all changes,すべての変更を元に戻しました
+There are no comments,コメントはありません
+Cannot make a table of contents,目次を作成できません
+No paragraph has the style Heading 1 to 3.,見出し 1～3 のスタイルを付けた段落がありません。
+Made the table of contents (F9 updates it),目次を作成しました (F9 で更新)
+%d-%02d-%02d,%d年%d月%d日
+Pages: %d\nCharacters (with spaces): %d\nCharacters (without spaces): %d\nWords: %d\nParagraphs: %d\nFootnotes: %d,ページ数: %d\n文字数 (スペースを含む): %d\n文字数 (スペースを含まない): %d\n単語数: %d\n段落数: %d\n脚注: %d
+"A word processor written in C with luna-ui.\nReads and writes DOCX, RTF, HTML and text, and exports PDF.",C 言語と luna-ui で作られたワープロです。\nDOCX / RTF / HTML / テキストの読み書きと PDF の書き出しに対応しています。
+This text was deleted,削除された文字です
+This text was inserted,挿入された文字です
+Inserted by %s and deleted afterwards,%s が挿入し、そのあと削除された文字です
+Page %d / %d   %d characters%s,ページ %d / %d　　%d 文字%s
+tracking changes,"　　変更を記録中"
+File,ファイル
+Text to find,検索する文字列
+Replace with,置換後の文字列
+Replace,置換
+All,すべて
+Match case,大文字と小文字を区別
+Not converted: %s,変換されなかった要素: %s
+bword [FILE]\nbword --convert IN OUT   (docx doc rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot OUT.png [FILE],bword [文書]\nbword --convert 入力 出力   (docx doc rtf html md txt pages → docx rtf html md txt pdf)\nbword --shot 画面.png [文書]
+Normal,標準
+Heading 1,見出し 1
+Heading 2,見出し 2
+Heading 3,見出し 3
+Title,表題
+Subtitle,副題
+Quotation,引用文
+Code,コード
+Caption,図表番号
+Contents 1,目次 1
+Contents 2,目次 2
+Contents 3,目次 3
+",",、
+a table with more than 63 columns,63 列を超える表
+pictures and tables in footnotes,脚注の図や表
+replies to comments,コメントの返信の区別
+equations,数式
+page borders,ページ罫線
+tracked formatting changes,書式の変更履歴
+text boxes,テキストボックス
+moved text,移動の区別
+tracked table rows,表の行の変更履歴
+hidden text,隠し文字の設定
+page setup of each section,セクションごとのページ設定
+separate column widths,段ごとの幅
+headers for even pages,偶数ページ別のヘッダー
+endnotes,文末脚注
+comments that belong to no text,文字に付いていないコメント
+charts/SmartArt,グラフ/SmartArt
+pictures in unknown formats,表示できない形式の図
+nested tables,入れ子の表
+some shapes,一部の図形
+parts of the header/footer,ヘッダー/フッターの一部
+headers/footers of RTF,RTF のヘッダー/フッター
+pictures and tables in headers/footers,ヘッダー/フッターの図や表
+Documents with a password are not supported,パスワード付きの文書には対応していません
+Documents of Word 95 or older are not supported,Word 95 以前の文書には対応していません
+linked pictures,外部の画像
+titles of links,リンクの説明文 (title)
+code inside quotes (moved out of the quote),引用の中のコード (引用の外に出します)
+headings inside quotes (moved out of the quote),引用の中の見出し (引用の外に出します)
+nested quotes (made into one level),入れ子の引用 (1 段にまとめます)
+first numbers of lists,番号の開始値
+tables inside quotes (moved out of the quote),引用の中の表 (引用の外に出します)
+unused footnotes,使われていない脚注
+unused link definitions,使われていないリンク定義
+pictures in headers and footnotes,ヘッダーや脚注の中の図
+picture cropping,図の切り抜き
+shapes,図形
+"charts, videos and the like",グラフや動画など
+links inside the document,文書内のリンク
+page numbers and the like in the text,文中のページ番号など
+column breaks,段の区切り
+durations in tables,表の中の期間の値
+a table with more than 4000 rows,4000 行を超える表
+columns that change on the way,途中で変わる段組み
+left and right parts of the header,ヘッダーの左右の配置
+Pages documents with a password cannot be opened. Remove the password in Pages,パスワード付きの Pages 文書は開けません。Pages でパスワードを外してください
+Documents of Pages '09 or older are not supported. Open and save them with a current Pages,Pages '09 以前の文書には対応していません。今の Pages で開いて保存し直してください
+Not a Pages document (Numbers and Keynote files cannot be opened),Pages の文書ではありません (Numbers や Keynote のファイルは開けません)
+positions of pictures and text boxes,図やテキストボックスの配置
+a part that is too large,大きすぎる部分
+Cannot open the file: %s,ファイルを開けません: %s
+An error occurred while reading,読み込み中にエラーが起きました
+"Not a Word document, damaged, or protected with a password",Word の文書ではないか、壊れているか、パスワードが付いています
+This document cannot be read (damaged or in an unknown format),この形式の文書は読み込めません (壊れているか、未対応の形式です)
+Pages files cannot be written. Pages opens files saved as .docx,Pages 形式では保存できません。.docx で保存すると Pages で開けます
+The file name must end in .docx .rtf .html .md .txt or .pdf,拡張子は .docx .rtf .html .md .txt .pdf のいずれかにしてください
+Cannot write: %s,書き込めません: %s
+Could not save: %s,保存に失敗しました: %s

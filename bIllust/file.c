@@ -6,6 +6,7 @@
  * for goes into data-b-* attributes, layers and artboards are written the way Inkscape does it.
  */
 #include "il.h"
+#include "../common/tr.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -847,7 +848,7 @@ typedef struct {
 } St;
 static void lose(Doc *d, const char *what) {
   if (!strstr(d->lost, what) && strlen(d->lost) + strlen(what) + 4 < sizeof d->lost) {
-    if (*d->lost) strcat(d->lost, "、");
+    if (*d->lost) strcat(d->lost, _(", "));
     strcat(d->lost, what);
   }
 }
@@ -1033,7 +1034,7 @@ static Paint paint_of(R *r, const char *v, const St *s, Rc bb, Mat ctm, double *
     int box;
     Mat m, B;
     if (!(g = ref(r, v)) || (strcmp(g->tag, "linearGradient") && strcmp(g->tag, "radialGradient"))) {
-      if (g && !strcmp(g->tag, "pattern")) lose(r->d, "パターン");
+      if (g && !strcmp(g->tag, "pattern")) lose(r->d, _("patterns"));
       k = strchr(v, ')');
       if (k) for (k++; *k == ' '; k++) {}
       if (k && *k && strncmp(k, "none", 4) && parse_color(k, &p.c, &a)) p.kind = PT_SOLID;
@@ -1175,10 +1176,10 @@ static void effects(R *r, El *e, Obj *o, int i) {
             known = 1;
           }
         }
-      if (!known) lose(r->d, "フィルター");
-    } else lose(r->d, "フィルター");
+      if (!known) lose(r->d, _("filters"));
+    } else lose(r->d, _("filters"));
   }
-  if (prop(r, e, "mask", t, sizeof t) && strncmp(t, "none", 4)) lose(r->d, "マスク");
+  if (prop(r, e, "mask", t, sizeof t) && strncmp(t, "none", 4)) lose(r->d, _("masks"));
 }
 static int shape_path(R *r, const El *e, Path *p) {          /* 0: not a shape */
   const char *t = e->tag, *q;
@@ -1394,7 +1395,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
     if (c) {
       o = obj_new(d, O_GROUP);
       o->clip = 1;
-      strcpy(o->name, "クリップグループ");
+      strcpy(o->name, _("Clip group"));
       at = put_node(r, dep, o);
       if (grp) {
         effects(r, e, o, at);
@@ -1445,7 +1446,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
     if ((q = get(e, "inkscape:label"))) snprintf(o->name, sizeof o->name, "%.63s", q);
     else if (!(q = get(e, "data-name")) && (q = get(e, "id"))) snprintf(o->name, sizeof o->name, "%.63s", q);
     effects(r, e, o, i);
-    if (!*o->name) strcpy(o->name, lay ? "レイヤー" : "グループ");
+    if (!*o->name) strcpy(o->name, lay ? _("Layers") : _("Layer group"));
     read_kids(r, e, &s, ctm, dep + 1);
     if (!lay && d->s.n == i + 1) node_remove(d, i);
     r->depth--;
@@ -1460,7 +1461,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
       o = obj_new(d, O_GROUP);
       i = put_node(r, dep, o);
       effects(r, e, o, i);
-      strcpy(o->name, "インスタンス");
+      strcpy(o->name, _("instances"));
       e->busy = 1;
       if (!strcmp(u->tag, "symbol")) {
         if (get(u, "viewBox")) m = mat_mul(m, viewbox(u, lattr(e, "width", 100, 100), lattr(e, "height", 100, 100)));
@@ -1515,7 +1516,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
       q = get(e, "xml:space");
       if (prop(r, e, "white-space", v, sizeof v) && !strncmp(v, "pre", 3)) q = "preserve";
       o = obj_new(d, O_GROUP);
-      strcpy(o->name, "テキスト");
+      strcpy(o->name, _("SVG text"));
       i = put_node(r, dep, o);
       effects(r, e, o, i);
       text_runs(r, e, z, ctm, dep + 1, &at, q && !strcmp(q, "preserve"), e);
@@ -1561,12 +1562,12 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
         effects(r, e, o, i);
       }
     }
-    if (!o) lose(d, "外部の画像");
+    if (!o) lose(d, _("linked pictures"));
     r->depth--;
     return;
   }
   if (!shape_path(r, e, &p)) {
-    if (!strcmp(t, "foreignObject")) lose(d, "埋め込み HTML");
+    if (!strcmp(t, "foreignObject")) lose(d, _("embedded HTML"));
     r->depth--;
     return;
   }
@@ -1589,7 +1590,7 @@ static void read_el(R *r, El *e, St s, Mat ctm, int dep) {
       });
     }
   }
-  if (get(e, "marker-end") || get(e, "marker-start")) lose(d, "マーカー");
+  if (get(e, "marker-end") || get(e, "marker-start")) lose(d, _("markers"));
   i = put_node(r, dep, o);
   effects(r, e, o, i);
   r->depth--;
@@ -1641,7 +1642,7 @@ static void read_boards(Doc *d, const El *e, Mat m) {
           x, y, x + w, y + h
         });
         if (q && *q) snprintf(b.name, sizeof b.name, "%.47s", q);
-        else snprintf(b.name, sizeof b.name, "アートボード %d", d->s.nb + 1);
+        else snprintf(b.name, sizeof b.name, _("Artboard %d"), d->s.nb + 1);
         d->s.b = xrealloc(d->s.b, sizeof(Board) * (size_t)(d->s.nb + 1));
         d->s.b[d->s.nb++] = b;
       } else if (!strcmp(e->tag, "sodipodi:namedview")) read_boards(d, e->kid, m);
@@ -1663,7 +1664,7 @@ Doc *svg_read(const char *src, size_t n, char *err, size_t cap) {
   free(copy);
   for (e = r.root->kid; e && (!e->tag || strcmp(e->tag, "svg")); e = e->next) {}
   if (!e) {
-    snprintf(err, cap, "SVG ではないか、壊れたファイルです。");
+    snprintf(err, cap, _("Not an SVG file, or damaged."));
     el_free(r.root);
     return NULL;
   }
@@ -1716,7 +1717,7 @@ Doc *svg_read(const char *src, size_t n, char *err, size_t cap) {
   /* whatever stands outside of a layer gets one */
   for (i = 0, own = 0; i < d->s.n; i = node_end(d, i)) if (d->s.v[i].d >= 1 && !own) {
       Obj *l = obj_new(d, O_LAYER);
-      strcpy(l->name, "レイヤー 1");
+      strcpy(l->name, _("Layer 1"));
       node_insert(d, i, 0, l);
       d->s.v[i].open = 1;
       own = 1;
@@ -1726,7 +1727,7 @@ Doc *svg_read(const char *src, size_t n, char *err, size_t cap) {
   layer_cur(d);
   sel_none(d);
   d->ih = -1;
-  doc_commit(d, "開く");
+  doc_commit(d, _("Open"));
   doc_saved(d);
   for (i = 0; i < r.nr; i++) {
     free(r.r[i].sel);
@@ -1796,7 +1797,7 @@ Obj *obj_image(Doc *d, Image *im, Pt at, double maxw, double maxh) {
   o->m = (Mat) {
     z, 0, 0, z, at.x - im->w * z / 2, at.y - im->h * z / 2
   };
-  strcpy(o->name, "画像");
+  strcpy(o->name, _("Picture"));
   return o;
 }
 
@@ -2136,7 +2137,7 @@ Doc *doc_open(const char *path, char *err, size_t cap) {
   Doc *d = NULL;
   Image *im;
   if (!b) {
-    snprintf(err, cap, "ファイルを読めません。");
+    snprintf(err, cap, _("Cannot read the file."));
     return NULL;
   }
   if (n > 18 && b[0] == 0x1F && b[1] == 0x8B) {            /* svgz */
@@ -2162,13 +2163,13 @@ Doc *doc_open(const char *path, char *err, size_t cap) {
       stbi_image_free(t);
     }
   }
-  if (n > 4 && (!memcmp(b, "%PDF", 4) || !memcmp(b, "%!PS", 4) || is_ext(path, "ai"))) snprintf(err, cap, "PDF / AI / EPS は読み込めません。SVG に書き出してから開いてください。");
+  if (n > 4 && (!memcmp(b, "%PDF", 4) || !memcmp(b, "%!PS", 4) || is_ext(path, "ai"))) snprintf(err, cap, _("PDF / AI / EPS files cannot be read. Export them to SVG first."));
   else if ((im = image_load(b, n))) {
     d = doc_new(im->w, im->h);
     doc_add(d, obj_image(d, im, pt(im->w / 2., im->h / 2.), im->w, im->h));
     sel_none(d);
     d->ih = -1;
-    doc_commit(d, "開く");
+    doc_commit(d, _("Open"));
     doc_saved(d);
   }
   else d = svg_read((char *)b, n, err, cap);
@@ -2182,7 +2183,7 @@ int doc_save(Doc *d, const char *path, char *err, size_t cap) {
   int ok = file_write(path, s, n);
   free(s);
   if (!ok) {
-    snprintf(err, cap, "ファイルに書き込めません。");
+    snprintf(err, cap, _("The file cannot be written."));
     return 0;
   }
   snprintf(d->path, sizeof d->path, "%s", path);
@@ -2205,7 +2206,7 @@ int doc_export(Doc *d, const char *path, int board, double scale, int clear, cha
     Rc r = d->s.b[CLAMP(board, 0, d->s.nb - 1)].r;
     uint8_t *px;
     if ((r.x1 - r.x0) * scale > 20000 || (r.y1 - r.y0) * scale > 20000 || (r.x1 - r.x0) * (r.y1 - r.y0) * scale * scale > 2e8) {
-      snprintf(err, cap, "画像が大きすぎます。倍率を下げてください。");
+      snprintf(err, cap, _("The image is too large. Lower the scale."));
       return 0;
     }
     px = render_board(d, r, scale, clear && png, &w, &h);
@@ -2213,12 +2214,12 @@ int doc_export(Doc *d, const char *path, int board, double scale, int clear, cha
     else ok = stbi_write_jpg_to_func(to_buf, &b, w, h, 4, px, 92);
     free(px);
   } else {
-    snprintf(err, cap, "この形式には書き出せません (svg、pdf、png、jpg)。");
+    snprintf(err, cap, _("This format cannot be written (svg, pdf, png, jpg)."));
     return 0;
   }
   ok = ok && b.n && file_write(path, b.p, b.n);
   free(b.p);
-  if (!ok) snprintf(err, cap, "ファイルに書き込めません。");
+  if (!ok) snprintf(err, cap, _("The file cannot be written."));
   return ok;
 }
 
@@ -2399,7 +2400,7 @@ int image_trace(Doc *d, int i, int colors, double detail) {
   for (k = 0; k < nk; k++) rank[ord[k]] = k;
   m = mat_mul(o->m, mat_scale((double)o->im->w / w, (double)o->im->h / h, pt(0, 0)));
   g = obj_new(d, O_GROUP);
-  strcpy(g->name, "画像トレース");
+  strcpy(g->name, _("Trace image"));
   g->op = o->op;
   g->mode = o->mode;
   x = node_insert(d, i + 1, dep, g);

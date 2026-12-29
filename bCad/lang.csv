@@ -1,0 +1,611 @@
+en,ja
+New,新規
+Open…,開く…
+Save,保存
+Save as…,別名で保存…
+"Import (STEP, FreeCAD, STL, OBJ, DXF)…","読み込み (STEP, FreeCAD, STL, OBJ, DXF)…"
+Export…,書き出し…
+Drawing,図面
+Quit,終了
+Undo,取り消し
+Redo,やり直し
+Delete,削除
+Parameters…,パラメーター…
+Use inches,単位をインチにする
+Density…,密度…
+Mass and size…,質量と寸法…
+Search commands…,コマンドを検索…
+Sketch,スケッチ
+Extrude,押し出し
+Revolve,回転
+Sweep,スイープ
+Loft,ロフト
+Box,直方体
+Cylinder,円柱
+Sphere,球
+Cone,円錐
+Torus,トーラス
+Hole,穴
+Thread,ねじ山
+Fillet,フィレット
+Chamfer,面取り
+Shell,シェル
+Combine,組み合わせ
+Split body,分割
+Move,移動
+Mirror,ミラー
+Linear pattern,直線パターン
+Circular pattern,円形パターン
+Work plane,作業平面
+Sheet metal,板金
+Assembly,組立
+Sheet,板
+Flange (bend),フランジ (曲げ)
+Flat pattern,展開
+Insert part…,部品を挿入…
+Mate,合わせ
+Play the motion,動きを再生
+Check for clashes,干渉を調べる
+Parts list…,部品表…
+Select,選択
+Dimension,寸法
+Annotation,注記
+Paper and views…,用紙と表示…
+Dimensions back to automatic,寸法を自動に戻す
+Export drawing…,図面を書き出す…
+Home,ホーム
+Show everything,全体を表示
+Top,上
+Front view,正面
+Right,右
+Perspective,透視投影
+Faces and edges,面とエッジ
+Faces only,面だけ
+See-through,半透明
+Wireframe,ワイヤーフレーム
+Section X,断面 X
+Section Y,断面 Y
+Section Z,断面 Z
+Reverse the section,断面の向きを反転
+Grid,グリッド
+Snap to grid,グリッドに吸着
+Origin planes,原点の平面
+Browser,ブラウザー
+Line,線
+Rectangle,長方形
+Rectangle from centre,中心矩形
+Circle,円
+Arc through 3 points,3点円弧
+Arc from centre,中心円弧
+Spline,スプライン
+Polygon,多角形
+Slot,長穴
+Sketch point,点
+Text,文字
+Trim,トリム
+Offset,オフセット
+Round corner,角丸め
+Project,投影
+Construction line,補助線
+Coincident,一致
+Make horizontal,水平
+Make vertical,垂直
+Parallel,平行
+Perpendicular,直角
+Tangent,接線
+Equal,等しい
+Concentric,同心
+Collinear,同一直線
+Midpoint,中点
+Symmetric,対称
+Fix,固定
+On the line,線上
+Finish sketch,スケッチを終了
+File,ファイル
+Edit,編集
+Create,作成
+Modify,修正
+View,表示
+Cancel,キャンセル
+Some later steps could not be rebuilt. See the red marks on the timeline,後の工程に作り直せないものがあります。タイムラインの赤い印を確認してください
+XY plane,XY 平面
+XZ plane,XZ 平面
+YZ plane,YZ 平面
+X axis,X 軸
+Y axis,Y 軸
+Z axis,Z 軸
+Face,面
+Edge,エッジ
+Region of %s,%s の領域
+%s%s%d items,%s%s%d 個
+Choose on the screen,画面で選んでください
+All,すべて
+None,なし
+Length,長さ
+Angle,角度
+Width,幅
+Height,高さ
+Diameter,直径
+Click the edges to project,投影するエッジをクリックしてください
+Radius,半径
+Other constraints already determine this dimension,この寸法は、ほかの拘束でもう決まっています
+"Already determined, or it contradicts other constraints",もう決まっているか、ほかの拘束と両立しません
+These cannot be combined with this constraint,この拘束には使えない組み合わせです
+Choose a flat face,平らな面を選んでください
+Distance (negative = other side),距離 (負で反対側)
+Open,開く
+Import,読み込み
+Insert part,部品を挿入
+Update part,部品を更新
+Save as,名前を付けて保存
+Export,書き出し
+Save part to a file,部品をファイルに保存
+Cannot open,開けません
+Cannot import,読み込めません
+Cannot save,保存できません
+Saved,保存しました
+Cannot export,書き出せません
+Exported,書き出しました
+Up one folder,上のフォルダー
+File name,ファイル名
+Untitled,名称未設定
+Save changes?,変更を保存しますか？
+"If you do not save, your changes to “",保存しないと、「
+” are lost.,」への変更は失われます。
+Don't save,保存しない
+STEP (other CAD),STEP (ほかの CAD)
+STL (3D printing),STL (3D プリント)
+"3MF (3D printing, with colours)",3MF (3D プリント、色つき)
+GLB (3D viewing),GLB (3D 表示)
+PNG image,PNG 画像
+DXF (sketch),DXF (スケッチ)
+PDF drawing,PDF 図面
+SVG drawing,SVG 図面
+DXF drawing,DXF 図面
+PNG drawing,PNG 図面
+Of:,対象:
+Of: all visible bodies,対象: 表示中のすべてのボディ
+Export now,書き出す
+Parameters,パラメーター
+"Names can be used in dimension fields, e.g. Width * 2 + 5 mm. Empty the name to delete a parameter",寸法の欄で名前を使えます。例: 幅 * 2 + 5 mm。名前を空にすると削除します
+“%s” cannot be used as a name,「%s」は名前に使えません
+%s\n   volume %s %s³   surface %s %s²,%s\n　体積 %s %s³　表面積 %s %s²
+"mass %s g (density %s g/cm³)\n   size %s × %s × %s %s\n   centre of mass %s, %s, %s%s","　質量 %s g (密度 %s g/cm³)\n　大きさ %s × %s × %s %s\n　重心 %s, %s, %s%s"
+(curved faces are approximated),(曲面は近似)
+There is no body,ボディがありません
+Total mass %s g,合計の質量 %s g
+Mass and size,質量と寸法
+Not found,見つかりません
+Parameters (%d),パラメーター (%d)
+Bodies (%d),ボディ (%d)
+Calculated up to here,ここまでを計算しています
+"The history of your work appears here. Double-click to edit, right-click for the menu",作業の履歴がここに並びます。ダブルクリックで編集、右クリックでメニュー
+Edge   length %s %s   diameter %s,エッジ　長さ %s %s　直径 %s
+Edge   length %s %s,エッジ　長さ %s %s
+Cylinder   area %s %s²   diameter %s,円筒面　面積 %s %s²　直径 %s
+Flat face   area %s %s²,平面　面積 %s %s²
+Curved face   area %s %s²,曲面　面積 %s %s²
+%s   volume %s %s³   mass %s g,%s　体積 %s %s³　質量 %s g
+2 faces   distance %s %s,2 つの面　間隔 %s %s
+2 faces   angle %s°,2 つの面　角度 %s°
+2 cylinders   distance of the axes %s %s,2 つの円筒　軸の間隔 %s %s
+Total length,長さの合計
+Total area,面積の合計
+%d selected,%d 個を選択
+There is no body to draw,図面にするボディがありません
+Choose the dimension to delete,消す寸法を選んでください
+No dimension can be made from this. Choose a point or another edge,ここからは寸法を作れません。点か、もう一つのエッジを選んでください
+Change text…,文字を変更…
+Add dimension,寸法を加える
+Add annotation,注記を加える
+Automatic,自動
+From the front,正面から
+From the right,右から
+From above,上から
+Hidden lines,隠れ線
+3D view,立体の図
+Centre lines,中心線
+Parts list,部品表
+Paper and views,用紙と表示
+Paper,用紙
+Section view,断面図
+"Scale (e.g. 1:2, empty = automatic)",尺度 (例 1:2、空は自動)
+Position of the cut (empty = middle),切る位置 (空は中央)
+Drawing title,名称
+Drawing number,図番
+Author,作成者
+Dimension: click an edge or a point,寸法: エッジか点をクリック
+"Click where the number goes, or another edge or point",数字を置く場所か、もう一つのエッジか点をクリック
+Click where the number goes,数字を置く場所をクリック
+Click where the annotation goes,注記を置く場所をクリック
+Annotation: click the edge or point it belongs to,注記: 指すエッジか点をクリック
+"Drag to move, double-click to change the text, Del to delete",ドラッグで動かす、ダブルクリックで文字を変更、Del で削除
+Drawing   %s,図面　%s
+The dimensions were changed by hand,寸法は手で直したものです
+The dimensions are automatic. Once you change them they stay as you arrange them,寸法は自動です。直すと、その並びのまま残ります
+● Dimensions that have lost their edge: %d,　　● 付け先のエッジが無くなった寸法が %d 個あります
+Cannot be made a part,部品にできません
+Updated the part,部品を更新しました
+No mate can move. Set its Motion to Turn or Slide,動く「合わせ」がありません。「動き」を「回す」か「滑らせる」にします
+Available with two or more bodies,ボディが 2 つ以上あるときに使えます
+%s and,%s と
+and %d more pairs,ほか %d 組
+Parts overlap,重なっている部品があります
+No clashes,干渉はありません
+The visible bodies do not overlap (merely touching does not count),表示中のボディどうしに重なりはありません (触れているだけのところは数えません)
+Part name,部品名
+Quantity,個数
+Each g,1 個 g
+Total g,合計 g
+Total,合計
+There is no visible body,表示中のボディがありません
+g   Equal shapes share one line. The list also appears on the drawing,g　同じ形は 1 行にまとめています。図面にも載ります
+One more of this part,同じ部品をもう一つ
+Update part from file…,部品をファイルから更新…
+Save part to a file…,部品をファイルに保存…
+Rename it…,名前の変更…
+Colour…,色…
+Hide,隠す
+Show only this,これだけを表示
+Export this body…,このボディを書き出す…
+Edit the step that made it,作った工程を編集
+Edit…,編集…
+Change plane…,平面の変更…
+Suppress (do not calculate),抑制 (計算しない)
+Move one step earlier,一つ前へ移す
+Move one step later,一つ後へ移す
+Roll back to here,ここまで巻き戻す
+Go to the end,最後まで進める
+Finish here,ここで終わる
+Construction line on / off,補助線にする / 戻す
+Sketch on this face,この面にスケッチ
+Extrude this face,この面を押し出し
+New sketch,新しいスケッチ
+This step is after the roll-back or suppressed,巻き戻しの後ろか、抑制された工程です
+These values give no valid shape,この値では形が成り立ちません
+Only a corner of 2 lines can be rounded (the radius may also be too large),丸められるのは 2 本の線の角だけです (半径が大きすぎる場合もあります)
+Cannot offset,オフセットできません
+Check the height,高さを確かめてください
+Numbers without a unit are now inches,単位のない数はインチになります
+Numbers without a unit are now mm,単位のない数は mm になります
+Density g/cm³,密度 g/cm³
+Search commands,コマンドを検索
+Delete the step on the timeline to remove a body,ボディは、タイムラインの工程を消すと無くなります
+Choose the lines to make construction lines,補助線にする線を選んでください
+Name,名前
+Body colour,ボディの色
+"It cannot move, because steps next to it use it",前後の工程に使われているので動かせません
+Snapping to the grid,グリッドに吸着します
+Not snapping to the grid,グリッドに吸着しません
+"Click to select, drag points and lines. Double-click a dimension to change it",クリックで選択、点や線をドラッグ。寸法はダブルクリックで変更
+"Click the start. Type the length, Tab for the angle, Enter to confirm",始点をクリック。長さを数字で入力、Tab で角度、Enter で確定
+"Click a corner. Type the width, Tab for the height, Enter to confirm",角をクリック。幅を数字で入力、Tab で高さ、Enter で確定
+"Click the centre. Width, Tab, height, Enter",中心をクリック。幅 Tab 高さ Enter
+Click the centre. Type the diameter and press Enter,中心をクリック。直径を数字で入力して Enter
+"Click the start, the end and a point in between",始点、終点、通る点の順にクリック
+"Click the centre, the start and the end",中心、始点、終点の順にクリック
+Click the points in order. Enter to finish,通る点を順にクリック。Enter で終わり
+Click the centre. ↑↓ change the number of sides; type the diameter and press Enter,中心をクリック。↑↓ で辺の数、直径を入力して Enter
+Click both ends of the centre line and the width. Numbers can be typed as well,中心線の両端と幅をクリック。数字でも入力できます
+Click where the point goes,点を置く場所をクリック
+Click where the text goes,文字を置く場所をクリック
+Click the parts to remove,消す部分をクリック
+Click the line to offset and type the distance,ずらす線をクリックして距離を入力
+Click a corner point and type the radius,角の点をクリックして半径を入力
+Click the edge to project,投影するエッジをクリック
+"Click a line, a circle or 2 points, then click where the number goes",線、円、2 点などをクリックし、数字を置く場所をクリック
+Constraint “%s”: click points or lines,拘束「%s」: 点や線をクリック
+Polygon with %d sides   %s,%d 角形　%s
+● Some constraints contradict each other,　　● 矛盾する拘束があります
+● Degrees of freedom left: %d,　　● 残りの自由度 %d
+● Fully constrained,　　● 完全に拘束されています
+Click a plane or a flat face to sketch on,スケッチを描く平面か、平らな面をクリック
+Start with Sketch or Box. Press S to search commands,「スケッチ」か「直方体」から始めます。S でコマンドを検索
+"Left or right drag turns, middle drag moves, the wheel zooms",左か右ドラッグで回転、中ドラッグで移動、ホイールで拡大
+Search commands (S),コマンドを検索 (S)
+Show everything (F6),全体を表示 (F6)
+Display mode,表示の切り替え
+Section,断面
+"bcad [MODEL.bcad]\nbcad --convert IN OUT...      (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\nbcad --info MODEL.bcad        volume, mass, size and errors as JSON\nbcad --refs MODEL.bcad        also the names of faces and edges (references for .bcad)\nbcad --clash MODEL.bcad       --info with the parts list and the clashes between parts\nbcad --format                 how .bcad files are written\n  --set NAME=EXPR             change a parameter before converting or printing\n  --drawing                   png and dxf as drawings with dimensions as well (svg and pdf always are)\n  --play 0..1                 put mates with a motion between their start (0) and end (1)\n  --view iso|top|front|right|back|left|bottom   the view for png\nbcad --shot OUT.png [MODEL.bcad]",bcad [模型.bcad]\nbcad --convert 入力 出力...  (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\nbcad --info 模型.bcad        体積、質量、大きさ、エラーを JSON で出力\nbcad --refs 模型.bcad        面とエッジの名前も出力 (.bcad に書く参照)\nbcad --clash 模型.bcad       --info に部品表と部品どうしの干渉を加える\nbcad --format              .bcad の書き方\n  --set 名前=式              パラメーターを変えてから変換や出力をする\n  --drawing                 png と dxf も寸法入りの図面にする (svg と pdf はいつも図面)\n  --play 0..1               「動き」のある合わせを、始まり (0) から終わり (1) の間の位置にする\n  --view iso|top|front|right|back|left|bottom   png を見る向き\nbcad --shot 画面.png [模型.bcad]
+Unknown option: %s,知らないオプションです: %s
+No file given (--help),ファイルを指定してください (--help)
+Not of the form --set NAME=EXPR: %s,--set 名前=式 の形ではありません: %s
+Out of memory,メモリーが足りません
+This does not seem to be a %s file,%s 形式のファイルではないようです
+This %s file uses a compression or feature that is not supported,この %s ファイルが使っている圧縮や機能には対応していません
+The %s file seems to be damaged,%s ファイルが壊れているようです
+Could not export,書き出せませんでした
+Cannot write %s,%s に書き込めません
+Put the axis on the plane of the profile,回転軸は輪郭と同じ平面に置いてください
+The profile crosses the axis,輪郭が回転軸をまたいでいます
+The path has a corner that is too sharp,経路の折れ角が急すぎます
+The path bends too tightly for the profile,経路の曲がりが輪郭に対してきつすぎます
+The sections at the start and end do not match on this path,この経路では始点と終点の断面が合いません
+This edge belongs to a shape that is not closed,閉じていない形のエッジです
+Edges that are partly convex and partly concave cannot be rounded,凸と凹が混ざったエッジは丸められません
+Choose edges,エッジを選んでください
+The radius is too large,半径が大きすぎます
+The chamfer is too large,面取りが大きすぎます
+No shape is possible with this radius,この半径では形を作れません
+The thickness is too large,厚みが大きすぎます
+%s refers to itself,%s が自分自身を参照しています
+Cannot read the expression: %s,式が読めません: %s
+There is no name %s,%s という名前はありません
+A bracket is not closed,括弧が閉じていません
+%sThe expression ends too early,%s式が途中で終わっています
+Division by 0,0 で割っています
+The expression is nested too deeply,式が深すぎます
+There is no value,値がありません
+This value cannot be calculated,計算できない値です
+This is not a length,長さになりません
+Operation,操作
+New body,新規ボディ
+Join,結合
+Cut,切り取り
+Intersect,交差
+Target bodies (empty = all),対象ボディ (空ならすべて)
+Profile,輪郭
+Plane,平面
+Distance,距離
+Distance on the other side,反対側の距離
+Draft angle,勾配
+Direction,方向
+One side,片側
+Two sides,両側
+Through all,貫通
+Flip,反転
+No,しない
+Yes,する
+Axis,軸
+Sketch or edges of the path,経路のスケッチかエッジ
+"Profiles (2 or more, in order)",輪郭 (2 つ以上、順に)
+Width X,幅 X
+Depth Y,奥行き Y
+Height Z,高さ Z
+Origin at,基準
+Middle point,中心
+Corner point,角
+Lower diameter,下の直径
+Upper diameter,上の直径
+Diameter of the centre,中心の直径
+Diameter of the section,断面の直径
+Depth,深さ
+Diameter of the counterbore/countersink,座ぐり・皿の直径
+Depth of the counterbore,座ぐりの深さ
+Angle of the countersink,皿の角度
+Kind,種類
+Simple,単純
+Counterbore,座ぐり
+Countersink,皿もみ
+Given,指定
+Tip,先端
+Flat tip,平ら
+"Positions (points on a face, round edges, sketches with points)",位置 (面の上の点、丸いエッジ、点のスケッチ)
+Tangent edges,接線の連続
+Follow,たどる
+Do not follow,たどらない
+Edges or faces,エッジか面
+Wall thickness,厚み
+Faces to open,開ける面
+Body (when no face is opened),ボディ (面を開けないとき)
+Tool bodies,工具のボディ
+Use up,使い切る
+Keep,残す
+Targets,対象
+Tool shapes,工具
+Resulting body,ボディの結果
+Bodies or features,ボディかフィーチャ
+Mirror plane,対称面
+Item spacing,間隔
+Number 2,個数 2
+Spacing 2,間隔 2
+Direction 2,方向 2
+Total angle,全体の角度
+"Move, rotate, scale",移動・回転・拡大
+Scale factor,倍率
+Original body,元のボディ
+Move it,動かす
+Make a copy,複製する
+Body,ボディ
+Rotation axis,回転軸
+Side to keep,残す側
+Both,両方
+Front,表
+Back,裏
+Slope,傾き
+Reference plane,基準の平面
+Axis to tilt about,傾ける軸
+Pitch,ピッチ
+How the pitch is set,ピッチの決め方
+Coarse (automatic),並目 (自動)
+Range,範囲
+Whole face,面の全長
+Given length,長さを指定
+Orientation,向き
+Right-hand,右ねじ
+Left-hand,左ねじ
+Shown as,表し方
+Real shape,形を作る
+Name only,名前だけ
+Cylindrical face,円筒の面
+Sheet metal plate,板金の板
+Sheet thickness,板厚
+Inner radius,内側の半径
+Width (to bend a line into a sheet),幅 (線を曲げ板にするとき)
+Side of the thickness,厚みの向き
+Closed profile or sketch with a chain of lines,閉じた輪郭か、折れ線のスケッチ
+Bend angle,曲げ角度
+Gap at the start,始まりの余白
+Gap at the end,終わりの余白
+How the length is measured,長さの測り方
+Outer size,外側の寸法
+From the bend,曲げから先
+Edges at the rim of the sheet (to bend),板の縁のエッジ (曲げる側)
+Flat pattern of sheet metal,板金の展開
+K factor,K 係数
+Result,結果
+Replace by the flat shape,展開した形に置き換える
+Flat face that stays,動かさない平らな面
+Part,部品
+Parameters (e.g. Width=100; Height=20),パラメーター (例: 幅=100; 高さ=20)
+Rotation X,回転 X
+Rotation Y,回転 Y
+Rotation Z,回転 Z
+Clearance,すきま
+Shift X,ずらす X
+Shift Y,ずらす Y
+Start of the motion,動きの始まり
+End of the motion,動きの終わり
+Face to face,向かい合わせ
+Same direction,同じ向き
+Motion,動き
+Fixed,固定
+Turn,回す
+Slide along,滑らせる
+Face or edge that moves,動かす側の面・エッジ
+"Face, edge, plane or axis to meet",合わせる相手の面・エッジ・平面・軸
+Imported shape,読み込んだ形
+Body%d,ボディ%d
+The flat face of the profile was not found,輪郭の平らな面が見つかりません
+The sketch of the profile was not found,輪郭のスケッチが見つかりません
+The selected profile no longer exists,選んだ輪郭がなくなりました
+There is no closed profile,閉じた輪郭がありません
+Choose a profile,輪郭を選んでください
+The path is not connected,経路がつながっていません
+Choose a path,経路を選んでください
+The shape could not be closed. Change the dimensions slightly,形を閉じられませんでした。寸法を少し変えてください
+It touches no body,どのボディにも当たっていません
+Threads can be made on cylindrical faces,ねじ山は円筒の面に作れます
+A pitch of %g is too large for this diameter,この太さにはピッチ %g が大きすぎます
+The length must be greater than 0,長さは 0 より大きくしてください
+Too short for a thread,ねじ山には短すぎます
+Too many turns,ねじ山が多すぎます
+Choose a straight edge at the rim of the sheet,板の縁のまっすぐなエッジを選んでください
+The angle can be up to 180 and the bend radius must be greater than 0,角度は 180 まで、曲げ半径は 0 より大きくしてください
+The length is shorter than the bend,長さが曲げの大きさより短くなっています
+The gaps are longer than the edge,余白がエッジより長くなっています
+No bend is connected to this face,この面につながる曲げがありません
+The flat shape could not be closed,展開した形を閉じられませんでした
+t%.4g  bends: %d,t%.4g  曲げ %d
+The part has no parameter %.40s,部品に %.40s というパラメーターはありません
+%.40s in the part: %.90s,部品の中の %.40s: %.90s
+The part has no solid,部品に立体がありません
+Write parameters as NAME=VALUE;,パラメーターは 名前=値; の形で書いてください
+Choose what it is to meet,合わせる相手を選んでください
+Choose the face or edge that moves,動かす側の面かエッジを選んでください
+"The faces or edges to mate were not found (planes, cylinders, circles and lines can be used)",合わせる面やエッジが見つかりません (平面、円筒、円、直線が使えます)
+These 2 are already connected,この 2 つはすでにつながっています
+The moving side is already fixed to the origin. Swap the two,動かす側はすでに原点に固定されています。左右を入れ替えてください
+Cannot read the part file %.100s,部品のファイル %.100s を読めません
+The model of the part is missing%.0s,部品のモデルがありません%.0s
+The plane of the sketch was not found,スケッチの平面が見つかりません
+Dimension: %s,寸法: %s
+Constraints contradict each other (%d),拘束が矛盾しています (%d)
+The distance is 0,距離が 0 です
+The draft angle is too large,勾配が大きすぎます
+Choose the axis,回転軸を選んでください
+The angle can be up to 360,角度は 360 までです
+This profile cannot be revolved,回転できない輪郭です
+The plane of the profile is parallel to the start of the path,輪郭の平面が経路の始まりと平行です
+Cannot sweep,スイープできません
+Choose 2 or more profiles,輪郭を 2 つ以上選んでください
+These profiles cannot be lofted,この輪郭の組ではロフトできません
+The plane was not found,平面が見つかりません
+Sizes must be greater than 0,大きさは 0 より大きくしてください
+The section is larger than the centre,断面が中心より大きくなっています
+The sketch of the positions was not found,位置のスケッチが見つかりません
+The positions of the holes were not found,穴の位置が見つかりません
+Choose the positions of the holes,穴の位置を選んでください
+The selected edges no longer exist,選んだエッジがなくなりました
+This shape gives no closed result. Change the radius,この形では閉じた結果になりません。半径を変えてください
+The thickness must be greater than 0,厚みは 0 より大きくしてください
+The selected faces no longer exist,選んだ面がなくなりました
+"Choose faces to open, or a body",開ける面かボディを選んでください
+Choose the target body,対象のボディを選んでください
+Nothing would be left,何も残りません
+Choose the tool bodies,工具のボディを選んでください
+Choose the mirror plane,対称面を選んでください
+Choose the direction,方向を選んでください
+Choose an axis,軸を選んでください
+Choose direction 2,方向 2 を選んでください
+The number can be from 1 to 1000,個数は 1 から 1000 までです
+%s cannot be repeated,%sは繰り返せません
+This feature,そのフィーチャ
+The original body was not found,元のボディが見つかりません
+Choose the original body or feature,元のボディかフィーチャを選んでください
+The scale must be greater than 0,倍率は 0 より大きくしてください
+The rotation axis was not found,回転軸が見つかりません
+Choose a body,ボディを選んでください
+Choose the plane to split with,分割する平面を選んでください
+The plane does not cross the body,平面がボディを横切っていません
+Choose the reference plane,基準の平面を選んでください
+The axis to tilt about was not found,傾ける軸が見つかりません
+The cylindrical face was not found,円筒の面が見つかりません
+Choose a cylindrical face,円筒の面を選んでください
+Sheet thickness and bend radius must be greater than 0,板厚と曲げ半径は 0 より大きくしてください
+The width must be greater than 0,幅は 0 より大きくしてください
+The bends do not fit into the lines,曲げが線の長さに入りません
+Choose the edges at the rim of the sheet,板の縁のエッジを選んでください
+Choose the flat face that stays,動かさない平らな面を選んでください
+The K factor can be from 0 to 1,K 係数は 0 から 1 までです
+The shape is not closed (open edges: %d). It can only be shown and exported,閉じていない形です (開いたエッジ %d)。表示と書き出しだけに使えます
+Line %d: %s,%d 行目: %s
+Not a bCad file,bCad のファイルではありません
+This file was made by a newer bCad,新しい版の bCad のファイルです
+This word cannot be used in a drawing: %.40s,図面で使えない言葉です: %.40s
+A dimension refers to an edge or a point,寸法の相手は edge か point です
+drawing has no %.40s,drawing に %.40s はありません
+This parameter name cannot be used: %.40s,使えないパラメーター名です: %.40s
+Unknown word: %.40s,知らない言葉です: %.40s
+Numbers go from 1 to 1048575,番号は 1 から 1048575 までです
+The number %u is used twice,番号 %u が重なっています
+The number of a vertex is out of range,頂点の番号が範囲の外です
+The number of a face is out of range,面の番号が範囲の外です
+The items of constraint %s do not match,%s 拘束の相手が合いません
+%s must be one of %s,%s は %s のどれかです
+%s cannot use this reference: %.40s,%s には使えない参照です: %.40s
+Unknown constraint: %.40s,知らない拘束です: %.40s
+%s does not exist yet,%s はまだありません
+The dimension has no value,寸法の値がありません
+Unknown word in a sketch: %.40s,スケッチの中で知らない言葉です: %.40s
+Point %d does not exist yet,点 %d はまだありません
+%s has too few points,%s の点が足りません
+%s has no size,%s の大きさがありません
+%s has no %.40s,%s に %.40s はありません
+The file is empty,空のファイルです
+end is missing,end がありません
+Cannot open %s,%s を開けません
+depth %s,深さ %s
+counterbore Ø%s,座ぐり Ø%s
+countersink Ø%s,皿 Ø%s
+length %s,長さ %s
+(tap drill Ø%s%.40s),(下穴 Ø%s%.40s)
+Untitled drawing,無題
+Date,日付
+Drawing scale,尺度
+Mass (%g g/cm³),質量 (%g g/cm³)
+Unit,単位
+sheet t%s,板厚 t%s
+No.,番号
+Mass g,質量 g
+There is no sketch to export,書き出すスケッチがありません
+There is no body to export,書き出すボディがありません
+These can be written: step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad,書き出せるのは step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad です
+Finely divided bodies written as triangles (STEP AP242) instead of faces: %d,細かい %d 個は、面ではなく三角形の集まり (STEP AP242) で書き出しました
+Not a STEP file,STEP のファイルではありません
+No solid was found,立体が見つかりません
+Faces that could not be read: %d,読めない面が %d 枚ありました
+Not a FreeCAD file,FreeCAD のファイルではありません
+The shape data could not be read,形状のデータを読めませんでした
+%sParts that could not be read: %d,%s読めない部品が %d 個ありました
+.,。
+"%sObjects hidden in FreeCAD, not read: %d",%sFreeCAD で隠してある %d 個は読み込んでいません
+"Hidden objects, not read: %u",隠してある %u 個は読み込んでいません
+"Objects that are not faces, such as curves and text, not read: %u",曲線や文字など、面でない %u 個は読み込んでいません
+Subdivisions not applied: %u,%u 個の細分割は適用していません
+Left out because there are too many: %d,多すぎるため %d 個を省きました
+"No lines, circles, arcs or polylines were found",線、円、円弧、ポリラインが見つかりません
+No BRep solid was found,BRep の立体が見つかりません
+These can be read: bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf,読み込めるのは bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf です
+No shape was found,形が見つかりません
+Rotation,回転

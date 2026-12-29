@@ -15,7 +15,7 @@ An image editor in C on [luna-ui](../luna-ui). macOS / Windows / Linux / web (WA
 
 ## Features
 
-The interface is in Japanese; menu names are given in parentheses.
+The interface is in English or Japanese, whichever your system uses; `LUNA_LANG=en` or `LUNA_LANG=ja` chooses one (texts: `lang.csv`). Menu names in parentheses are those of the Japanese interface.
 
 - **Layers**: 27 blend modes plus Pass Through for groups, opacity, groups, clipping, masks, locks, 5 effects (shadow, glow, inner shadow, color, stroke)
 - **Adjustment layers**: levels, curves, hue/saturation, color balance, black and white, exposure and more. The values can be changed later

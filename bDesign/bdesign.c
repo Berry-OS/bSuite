@@ -16,12 +16,13 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
 #include "bd.h"
 #include <stdarg.h>
 #include <time.h>
 #undef T
 
-#define T(ja, en) (ed->lang ? (en) : (ja))
+#define T(s) lang_tr(s)
 enum { D_NONE, D_MOVE, D_RESIZE, D_ROTATE, D_MARQUEE, D_CREATE, D_TEXT, D_PAN, D_GUIDE, D_PEN, D_POINT, D_CONTENT, D_CELLS };
 enum { H_NONE, H_NW, H_N, H_NE, H_E, H_SE, H_S, H_SW, H_W, H_ROT, H_IN, H_OUT };
 static const double hx[9] = {0, 0, .5, 1, 1, 1, .5, 0, 0}, hy[9] = {0, 0, 0, 0, .5, 1, 1, 1, .5};
@@ -110,7 +111,7 @@ static int history(BdEd *ed, int dir) {
   ed->point = -1;
   ed->pen_item = 0;
   refresh(ed);
-  bd_ed_status(ed, 0, "%s: %s", dir < 0 ? T("取り消し", "Undo") : T("やり直し", "Redo"), ed->undo[i].label);
+  bd_ed_status(ed, 0, "%s: %s", dir < 0 ? T("Undo") : T("Redo"), ed->undo[i].label);
   return 1;
 }
 
@@ -469,7 +470,7 @@ static int c_ruby(BdEd *ed, const BdArgs *a) {
   int x, y, i;
   char t[128];
   if (!ruby_range(ed, &x, &y)) {
-    bd_ed_status(ed, 1, "%s", T("ルビを振る文字を 1 段落の中で選択してください", "Select the characters for the ruby inside one paragraph"));
+    bd_ed_status(ed, 1, "%s", T("Select the characters for the ruby inside one paragraph"));
     return 0;
   }
   if (!bd_arg(a, "s", t, sizeof t)) {
@@ -518,7 +519,7 @@ void bd_ed_insert_text(BdEd *ed, const char *u) {
   if (ed->cell_to) bd_cmd(ed, "edit.delete", "");
   ed->cell_to = 0;
   bd_ed_begin(ed);
-  if (insert_text(ed, u)) bd_ed_commit(ed, T("入力", "Typing"), strchr(u, '\n') ? NULL : "type");
+  if (insert_text(ed, u)) bd_ed_commit(ed, T("Typing"), strchr(u, '\n') ? NULL : "type");
   else bd_ed_rollback(ed);
   ed->typing_ca = -1;
 }
@@ -606,7 +607,7 @@ static int c_placeholder(BdEd *ed, const BdArgs *a) {
   BdStory *s = bd_story(ed->doc, t->story);
   BdCAttr ca;
   bd_cattr_resolve(ed->doc, s->c[s->n - 1].ca, s->c[s->n - 1].pa, &ca);
-  int jp = !ed->lang || strstr(ca.family, "JP") || s->vertical, k = 0;
+  int jp = lang_is_ja() || strstr(ca.family, "JP") || s->vertical, k = 0;
   for (int i = 0; i < 400; i++) {
     const BdLayout *l = bd_compose(ed->comp, ed->doc, s->id, 0);
     if (l->overset >= 0) {
@@ -909,7 +910,7 @@ static int place_cells(BdEd *ed, const char *u) {             /* a CSV or TSV fi
     bd_ed_end_text(ed);
     ed->tool = BD_T_SELECT;
     r = 1;
-  } else bd_ed_status(ed, 1, "%s", T("表にできない大きさです", "Too large for a table"));
+  } else bd_ed_status(ed, 1, "%s", T("Too large for a table"));
   for (int i = 0; i < rows * cols; i++) free(v[i]);
   free(v);
   return r;
@@ -918,7 +919,7 @@ static int c_table_from_text(BdEd *ed, const BdArgs *a) {    /* paragraphs becom
   BdItem *f = sel_text(ed);
   (void)a;
   if (!f || f->table || f->next || f->prev) {
-    bd_ed_status(ed, 1, "%s", T("連結していないテキスト枠を選択してください", "Select a text frame that is not threaded"));
+    bd_ed_status(ed, 1, "%s", T("Select a text frame that is not threaded"));
     return 0;
   }
   BdStory *s = bd_story(ed->doc, f->story);
@@ -1209,7 +1210,7 @@ static int c_copy(BdEd *ed, const BdArgs *a) {
   free(ed->clip_text);
   ed->clip_text = bd_strdup(t);
   if (ed->set_clipboard) ed->set_clipboard(t);
-  bd_ed_status(ed, 0, T("%d 個のオブジェクトをコピーしました", "Copied %d object(s)"), ed->nsel);
+  bd_ed_status(ed, 0, T("Copied %d object(s)"), ed->nsel);
   return 1;
 }
 static int c_delete(BdEd *ed, const BdArgs *a) {
@@ -1772,7 +1773,7 @@ static int c_color(BdEd *ed, const BdArgs *a) {             /* t=fill|stroke|tex
     const char *s = h[0] == '#' ? h + 1 : h;
     unsigned long v = strtoul(s, &e, 16);
     if (strlen(s) != 6 || *e) {
-      bd_ed_status(ed, 1, T("色は RRGGBB で入力してください", "Type a colour as RRGGBB"));
+      bd_ed_status(ed, 1, T("Type a colour as RRGGBB"));
       return 0;
     }
     float f[4] = {(float)(v >> 16 & 255) / 255, (float)(v >> 8 & 255) / 255, (float)(v & 255) / 255, 0};
@@ -1798,7 +1799,7 @@ static int c_swatch_new(BdEd *ed, const BdArgs *a) {        /* c=/m=/y=/k= in %,
   BdSwatch *s;
   float f[4] = {0};
   if (bd_arg(a, "grad", g, sizeof g)) {
-    s = bd_swatch_add(ed->doc, *n ? n : T("新規グラデーション", "New gradient"), !strcmp(g, "radial") ? BD_SW_RADIAL : BD_SW_LINEAR, NULL);
+    s = bd_swatch_add(ed->doc, *n ? n : T("New gradient"), !strcmp(g, "radial") ? BD_SW_RADIAL : BD_SW_LINEAR, NULL);
     s->nstop = 2;
     int sid = s->id;
     int ids[2] = {bd_arg_int(a, "from", BD_SW_PAPER), bd_arg_int(a, "to", BD_SW_BLACK)};
@@ -1916,10 +1917,10 @@ static int c_style_new(BdEd *ed, const BdArgs *a) {
   int para = bd_arg_int(a, "para", 1);
   BdCAttr ca;
   BdPAttr pa;
-  if (!bd_arg(a, "name", n, sizeof n) || !*n) snprintf(n, sizeof n, "%s %d", para ? T("段落スタイル", "Paragraph Style") : T("文字スタイル", "Character Style"), (para ? d->npstyle : d->ncstyle + 1));
+  if (!bd_arg(a, "name", n, sizeof n) || !*n) snprintf(n, sizeof n, "%s %d", para ? T("Paragraph Style") : T("Character Style"), (para ? d->npstyle : d->ncstyle + 1));
   bd_ed_text_attrs(ed, &ca, &pa);
   for (int i = 0; i < (para ? d->npstyle : d->ncstyle); i++) if (!strcmp(para ? d->pstyle[i].name : d->cstyle[i].name, n)) {
-      bd_ed_status(ed, 1, T("同じ名前のスタイルがあります", "A style with this name exists"));
+      bd_ed_status(ed, 1, T("A style with this name exists"));
       return 0;
     }
   if (para) {
@@ -2138,7 +2139,7 @@ static int c_layer_new(BdEd *ed, const BdArgs *a) {
   BD_NEED(d->layer, d->clayer, d->nlayer + 1);
   BdLayer *l = &d->layer[d->nlayer];
   memset(l, 0, sizeof *l);
-  if (!bd_arg(a, "name", n, sizeof n)) snprintf(n, sizeof n, T("レイヤー %d", "Layer %d"), d->nlayer + 1);
+  if (!bd_arg(a, "name", n, sizeof n)) snprintf(n, sizeof n, T("Layer %d"), d->nlayer + 1);
   l->id = d->next_id++;
   l->visible = 1;
   l->color = col[d->nlayer % 6];
@@ -2263,7 +2264,13 @@ static int c_actual(BdEd *ed, const BdArgs *a) {
   return c_zoom(ed, &b);
 }
 #define TOGGLE(fn, field) static int fn(BdEd *ed, const BdArgs *a) { (void)a; ed->field = !ed->field; ed->rev++; return 0; }
-TOGGLE(c_v_guides, show_guides) TOGGLE(c_v_grid, show_grid) TOGGLE(c_v_edges, show_edges) TOGGLE(c_v_rulers, show_rulers) TOGGLE(c_v_snap, snap) TOGGLE(c_v_preview, preview) TOGGLE(c_lang, lang)
+TOGGLE(c_v_guides, show_guides) TOGGLE(c_v_grid, show_grid) TOGGLE(c_v_edges, show_edges) TOGGLE(c_v_rulers, show_rulers) TOGGLE(c_v_snap, snap) TOGGLE(c_v_preview, preview)
+static int c_lang(BdEd *ed, const BdArgs *a) {
+  (void)a;
+  luna_lang_set(lang_is_ja() ? "en" : "ja");
+  ed->rev++;
+  return 0;
+}
 static int c_unit(BdEd *ed, const BdArgs *a) {
   ed->unit = BD_CLAMP(bd_arg_int(a, "u", (ed->unit + 1) % BD_U_COUNT), 0, BD_U_COUNT - 1);
   ed->rev++;
@@ -2334,7 +2341,7 @@ static int find_next(BdEd *ed, const uint32_t *w, int n, int cs) {
             return 1;
           }
     }
-  bd_ed_status(ed, 1, T("見つかりませんでした", "Not found"));
+  bd_ed_status(ed, 1, T("Not found"));
   return 0;
 }
 static int c_find(BdEd *ed, const BdArgs *a) {
@@ -2373,7 +2380,7 @@ static int c_replace(BdEd *ed, const BdArgs *a) {
         done++;
       }
   }
-  bd_ed_status(ed, 0, T("%d 件を置換しました", "Replaced %d"), done);
+  bd_ed_status(ed, 0, T("Replaced %d"), done);
   return done > 0;
 }
 
@@ -2396,12 +2403,12 @@ int bd_preflight(BdEd *ed, BdProblem *o, int cap) {
       if (seen) continue;
       bd_copy(told[nt++], sizeof told[0], a.family);
       BdItem *it = bd_item(d, h);
-      ADD(BD_P_FONT, it, T("フォント「%s」がないため代わりのフォントで表示しています", "Font \"%s\" is missing and replaced"), a.family);
+      ADD(BD_P_FONT, it, T("Font \"%s\" is missing and replaced"), a.family);
     }
     if (!h || !l || l->overset < 0 || l->overset >= d->story[i].n - 1) continue;
     BdItem *it = bd_item(d, h);
     for (int g = 0; it->next && g < d->nitem; g++) it = bd_item(d, it->next);
-    ADD(BD_P_OVERSET, it, T("テキストがあふれています (%d 文字)", "Overset text (%d characters)"), d->story[i].n - 1 - l->overset);
+    ADD(BD_P_OVERSET, it, T("Overset text (%d characters)"), d->story[i].n - 1 - l->overset);
   }
   for (int i = 0; i < d->nitem; i++) {
     BdItem *it = &d->item[i];
@@ -2410,12 +2417,12 @@ int bd_preflight(BdEd *ed, BdProblem *o, int cap) {
     if (it->hidden || it->table) continue;
     if (it->content == BD_C_IMAGE) {
       BdImage *im = bd_image(d, it->image);
-      if (!im || !bd_blob_decode(im->blob)) ADD(BD_P_MISSING, it, "%s", T("画像が配置されていません", "Empty picture frame"));
-      else if (72 / it->img_s < 200) ADD(BD_P_LOWRES, it, T("画像の解像度が低めです (%d ppi)", "Low picture resolution (%d ppi)"), (int)(72 / it->img_s));
+      if (!im || !bd_blob_decode(im->blob)) ADD(BD_P_MISSING, it, "%s", T("Empty picture frame"));
+      else if (72 / it->img_s < 200) ADD(BD_P_LOWRES, it, T("Low picture resolution (%d ppi)"), (int)(72 / it->img_s));
     }
     bd_item_bounds(it, &r);
     double b = d->bleed + 1;
-    if (pi >= 0 && !d->facing && (r.x > d->w + b || r.y > d->h + b || r.x + r.w < -b || r.y + r.h < -b)) ADD(BD_P_OUTSIDE, it, "%s", T("ページの外にあります", "Outside the page"));
+    if (pi >= 0 && !d->facing && (r.x > d->w + b || r.y > d->h + b || r.x + r.w < -b || r.y + r.h < -b)) ADD(BD_P_OUTSIDE, it, "%s", T("Outside the page"));
   }
 #undef ADD
   return n;
@@ -2461,38 +2468,37 @@ int bd_ed_open_memory(BdEd *ed, const void *data, size_t n, const char *name) {
   char err[120] = "IDML";
   static const uint8_t indd[] = {0x06, 0x06, 0xED, 0xF5, 0xD8, 0x1D, 0x46, 0xE5};
   if (n > 16 && !memcmp(data, indd, sizeof indd)) {
-    bd_ed_status(ed, 1, "%s", T("INDD は非公開の形式なので読めません。InDesign で IDML に書き出してから開いてください", "INDD is a closed format. Export the file as IDML from InDesign and open that"));
+    bd_ed_status(ed, 1, "%s", T("INDD is a closed format. Export the file as IDML from InDesign and open that"));
     return 0;
   }
   int idml = bd_is_idml(data, n), lost = 0;
   BdDoc *d = idml ? bd_idml_load(data, n, name, &lost) : bd_doc_load(data, n, err, sizeof err);
   if (!d) {
-    bd_ed_status(ed, 1, T("開けません: %s", "Cannot open: %s"), err);
+    bd_ed_status(ed, 1, T("Cannot open: %s"), err);
     return 0;
   }
   if (idml) {                                                            /* saving goes to a file of our own */
-    static const char *const ja[] = {"見つからない画像", "入れ子のオブジェクト", "脚注・注釈", "描画モードなどの効果", "回転・反転した画像", "枠をまたぐ表", "ページごとの寸法", "親ページの親", "7 色以上のグラデーション", "壊れた部分"};
     static const char *const en[] = {"missing pictures", "nested objects", "notes", "blend modes and effects", "turned pictures", "tables across frames", "different page sizes", "parents of parents", "gradients of 7 or more colours", "damaged parts"};
     char l[400] = "";
     for (int i = 0; i < 10; i++) if (lost >> i & 1) {
-        if (l[0]) strcat(l, T("、", ", "));
-        strcat(l, (ed->lang ? en : ja)[i]);
+        if (l[0]) strcat(l, T(", "));
+        strcat(l, T(en[i]));
       }
     bd_ed_set_doc(ed, d, "");
     ed->dirty = 1;
-    if (l[0]) bd_ed_status(ed, 1, T("%s を取り込みました。再現できないもの: %s", "Imported %s. Not reproduced: %s"), base_name(name), l);
-    else bd_ed_status(ed, 0, T("%s を取り込みました", "Imported %s"), base_name(name));
+    if (l[0]) bd_ed_status(ed, 1, T("Imported %s. Not reproduced: %s"), base_name(name), l);
+    else bd_ed_status(ed, 0, T("Imported %s"), base_name(name));
     return 1;
   }
   bd_ed_set_doc(ed, d, name);
-  bd_ed_status(ed, 0, T("%s を開きました", "Opened %s"), base_name(name));
+  bd_ed_status(ed, 0, T("Opened %s"), base_name(name));
   return 1;
 }
 int bd_ed_open(BdEd *ed, const char *path) {
   size_t n;
   uint8_t *d = bd_read_file(path, &n);
   if (!d) {
-    bd_ed_status(ed, 1, T("%s を読めません", "Cannot read %s"), path);
+    bd_ed_status(ed, 1, T("Cannot read %s"), path);
     return 0;
   }
   int r = bd_ed_open_memory(ed, d, n, path);
@@ -2503,8 +2509,8 @@ static int put_file(BdEd *ed, const char *path, const void *data, size_t n) {
   int ok = 1;
   if (ed->save_bytes) ed->save_bytes(ed, base_name(path), data, n);
   else ok = bd_write_file(path, data, n);
-  if (ok) bd_ed_status(ed, 0, T("%s を保存しました", "Saved %s"), base_name(path));
-  else bd_ed_status(ed, 1, T("%s に書き込めません", "Cannot write %s"), path);
+  if (ok) bd_ed_status(ed, 0, T("Saved %s"), base_name(path));
+  else bd_ed_status(ed, 1, T("Cannot write %s"), path);
   return ok;
 }
 int bd_ed_save(BdEd *ed, const char *path) {
@@ -2525,7 +2531,7 @@ int bd_ed_place_image(BdEd *ed, const char *name, const void *data, size_t n, co
   int im = bd_image_add(d, base_name(name), data, n);
   if (!im) {
     bd_ed_rollback(ed);
-    bd_ed_status(ed, 1, T("%s は対応していない画像です", "%s is not a supported picture"), base_name(name));
+    bd_ed_status(ed, 1, T("%s is not a supported picture"), base_name(name));
     return 0;
   }
   BdItem *it = ed->nsel == 1 ? bd_item(d, ed->sel[0]) : NULL;
@@ -2556,19 +2562,19 @@ int bd_ed_place_image(BdEd *ed, const char *name, const void *data, size_t n, co
   ed->text_item = 0;
   sel_put(ed, id);
   ed->tool = BD_T_SELECT;
-  bd_ed_commit(ed, T("画像を配置", "Place picture"), NULL);
-  bd_ed_status(ed, 0, T("%s を配置しました", "Placed %s"), base_name(name));
+  bd_ed_commit(ed, T("Place picture"), NULL);
+  bd_ed_status(ed, 0, T("Placed %s"), base_name(name));
   return 1;
 }
 static int set_profile(BdEd *ed, const uint8_t *data, size_t n) {
   bd_ed_begin(ed);
   if (!bd_doc_profile(ed->doc, data, n)) {
     bd_ed_rollback(ed);
-    bd_ed_status(ed, 1, "%s", T("CMYK の印刷用プロファイルではありません", "This is not a CMYK printing profile"));
+    bd_ed_status(ed, 1, "%s", T("This is not a CMYK printing profile"));
     return 0;
   }
-  bd_ed_commit(ed, data ? T("印刷プロファイル", "Printing profile") : T("プロファイルを外す", "Remove profile"), NULL);
-  if (data) bd_ed_status(ed, 0, T("CMYK を「%s」で表示・書き出しします", "CMYK is shown and exported with \"%s\""), bd_profile_name(ed->doc));
+  bd_ed_commit(ed, data ? T("Printing profile") : T("Remove profile"), NULL);
+  if (data) bd_ed_status(ed, 0, T("CMYK is shown and exported with \"%s\""), bd_profile_name(ed->doc));
   return 1;
 }
 static int c_icc(BdEd *ed, const BdArgs *a) {
@@ -2586,15 +2592,15 @@ int bd_ed_drop(BdEd *ed, const char *name, uint8_t *data, size_t n, const BdPt *
   else if (n > 4 && (!memcmp(data, "\0\1\0\0", 4) || !memcmp(data, "OTTO", 4) || !memcmp(data, "ttcf", 4) || !memcmp(data, "true", 4))) {
     r = bd_font_add_memory(data, n, fam, sizeof fam);
     data = NULL;
-    if (r) bd_ed_status(ed, 0, T("フォント「%s」を追加しました", "Added font \"%s\""), fam);
-    else bd_ed_status(ed, 1, "%s", T("フォントを読めません", "Cannot read this font"));
+    if (r) bd_ed_status(ed, 0, T("Added font \"%s\""), fam);
+    else bd_ed_status(ed, 1, "%s", T("Cannot read this font"));
   } else if (n > 128 && !memcmp(data + 36, "acsp", 4)) r = set_profile(ed, data, n);
   else {
     const char *e = strrchr(name, '.');
     if (e && (!strcmp(e, ".csv") || !strcmp(e, ".tsv"))) {
       bd_ed_begin(ed);
       r = place_cells(ed, (char *)data);
-      if (r) bd_ed_commit(ed, T("表を配置", "Place table"), NULL);
+      if (r) bd_ed_commit(ed, T("Place table"), NULL);
       else bd_ed_rollback(ed);
     } else if (e && (!strcmp(e, ".txt") || !strcmp(e, ".md"))) {
       char *u = (char *)data;
@@ -2616,7 +2622,7 @@ int bd_ed_drop(BdEd *ed, const char *name, uint8_t *data, size_t n, const BdPt *
         ed->nsel = 0;
         sel_put(ed, id);
       }
-      bd_ed_commit(ed, T("テキストを配置", "Place text"), NULL);
+      bd_ed_commit(ed, T("Place text"), NULL);
       r = 1;
     } else r = bd_ed_place_image(ed, name, data, n, at);
   }
@@ -2652,7 +2658,7 @@ static int c_new(BdEd *ed, const BdArgs *a) {
   BdDocSetup s = {.w = bd_arg_num(a, "w", 595.276), .h = bd_arg_num(a, "h", 841.89), .m_t = bd_arg_num(a, "m_t", 42.5197), .m_b = bd_arg_num(a, "m_b", 42.5197), .m_in = bd_arg_num(a, "m_in", 42.5197), .m_out = bd_arg_num(a, "m_out", 42.5197), .bleed = bd_arg_num(a, "bleed", 8.50394), .gutter = bd_arg_num(a, "gutter", 14.1732), .cols = bd_arg_int(a, "cols", 1), .pages = bd_arg_int(a, "pages", 1), .facing = bd_arg_int(a, "facing", 0), .rtl = bd_arg_int(a, "rtl", 0)};
   BdDoc *d = bd_doc_new(&s);
   bd_arg(a, "title", d->title, sizeof d->title);
-  if (!d->title[0]) bd_copy(d->title, sizeof d->title, T("名称未設定", "Untitled"));
+  if (!d->title[0]) bd_copy(d->title, sizeof d->title, T("Untitled"));
   bd_ed_set_doc(ed, d, "");
   return 0;
 }
@@ -2665,7 +2671,7 @@ static int c_place(BdEd *ed, const BdArgs *a) {
   }
   uint8_t *d = bd_read_file(p, &n);
   if (!d) {
-    bd_ed_status(ed, 1, T("%s を読めません", "Cannot read %s"), p);
+    bd_ed_status(ed, 1, T("Cannot read %s"), p);
     return -2;
   }
   return bd_ed_drop(ed, p, d, n, NULL) ? 0 : -2;
@@ -2680,7 +2686,7 @@ static int c_pdf(BdEd *ed, const BdArgs *a) {
   BdPdfOpt o = {bd_arg_int(a, "marks", 0), bd_arg_int(a, "bleed", 0), bd_arg_int(a, "from", 1) - 1, bd_arg_int(a, "to", ed->doc->npage) - 1, bd_arg_int(a, "x", 0), bd_arg_int(a, "cmyk", 0)};
   int tr = o.x == 1 ? bd_pdf_transparent(ed->doc, o.from, o.to) : 0;
   if (tr) {
-    bd_ed_status(ed, 1, T("%d ページに透明効果(不透明度・影・透過画像)があるため PDF/X-1a にできません。PDF/X-4 を使ってください", "Page %d has transparency (opacity, shadow or a transparent picture), which PDF/X-1a forbids. Use PDF/X-4"), tr);
+    bd_ed_status(ed, 1, T("Page %d has transparency (opacity, shadow or a transparent picture), which PDF/X-1a forbids. Use PDF/X-4"), tr);
     return -2;
   }
   size_t n;
@@ -2735,7 +2741,7 @@ static int c_font_add(BdEd *ed, const BdArgs *a) {
     return 0;
   }
   if (!bd_font_add_file(p, f, sizeof f)) return -2;
-  bd_ed_status(ed, 0, T("フォント「%s」を追加しました", "Added font \"%s\""), f);
+  bd_ed_status(ed, 0, T("Added font \"%s\""), f);
   return 0;
 }
 #define UI(fn, name) static int fn(BdEd *ed, const BdArgs *a) { (void)a; if (ed->ui) ed->ui(ed, name); return 0; }
@@ -2745,40 +2751,40 @@ UI(c_ui_saveas, "file.save_as") UI(c_ui_setup, "doc.setup") UI(c_ui_find, "edit.
 #define S BD_CF_SEL
 #define M BD_CF_MERGE
 const BdCommand bd_commands[] = {
-  {"file.new", "新規ドキュメント…", "New Document…", "Ctrl+N", 0, c_new}, {"file.open", "開く…", "Open…", "Ctrl+O", 0, c_open},
-  {"file.save", "保存", "Save", "Ctrl+S", 0, c_save}, {"file.save_as", "別名で保存…", "Save As…", "Ctrl+Shift+S", 0, c_ui_saveas},
-  {"file.place", "配置(画像・テキスト・フォント)…", "Place Picture, Text or Font…", "Ctrl+D", 0, c_place}, {"font.add", "フォントを追加…", "Add Font…", "", 0, c_font_add},
-  {"export.pdf", "PDF 書き出し…", "Export PDF…", "Ctrl+E", 0, c_pdf}, {"export.png", "PNG 書き出し…", "Export PNG…", "Ctrl+Shift+E", 0, c_png},
-  {"doc.setup", "ドキュメント設定…", "Document Setup…", "Ctrl+Alt+P", 0, c_ui_setup}, {"doc.set", "ドキュメント設定", "Document Setup", "", E, c_doc_set}, {"app.quit", "終了", "Quit", "Ctrl+Q", 0, c_ui_quit},
-  {"edit.undo", "取り消し", "Undo", "Ctrl+Z", 0, c_undo}, {"edit.redo", "やり直し", "Redo", "Ctrl+Shift+Z", 0, c_redo},
-  {"edit.cut", "カット", "Cut", "Ctrl+X", E, c_cut}, {"edit.copy", "コピー", "Copy", "Ctrl+C", 0, c_copy}, {"edit.paste", "ペースト", "Paste", "Ctrl+V", E, c_paste}, {"edit.paste_place", "元の位置にペースト", "Paste in Place", "Ctrl+Shift+V", E, c_paste_place},
-  {"edit.duplicate", "複製", "Duplicate", "Ctrl+Shift+D", E | S, c_duplicate}, {"edit.delete", "削除", "Delete", "Delete", E, c_delete}, {"edit.select_all", "すべてを選択", "Select All", "Ctrl+A", 0, c_select_all}, {"edit.deselect", "選択を解除", "Deselect All", "Ctrl+Shift+A", 0, c_deselect}, {"edit.select", "選択", "Select", "", 0, c_select},
-  {"edit.find", "検索と置換…", "Find/Change…", "Ctrl+F", 0, c_ui_find}, {"find.next", "次を検索", "Find Next", "", 0, c_find}, {"find.replace", "置換", "Change", "", E, c_replace},
-  {"item.set", "属性の変更", "Change Attributes", "", E | M, c_item_set}, {"item.add", "オブジェクトを作成", "Create Object", "", E, c_item_add}, {"item.nudge", "移動", "Move", "", E | S | M, c_nudge}, {"item.order", "重ね順", "Arrange", "", E | S, c_order},
-  {"item.front", "最前面へ", "Bring to Front", "Ctrl+Shift+]", E | S, c_front}, {"item.forward", "前面へ", "Bring Forward", "Ctrl+]", E | S, c_forward}, {"item.backward", "背面へ", "Send Backward", "Ctrl+[", E | S, c_backward}, {"item.back", "最背面へ", "Send to Back", "Ctrl+Shift+[", E | S, c_back},
-  {"item.group", "グループ化", "Group", "Ctrl+G", E | S, c_group}, {"item.ungroup", "グループ解除", "Ungroup", "Ctrl+Shift+G", E | S, c_ungroup}, {"item.lock", "ロック", "Lock", "Ctrl+L", E | S, c_lock}, {"item.unlock", "すべてのロックを解除", "Unlock All", "Ctrl+Alt+L", E, c_unlock},
-  {"item.hide", "隠す", "Hide", "Ctrl+3", E | S, c_hide}, {"item.show", "すべて表示", "Show All", "Ctrl+Alt+3", E, c_show}, {"item.align", "整列", "Align", "", E | S, c_align}, {"item.rotate", "90° 回転", "Rotate 90°", "", E | S, c_rotate},
-  {"item.fit", "画像をフレームに合わせる", "Fit Picture", "", E | S, c_fit}, {"item.fit_text", "フレームをテキストに合わせる", "Fit Frame to Text", "Ctrl+Alt+C", E | S, c_fit_text}, {"item.to_path", "パスに変換", "Convert to Path", "", E | S, c_to_path}, {"color.apply", "カラーを適用", "Apply Colour", "", E, c_color},
-  {"text.set", "書式の変更", "Format Text", "", E | M, c_text_set}, {"text.toggle", "書式の変更", "Format Text", "", E, c_text_toggle}, {"text.bold", "太字", "Bold", "Ctrl+B", E, c_bold}, {"text.italic", "斜体", "Italic", "Ctrl+I", E, c_italic}, {"text.underline", "下線", "Underline", "Ctrl+U", E, c_underline},
-  {"text.ruby", "ルビ…", "Ruby…", "Ctrl+Alt+R", E, c_ruby}, {"text.larger", "文字を大きく", "Larger", "Ctrl+Shift+.", E, c_size_up}, {"text.smaller", "文字を小さく", "Smaller", "Ctrl+Shift+,", E, c_size_down}, {"text.insert", "入力", "Insert Text", "", E, c_text_insert},
-  {"text.pagenum", "ページ番号を挿入", "Insert Page Number", "Ctrl+Alt+N", E, c_pagenum}, {"text.colbreak", "段の改段", "Column Break", "", E, c_colbreak}, {"text.framebreak", "次のフレームへ", "Frame Break", "", E, c_framebreak},
-  {"text.vertical", "縦組み / 横組み", "Vertical / Horizontal", "Ctrl+Alt+V", E, c_vertical}, {"text.placeholder", "サンプルテキストを流し込む", "Fill with Placeholder Text", "", E, c_placeholder}, {"text.thread", "テキストフレームを連結", "Thread Frames", "", E, c_thread}, {"text.unthread", "連結を解除", "Break Thread", "", E, c_unthread},
-  {"export.idml", "IDML 書き出し (InDesign)…", "Export IDML (InDesign)…", "", 0, c_idml}, {"doc.icc", "印刷プロファイルを読み込む…", "Load Printing Profile…", "", 0, c_icc}, {"doc.icc_clear", "印刷プロファイルを外す", "Remove Printing Profile", "", 0, c_icc_clear},
-  {"table.add", "表を作成…", "New Table…", "Ctrl+Alt+T", E, c_table_add}, {"table.insert", "行・列を挿入", "Insert Rows or Columns", "", E, c_table_insert}, {"table.delete", "行・列を削除", "Delete Rows or Columns", "", E, c_table_delete},
-  {"table.row_above", "上に行を挿入", "Insert Row Above", "", E, c_row_above}, {"table.row_below", "下に行を挿入", "Insert Row Below", "", E, c_row_below}, {"table.col_left", "左に列を挿入", "Insert Column Left", "", E, c_col_left}, {"table.col_right", "右に列を挿入", "Insert Column Right", "", E, c_col_right},
-  {"table.row_delete", "行を削除", "Delete Rows", "", E, c_row_delete}, {"table.col_delete", "列を削除", "Delete Columns", "", E, c_col_delete}, {"table.merge", "セルを結合", "Merge Cells", "", E, c_table_merge}, {"table.split", "セルの結合を解除", "Unmerge Cells", "", E, c_table_split},
-  {"table.cell", "セルの属性", "Cell Attributes", "", E | M, c_table_cell}, {"table.border", "セルの罫線", "Cell Borders", "", E, c_table_border}, {"table.even_cols", "列の幅を揃える", "Distribute Columns", "", E, c_even_cols}, {"table.even_rows", "行の高さを揃える", "Distribute Rows", "", E, c_even_rows},
-  {"table.head", "見出し行", "Header Rows", "", E, c_table_head}, {"table.from_text", "テキストを表に変換", "Convert Text to Table", "", E, c_table_from_text}, {"table.to_text", "表をテキストに変換", "Convert Table to Text", "", E, c_table_to_text},
-  {"style.new", "新規スタイル", "New Style", "", E, c_style_new}, {"style.apply", "スタイルを適用", "Apply Style", "", E, c_style_apply}, {"style.redefine", "スタイルを再定義", "Redefine Style", "", E, c_style_redefine}, {"style.rename", "スタイル名を変更", "Rename Style", "", E, c_style_rename}, {"style.delete", "スタイルを削除", "Delete Style", "", E, c_style_delete},
-  {"swatch.new", "新規スウォッチ", "New Swatch", "", E, c_swatch_new}, {"swatch.edit", "スウォッチの変更", "Edit Swatch", "", E | M, c_swatch_edit}, {"swatch.delete", "スウォッチを削除", "Delete Swatch", "", E, c_swatch_delete},
-  {"page.add", "ページを追加", "Add Page", "Ctrl+Shift+P", E, c_page_add}, {"page.duplicate", "ページを複製", "Duplicate Page", "", E, c_page_dup}, {"page.delete", "ページを削除", "Delete Page", "", E, c_page_delete}, {"page.move", "ページを移動", "Move Page", "", E, c_page_move}, {"page.parent", "親ページを適用", "Apply Parent", "", E, c_page_parent},
-  {"page.goto", "ページへ移動", "Go to Page", "", 0, c_goto}, {"page.next", "次のページ", "Next Page", "PageDown", 0, c_next}, {"page.prev", "前のページ", "Previous Page", "PageUp", 0, c_prev},
-  {"parent.new", "新規親ページ", "New Parent", "", E, c_parent_new}, {"parent.edit", "親ページを編集", "Edit Parent", "", 0, c_parent_edit}, {"parent.delete", "親ページを削除", "Delete Parent", "", E, c_parent_delete},
-  {"layer.new", "新規レイヤー", "New Layer", "", E, c_layer_new}, {"layer.delete", "レイヤーを削除", "Delete Layer", "", E, c_layer_delete}, {"layer.select", "レイヤーを選択", "Select Layer", "", 0, c_layer_select}, {"layer.set", "レイヤーの変更", "Change Layer", "", E, c_layer_set}, {"layer.move", "レイヤーを移動", "Move Layer", "", E, c_layer_move}, {"layer.take", "選択をこのレイヤーへ", "Move Selection Here", "", E | S, c_layer_take},
-  {"guide.add", "ガイドを追加", "Add Guide", "", E, c_guide_add}, {"guides.clear", "ガイドをすべて削除", "Delete All Guides", "", E, c_guides_clear},
-  {"view.fit", "ページ全体", "Fit Page", "Ctrl+0", 0, c_fit_page}, {"view.fit_spread", "スプレッド全体", "Fit Spread", "Ctrl+Alt+0", 0, c_fit_spread}, {"view.zoom_in", "ズームイン", "Zoom In", "Ctrl+=", 0, c_zoom_in}, {"view.zoom_out", "ズームアウト", "Zoom Out", "Ctrl+-", 0, c_zoom_out}, {"view.actual", "100%", "Actual Size", "Ctrl+1", 0, c_actual}, {"view.zoom", "表示倍率", "Zoom", "", 0, c_zoom},
-  {"view.preview", "プレビュー", "Preview", "W", 0, c_v_preview}, {"view.guides", "ガイドと余白", "Guides and Margins", "Ctrl+;", 0, c_v_guides}, {"view.grid", "ベースライングリッド", "Baseline Grid", "Ctrl+Alt+'", 0, c_v_grid}, {"view.edges", "フレーム枠", "Frame Edges", "Ctrl+H", 0, c_v_edges}, {"view.rulers", "定規", "Rulers", "Ctrl+R", 0, c_v_rulers}, {"view.snap", "スナップ", "Snap", "Ctrl+Shift+;", 0, c_v_snap}, {"view.unit", "単位を切り替え", "Change Units", "", 0, c_unit}, {"view.lang", "English", "日本語", "", 0, c_lang},
-  {"tool.set", "ツール", "Tool", "", 0, c_tool}, {"help.sample", "サンプル: 雑誌", "Sample: Magazine", "", 0, c_sample}, {"help.sample2", "サンプル: 縦組みの冊子", "Sample: Vertical Japanese", "", 0, c_sample2}, {"help.keys", "ショートカット一覧", "Keyboard Shortcuts", "F1", 0, c_ui_keys}, {"help.about", "bDesign について", "About bDesign", "", 0, c_ui_about}, {0}
+  {"file.new", "New Document…", "Ctrl+N", 0, c_new}, {"file.open", "Open…", "Ctrl+O", 0, c_open},
+  {"file.save", "Save", "Ctrl+S", 0, c_save}, {"file.save_as", "Save As…", "Ctrl+Shift+S", 0, c_ui_saveas},
+  {"file.place", "Place Picture, Text or Font…", "Ctrl+D", 0, c_place}, {"font.add", "Add Font…", "", 0, c_font_add},
+  {"export.pdf", "Export PDF…", "Ctrl+E", 0, c_pdf}, {"export.png", "Export PNG…", "Ctrl+Shift+E", 0, c_png},
+  {"doc.setup", "Document Setup…", "Ctrl+Alt+P", 0, c_ui_setup}, {"doc.set", "Document Setup", "", E, c_doc_set}, {"app.quit", "Quit", "Ctrl+Q", 0, c_ui_quit},
+  {"edit.undo", "Undo", "Ctrl+Z", 0, c_undo}, {"edit.redo", "Redo", "Ctrl+Shift+Z", 0, c_redo},
+  {"edit.cut", "Cut", "Ctrl+X", E, c_cut}, {"edit.copy", "Copy", "Ctrl+C", 0, c_copy}, {"edit.paste", "Paste", "Ctrl+V", E, c_paste}, {"edit.paste_place", "Paste in Place", "Ctrl+Shift+V", E, c_paste_place},
+  {"edit.duplicate", "Duplicate", "Ctrl+Shift+D", E | S, c_duplicate}, {"edit.delete", "Delete", "Delete", E, c_delete}, {"edit.select_all", "Select All", "Ctrl+A", 0, c_select_all}, {"edit.deselect", "Deselect All", "Ctrl+Shift+A", 0, c_deselect}, {"edit.select", "Select", "", 0, c_select},
+  {"edit.find", "Find/Change…", "Ctrl+F", 0, c_ui_find}, {"find.next", "Find Next", "", 0, c_find}, {"find.replace", "Change", "", E, c_replace},
+  {"item.set", "Change Attributes", "", E | M, c_item_set}, {"item.add", "Create Object", "", E, c_item_add}, {"item.nudge", "Move", "", E | S | M, c_nudge}, {"item.order", "Arrange", "", E | S, c_order},
+  {"item.front", "Bring to Front", "Ctrl+Shift+]", E | S, c_front}, {"item.forward", "Bring Forward", "Ctrl+]", E | S, c_forward}, {"item.backward", "Send Backward", "Ctrl+[", E | S, c_backward}, {"item.back", "Send to Back", "Ctrl+Shift+[", E | S, c_back},
+  {"item.group", "Group", "Ctrl+G", E | S, c_group}, {"item.ungroup", "Ungroup", "Ctrl+Shift+G", E | S, c_ungroup}, {"item.lock", "Lock", "Ctrl+L", E | S, c_lock}, {"item.unlock", "Unlock All", "Ctrl+Alt+L", E, c_unlock},
+  {"item.hide", "Hide", "Ctrl+3", E | S, c_hide}, {"item.show", "Show All", "Ctrl+Alt+3", E, c_show}, {"item.align", "Align", "", E | S, c_align}, {"item.rotate", "Rotate 90°", "", E | S, c_rotate},
+  {"item.fit", "Fit Picture", "", E | S, c_fit}, {"item.fit_text", "Fit Frame to Text", "Ctrl+Alt+C", E | S, c_fit_text}, {"item.to_path", "Convert to Path", "", E | S, c_to_path}, {"color.apply", "Apply Colour", "", E, c_color},
+  {"text.set", "Format Text", "", E | M, c_text_set}, {"text.toggle", "Format Text", "", E, c_text_toggle}, {"text.bold", "Bold", "Ctrl+B", E, c_bold}, {"text.italic", "Italic", "Ctrl+I", E, c_italic}, {"text.underline", "Underline", "Ctrl+U", E, c_underline},
+  {"text.ruby", "Ruby…", "Ctrl+Alt+R", E, c_ruby}, {"text.larger", "Larger", "Ctrl+Shift+.", E, c_size_up}, {"text.smaller", "Smaller", "Ctrl+Shift+,", E, c_size_down}, {"text.insert", "Insert Text", "", E, c_text_insert},
+  {"text.pagenum", "Insert Page Number", "Ctrl+Alt+N", E, c_pagenum}, {"text.colbreak", "Column Break", "", E, c_colbreak}, {"text.framebreak", "Frame Break", "", E, c_framebreak},
+  {"text.vertical", "Vertical / Horizontal", "Ctrl+Alt+V", E, c_vertical}, {"text.placeholder", "Fill with Placeholder Text", "", E, c_placeholder}, {"text.thread", "Thread Frames", "", E, c_thread}, {"text.unthread", "Break Thread", "", E, c_unthread},
+  {"export.idml", "Export IDML (InDesign)…", "", 0, c_idml}, {"doc.icc", "Load Printing Profile…", "", 0, c_icc}, {"doc.icc_clear", "Remove Printing Profile", "", 0, c_icc_clear},
+  {"table.add", "New Table…", "Ctrl+Alt+T", E, c_table_add}, {"table.insert", "Insert Rows or Columns", "", E, c_table_insert}, {"table.delete", "Delete Rows or Columns", "", E, c_table_delete},
+  {"table.row_above", "Insert Row Above", "", E, c_row_above}, {"table.row_below", "Insert Row Below", "", E, c_row_below}, {"table.col_left", "Insert Column Left", "", E, c_col_left}, {"table.col_right", "Insert Column Right", "", E, c_col_right},
+  {"table.row_delete", "Delete Rows", "", E, c_row_delete}, {"table.col_delete", "Delete Columns", "", E, c_col_delete}, {"table.merge", "Merge Cells", "", E, c_table_merge}, {"table.split", "Unmerge Cells", "", E, c_table_split},
+  {"table.cell", "Cell Attributes", "", E | M, c_table_cell}, {"table.border", "Cell Borders", "", E, c_table_border}, {"table.even_cols", "Distribute Columns", "", E, c_even_cols}, {"table.even_rows", "Distribute Rows", "", E, c_even_rows},
+  {"table.head", "Header Rows", "", E, c_table_head}, {"table.from_text", "Convert Text to Table", "", E, c_table_from_text}, {"table.to_text", "Convert Table to Text", "", E, c_table_to_text},
+  {"style.new", "New Style", "", E, c_style_new}, {"style.apply", "Apply Style", "", E, c_style_apply}, {"style.redefine", "Redefine Style", "", E, c_style_redefine}, {"style.rename", "Rename Style", "", E, c_style_rename}, {"style.delete", "Delete Style", "", E, c_style_delete},
+  {"swatch.new", "New Swatch", "", E, c_swatch_new}, {"swatch.edit", "Edit Swatch", "", E | M, c_swatch_edit}, {"swatch.delete", "Delete Swatch", "", E, c_swatch_delete},
+  {"page.add", "Add Page", "Ctrl+Shift+P", E, c_page_add}, {"page.duplicate", "Duplicate Page", "", E, c_page_dup}, {"page.delete", "Delete Page", "", E, c_page_delete}, {"page.move", "Move Page", "", E, c_page_move}, {"page.parent", "Apply Parent", "", E, c_page_parent},
+  {"page.goto", "Go to Page", "", 0, c_goto}, {"page.next", "Next Page", "PageDown", 0, c_next}, {"page.prev", "Previous Page", "PageUp", 0, c_prev},
+  {"parent.new", "New Parent", "", E, c_parent_new}, {"parent.edit", "Edit Parent", "", 0, c_parent_edit}, {"parent.delete", "Delete Parent", "", E, c_parent_delete},
+  {"layer.new", "New Layer", "", E, c_layer_new}, {"layer.delete", "Delete Layer", "", E, c_layer_delete}, {"layer.select", "Select Layer", "", 0, c_layer_select}, {"layer.set", "Change Layer", "", E, c_layer_set}, {"layer.move", "Move Layer", "", E, c_layer_move}, {"layer.take", "Move Selection Here", "", E | S, c_layer_take},
+  {"guide.add", "Add Guide", "", E, c_guide_add}, {"guides.clear", "Delete All Guides", "", E, c_guides_clear},
+  {"view.fit", "Fit Page", "Ctrl+0", 0, c_fit_page}, {"view.fit_spread", "Fit Spread", "Ctrl+Alt+0", 0, c_fit_spread}, {"view.zoom_in", "Zoom In", "Ctrl+=", 0, c_zoom_in}, {"view.zoom_out", "Zoom Out", "Ctrl+-", 0, c_zoom_out}, {"view.actual", "Actual Size", "Ctrl+1", 0, c_actual}, {"view.zoom", "Zoom", "", 0, c_zoom},
+  {"view.preview", "Preview", "W", 0, c_v_preview}, {"view.guides", "Guides and Margins", "Ctrl+;", 0, c_v_guides}, {"view.grid", "Baseline Grid", "Ctrl+Alt+'", 0, c_v_grid}, {"view.edges", "Frame Edges", "Ctrl+H", 0, c_v_edges}, {"view.rulers", "Rulers", "Ctrl+R", 0, c_v_rulers}, {"view.snap", "Snap", "Ctrl+Shift+;", 0, c_v_snap}, {"view.unit", "Change Units", "", 0, c_unit}, {"view.lang", "日本語", "", 0, c_lang},
+  {"tool.set", "Tool", "", 0, c_tool}, {"help.sample", "Sample: Magazine", "", 0, c_sample}, {"help.sample2", "Sample: Vertical Japanese", "", 0, c_sample2}, {"help.keys", "Keyboard Shortcuts", "F1", 0, c_ui_keys}, {"help.about", "About bDesign", "", 0, c_ui_about}, {0}
 };
 #undef E
 #undef S
@@ -2807,7 +2813,7 @@ int bd_cmd(BdEd *ed, const char *id, const char *args) {
   snprintf(key, sizeof key, "%s:%.20s", id, a.s);
   char *eq = strchr(key, '=');
   if (eq) *eq = 0;
-  bd_ed_commit(ed, T(c->ja, c->en), c->flags & BD_CF_MERGE ? key : NULL);
+  bd_ed_commit(ed, T(c->en), c->flags & BD_CF_MERGE ? key : NULL);
   return r;
 }
 int bd_cmd_line(BdEd *ed, const char *line) {
@@ -3278,7 +3284,7 @@ static void pen_finish(BdEd *ed) {
   if (it && it->npt < 2) {
     bd_ed_begin(ed);
     bd_item_remove(ed->doc, it->id);
-    bd_ed_commit(ed, T("パス", "Path"), NULL);
+    bd_ed_commit(ed, T("Path"), NULL);
   }
   ed->rev++;
 }
@@ -3319,12 +3325,12 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
       int to = it->id;
       bd_ed_begin(ed);
       if (thread(ed, from, to)) {
-        bd_ed_commit(ed, T("テキストフレームを連結", "Thread Frames"), NULL);
+        bd_ed_commit(ed, T("Thread Frames"), NULL);
         bd_ed_select(ed, to, 0);
-        bd_ed_status(ed, 0, "%s", T("フレームを連結しました", "Frames threaded"));
+        bd_ed_status(ed, 0, "%s", T("Frames threaded"));
       } else {
         bd_ed_rollback(ed);
-        bd_ed_status(ed, 1, "%s", T("このフレームには連結できません", "These frames cannot be threaded"));
+        bd_ed_status(ed, 1, "%s", T("These frames cannot be threaded"));
       }
       return;
     }
@@ -3358,7 +3364,7 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
       ed->def.stroke = s.stroke;
       ed->def.stroke_w = s.stroke_w;
       if (!ed->nsel || bd_ed_selected(ed, s.id)) {
-        bd_ed_status(ed, 0, "%s", T("塗りと線を取得しました", "Picked up fill and stroke"));
+        bd_ed_status(ed, 0, "%s", T("Picked up fill and stroke"));
         return;
       }
       bd_ed_begin(ed);
@@ -3379,7 +3385,7 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
         o->sh_opacity = s.sh_opacity;
         o->sh_color = s.sh_color;
       }
-      bd_ed_commit(ed, T("スポイト", "Eyedropper"), NULL);
+      bd_ed_commit(ed, T("Eyedropper"), NULL);
     }
     return;
   case BD_T_PEN: {
@@ -3394,7 +3400,7 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
         it->fill = ed->def.fill;
         bd_item_fit_path(it);
         ed->pen_item = 0;
-        bd_ed_commit(ed, T("パスを閉じる", "Close path"), NULL);
+        bd_ed_commit(ed, T("Close path"), NULL);
         return;
       }
       it->pt = realloc(it->pt, (size_t)(it->npt + 1) * sizeof *it->pt);
@@ -3466,7 +3472,7 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
       set_page_from(ed, bd_item(ed->doc, other));
     } else if (h == H_OUT) {
       ed->thread_from = t->id;
-      bd_ed_status(ed, 0, "%s", T("続きを流し込むフレームをクリック、または空白でドラッグ", "Click the frame to continue in, or drag a new one"));
+      bd_ed_status(ed, 0, "%s", T("Click the frame to continue in, or drag a new one"));
     }
     return;
   }
@@ -3494,7 +3500,7 @@ void bd_ed_down(BdEd *ed, double x, double y, int button, int mods, int clicks) 
           };
         }
         bd_item_fit_path(one);
-        bd_ed_commit(ed, T("ポイントの種類", "Convert point"), NULL);
+        bd_ed_commit(ed, T("Convert point"), NULL);
         ed->point = k;
         return;
       }
@@ -3864,7 +3870,7 @@ void bd_ed_up(BdEd *ed, double x, double y, int mods) {
   case D_ROTATE:
     if (!ed->moved) break;
     if (k == D_MOVE) rehome(ed);
-    bd_ed_commit(ed, k == D_MOVE ? T("移動", "Move") : k == D_RESIZE ? T("サイズ変更", "Resize") : T("回転", "Rotate"), NULL);
+    bd_ed_commit(ed, k == D_MOVE ? T("Move") : k == D_RESIZE ? T("Resize") : T("Rotate"), NULL);
     break;
   case D_CREATE: {
     BdItem *it = bd_item(ed->doc, ed->sel[0]);
@@ -3877,7 +3883,7 @@ void bd_ed_up(BdEd *ed, double x, double y, int mods) {
       it->h = BD_MAX(it->h, 2);
     }
     int id = it->id, text = it->content == BD_C_TEXT && !it->prev;
-    bd_ed_commit(ed, T("オブジェクトを作成", "Create Object"), NULL);
+    bd_ed_commit(ed, T("Create Object"), NULL);
     if (text) bd_ed_begin_text(ed, id, 0);
     else ed->tool = BD_T_SELECT;
     break;
@@ -3921,31 +3927,31 @@ void bd_ed_up(BdEd *ed, double x, double y, int mods) {
         p->page, vert, vert ? w.x - p->x : w.y - p->y
       };
     }
-    bd_ed_commit(ed, T("ガイド", "Guide"), NULL);
+    bd_ed_commit(ed, T("Guide"), NULL);
     break;
   }
   case D_PEN: {
     BdItem *it = bd_item(ed->doc, ed->pen_item);
     int keep = ed->pen_item;
     if (it) bd_item_fit_path(it);
-    bd_ed_commit(ed, T("ペン", "Pen"), NULL);
+    bd_ed_commit(ed, T("Pen"), NULL);
     ed->pen_item = keep;
     break;
   }
   case D_POINT:
     if (!ed->moved) break;
     bd_item_fit_path(bd_item(ed->doc, ed->sel[0]));
-    bd_ed_commit(ed, T("ポイントを移動", "Move point"), NULL);
+    bd_ed_commit(ed, T("Move point"), NULL);
     break;
   case D_CELLS:
-    if (ed->moved) bd_ed_commit(ed, T("表の行と列", "Table rows and columns"), NULL);
+    if (ed->moved) bd_ed_commit(ed, T("Table rows and columns"), NULL);
     else if (ed->tool == BD_T_TEXT) {                                     /* a click on a line still means the cell */
       BdItem *t = bd_item(ed->doc, ed->dguide), *c = t ? table_at(ed, t, x, y) : NULL;
       if (c) bd_ed_begin_text(ed, c->id, text_point(ed, c->id, x, y));
     }
     break;
   case D_CONTENT:
-    if (ed->moved) bd_ed_commit(ed, T("画像の位置", "Move picture"), NULL);
+    if (ed->moved) bd_ed_commit(ed, T("Move picture"), NULL);
     break;
   }
 }
@@ -4034,7 +4040,7 @@ int bd_ed_text_key(BdEd *ed, const char *key, int mods) {
         bd_ed_rollback(ed);
         return 1;
       }
-      bd_ed_commit(ed, T("下に行を挿入", "Insert Row Below"), NULL);
+      bd_ed_commit(ed, T("Insert Row Below"), NULL);
       n = bd_cell(ed->doc, id, e / nc, 0);
     }
     enter_cell(ed, n->id, 1);
@@ -4085,7 +4091,7 @@ int bd_ed_text_key(BdEd *ed, const char *key, int mods) {
     if (a > bd_para_start(s, a)) for (int i = a, e = bd_para_end(s, a); i <= e; i++) s->c[i].pa = pa;   /* joined paragraphs keep the first style */
     ed->caret = ed->anchor = a;
     ed->typing_ca = -1;
-    bd_ed_commit(ed, T("削除", "Delete"), "erase");
+    bd_ed_commit(ed, T("Delete"), "erase");
     show_caret(ed);
     return 1;
   } else if (!strcmp(k, "enter")) {
@@ -4483,7 +4489,7 @@ void bd_ed_render(BdEd *ed, BdCanvas *c) {
 
 /* ════════ part 3: interface (luna-ui) ════════ */
 static const char ui_html[] =
-  "<div id=\"app\">"
+  "<div id=\"app\" translate=\"no\">"
   "<div id=\"menubar\"><div id=\"menus\"></div><div id=\"title\"></div><div id=\"mright\"></div></div>"
   "<div id=\"mid\"><div id=\"tools\"></div><div id=\"canvas\"></div>"
   "<div id=\"panel\"><div id=\"tabs\"></div><div id=\"body\"></div></div></div>"
@@ -4836,7 +4842,7 @@ static void h_swatch(BdBuf *b, const char *cls, int id, const char *cmd) {
 }
 static const char *sw_name(BdEd *ed, int id) {
   BdSwatch *s = bd_swatch(ed->doc, id);
-  return s ? s->name : T("なし", "None");
+  return s ? s->name : T("None");
 }
 /* Segmented buttons from "label|label|...", sending cmd + index. */
 static void h_seg(BdBuf *b, const char *cmd, const char *labels, int cur) {
@@ -4867,18 +4873,18 @@ static void panel_text(BdEd *ed, BdBuf *b) {
   BdPAttr p;
   char t[160];
   bd_ed_text_attrs(ed, &c, &p);
-  h_sec(b, T("文字", "Character"));
+  h_sec(b, T("Character"));
   ROW(b);
   h_sel(b, "ui.pop font", c.family);
   END(b);
   ROW(b);
-  h_num(b, "size", T("サイズ", "Size"), "text.set size=$", 'n', c.size);
-  if (c.leading > 0) h_num(b, "lead", T("行送り", "Leading"), "text.set leading=$", 'n', c.leading);
-  else h_text(b, "lead", T("行送り", "Leading"), "text.set leading=$", 'n', T("自動", "Auto"));
+  h_num(b, "size", T("Size"), "text.set size=$", 'n', c.size);
+  if (c.leading > 0) h_num(b, "lead", T("Leading"), "text.set leading=$", 'n', c.leading);
+  else h_text(b, "lead", T("Leading"), "text.set leading=$", 'n', T("Auto"));
   END(b);
   ROW(b);
-  h_num(b, "track", T("字間", "Track"), "text.set tracking=$", 'n', c.tracking);
-  h_num(b, "shift", T("上下", "Shift"), "text.set shift=$", 'n', c.shift);
+  h_num(b, "track", T("Track"), "text.set tracking=$", 'n', c.tracking);
+  h_num(b, "shift", T("Shift"), "text.set shift=$", 'n', c.shift);
   END(b);
   ROW(b);
   h_btn(b, "g", c.bold, "text.toggle k=bold", "B");
@@ -4893,11 +4899,11 @@ static void panel_text(BdEd *ed, BdBuf *b) {
   if (ruby_range(ed, &ra, &rb)) {
     const BdCAttr *rc = &ed->doc->ca[bd_ed_story(ed)->c[ra].ca];
     ROW(b);
-    h_text(b, "ruby", T("ルビ", "Ruby"), "text.ruby s=$", 's', rc->mask & CA_RUBY ? rc->ruby : "");
+    h_text(b, "ruby", T("Ruby"), "text.ruby s=$", 's', rc->mask & CA_RUBY ? rc->ruby : "");
     END(b);
   }
   END(b);
-  h_sec(b, T("段落", "Paragraph"));
+  h_sec(b, T("Paragraph"));
   ROW(b);
   for (int i = 0; i < 5; i++) {
     char ic[8];
@@ -4907,44 +4913,44 @@ static void panel_text(BdEd *ed, BdBuf *b) {
   }
   BdItem *f = sel_text(ed);
   BdStory *s = f ? bd_story(ed->doc, f->story) : NULL;
-  h_btn(b, "g", s && s->vertical, "text.vertical", T("縦組み", "Vertical"));
+  h_btn(b, "g", s && s->vertical, "text.vertical", T("Vertical text"));
   END(b);
   ROW(b);
-  h_num(b, "left", T("左", "Left"), "text.set left=$", 'u', p.left);
-  h_num(b, "right", T("右", "Right"), "text.set right=$", 'u', p.right);
+  h_num(b, "left", T("Left"), "text.set left=$", 'u', p.left);
+  h_num(b, "right", T("Right"), "text.set right=$", 'u', p.right);
   END(b);
   ROW(b);
-  h_num(b, "first", T("字下げ", "First"), "text.set first=$", 'u', p.first);
-  h_num(b, "drop", T("ドロップ", "Drop cap"), "text.set dropcap=$", 'n', p.dropcap);
+  h_num(b, "first", T("First"), "text.set first=$", 'u', p.first);
+  h_num(b, "drop", T("Drop cap"), "text.set dropcap=$", 'n', p.dropcap);
   END(b);
   ROW(b);
-  h_num(b, "before", T("段落前", "Before"), "text.set before=$", 'u', p.before);
-  h_num(b, "after", T("段落後", "After"), "text.set after=$", 'u', p.after);
+  h_num(b, "before", T("Before"), "text.set before=$", 'u', p.before);
+  h_num(b, "after", T("After"), "text.set after=$", 'u', p.after);
   END(b);
   ROW(b);
-  h_seg(b, "text.set list=", T("なし|・ 箇条書き|1. 番号", "None|Bullets|Numbers"), p.list);
+  h_seg(b, "text.set list=", T("None|Bullets|Numbers"), p.list);
   END(b);
   ROW(b);
-  h_btn(b, "g", p.hyphen, "text.toggle k=hyphen", T("ハイフン", "Hyphenate"));
-  h_btn(b, "g", p.grid, "text.toggle k=grid", T("グリッド揃え", "To grid"));
-  h_btn(b, "g", !p.greedy, "text.toggle k=greedy", T("段落組版", "Composer"));
+  h_btn(b, "g", p.hyphen, "text.toggle k=hyphen", T("Hyphenate"));
+  h_btn(b, "g", p.grid, "text.toggle k=grid", T("To grid"));
+  h_btn(b, "g", !p.greedy, "text.toggle k=greedy", T("Composer"));
   END(b);
   ROW(b);
-  h_label(b, T("罫線", "Rule"));
-  h_seg(b, "text.set rule=", T("なし|上|下", "None|Above|Below"), p.rule);
+  h_label(b, T("Rule"));
+  h_seg(b, "text.set rule=", T("None|Above|Below"), p.rule);
   if (p.rule) h_num(b, "rulew", "", "text.set rule_w=$", 'n', p.rule_w);
   END(b);
   END(b);
-  h_sec(b, T("スタイル", "Styles"));
+  h_sec(b, T("Styles"));
   BdPStyle *ps = bd_pstyle(ed->doc, p.style);
   BdCStyle *cs = bd_cstyle(ed->doc, c.style);
   ROW(b);
-  h_label(b, T("段落", "Para."));
+  h_label(b, T("Para."));
   h_sel(b, "ui.pop pstyle", ps ? ps->name : "-");
   END(b);
   ROW(b);
-  h_label(b, T("文字", "Char."));
-  h_sel(b, "ui.pop cstyle", cs ? cs->name : T("なし", "None"));
+  h_label(b, T("Char."));
+  h_sel(b, "ui.pop cstyle", cs ? cs->name : T("None"));
   END(b);
   END(b);
 }
@@ -4953,56 +4959,56 @@ static void panel_table(BdEd *ed, BdBuf *b) {
   char t[96];
   if (!cell_range(ed, &q)) return;
   const BdItem *it = bd_item(ed->doc, q.t), *c = bd_cell(ed->doc, q.t, q.r0, q.c0);
-  snprintf(t, sizeof t, T("表 (%d 行 × %d 列)", "Table (%d rows × %d columns)"), it->nrow, it->ncol);
+  snprintf(t, sizeof t, T("Table (%d rows × %d columns)"), it->nrow, it->ncol);
   h_sec(b, t);
   ROW(b);
-  h_btn(b, "g", 0, "table.row_below", T("＋行", "+ Row"));
-  h_btn(b, "g", 0, "table.col_right", T("＋列", "+ Column"));
+  h_btn(b, "g", 0, "table.row_below", T("+ Row"));
+  h_btn(b, "g", 0, "table.col_right", T("+ Column"));
   if (ed->text_item) {
-    h_btn(b, "g", 0, "table.row_delete", T("−行", "- Row"));
-    h_btn(b, "g", 0, "table.col_delete", T("−列", "- Column"));
+    h_btn(b, "g", 0, "table.row_delete", T("- Row"));
+    h_btn(b, "g", 0, "table.col_delete", T("- Column"));
   }
   END(b);
   ROW(b);
-  h_btn(b, "g", 0, "table.merge", T("結合", "Merge"));
-  h_btn(b, "g", 0, "table.split", T("結合解除", "Unmerge"));
-  h_btn(b, "g", 0, "table.even_cols", T("列幅を均等", "Even cols"));
+  h_btn(b, "g", 0, "table.merge", T("Merge"));
+  h_btn(b, "g", 0, "table.split", T("Unmerge"));
+  h_btn(b, "g", 0, "table.even_cols", T("Even cols"));
   END(b);
   ROW(b);
-  h_num(b, "thead", T("見出し行", "Header"), "table.head n=$", 'n', it->head);
+  h_num(b, "thead", T("Header"), "table.head n=$", 'n', it->head);
   h_swatch(b, "sw", it->headfill, "ui.pop color 5");
-  h_label(b, T("交互", "Alternate"));
+  h_label(b, T("Alternate"));
   h_swatch(b, "sw", it->alt, "ui.pop color 6");
   END(b);
   ROW(b);
-  h_num(b, "tline", T("内側の線", "Inner"), "item.set hline_w=$ vline_w=$", 'n', it->hline_w);
+  h_num(b, "tline", T("Inner"), "item.set hline_w=$ vline_w=$", 'n', it->hline_w);
   h_swatch(b, "sw", it->hline, "ui.pop color 7");
-  h_num(b, "tout", T("外枠", "Outer"), "item.set stroke_w=$", 'n', it->stroke_w);
+  h_num(b, "tout", T("Outer"), "item.set stroke_w=$", 'n', it->stroke_w);
   END(b);
   END(b);
-  h_sec(b, ed->text_item ? T("セル", "Cells") : T("すべてのセル", "All cells"));
+  h_sec(b, ed->text_item ? T("Cells") : T("All cells"));
   ROW(b);
-  h_label(b, T("塗り", "Fill"));
+  h_label(b, T("Fill"));
   h_swatch(b, "sw", c->fill, "ui.pop color 4");
-  h_num(b, "ctint", T("濃度", "Tint"), "table.cell fill_tint=$", 'p', c->fill_tint);
+  h_num(b, "ctint", T("Tint"), "table.cell fill_tint=$", 'p', c->fill_tint);
   END(b);
   ROW(b);
-  h_num(b, "ccw", T("列の幅", "Width"), "table.cell cw=$", 'u', it->tw[q.c0]);
-  h_num(b, "crh", T("行の高さ", "Height"), "table.cell rh=$", 'u', it->tw[it->ncol + it->nrow + q.r0]);
+  h_num(b, "ccw", T("Column width"), "table.cell cw=$", 'u', it->tw[q.c0]);
+  h_num(b, "crh", T("Row height"), "table.cell rh=$", 'u', it->tw[it->ncol + it->nrow + q.r0]);
   END(b);
   ROW(b);
-  h_seg(b, "table.cell valign=", T("上|中央|下", "Top|Centre|Bottom"), c->valign);
+  h_seg(b, "table.cell valign=", T("Top|Centre|Bottom"), c->valign);
   END(b);
   ROW(b);
-  h_num(b, "cin", T("余白", "Inset"), "table.cell in_t=$ in_l=$ in_b=$ in_r=$", 'u', c->in_t);
+  h_num(b, "cin", T("Inset"), "table.cell in_t=$ in_l=$ in_b=$ in_r=$", 'u', c->in_t);
   END(b);
   ROW(b);
-  h_label(b, T("罫線", "Borders"));
-  h_btn(b, "g", c->bt != 0, "table.border side=top", T("上", "Top"));
-  h_btn(b, "g", bd_cell(ed->doc, q.t, q.r1, q.c0)->bb != 0, "table.border side=bottom", T("下", "Bottom"));
-  h_btn(b, "g", c->bl != 0, "table.border side=left", T("左", "Left"));
-  h_btn(b, "g", bd_cell(ed->doc, q.t, q.r0, q.c1)->br != 0, "table.border side=right", T("右", "Right"));
-  h_btn(b, "g", 0, "table.border side=all", T("全", "All"));
+  h_label(b, T("Borders"));
+  h_btn(b, "g", c->bt != 0, "table.border side=top", T("Top"));
+  h_btn(b, "g", bd_cell(ed->doc, q.t, q.r1, q.c0)->bb != 0, "table.border side=bottom", T("Bottom"));
+  h_btn(b, "g", c->bl != 0, "table.border side=left", T("Left"));
+  h_btn(b, "g", bd_cell(ed->doc, q.t, q.r0, q.c1)->br != 0, "table.border side=right", T("Right"));
+  h_btn(b, "g", 0, "table.border side=all", T("All"));
   END(b);
   END(b);
 }
@@ -5016,51 +5022,50 @@ static void panel_props(BdEd *ed, BdBuf *b) {
     return;
   }
   if (!it) {
-    h_sec(b, T("ドキュメント", "Document"));
+    h_sec(b, T("Document"));
     bd_unit_format(d->w, ed->unit, v, sizeof v);
     bd_unit_format(d->h, ed->unit, w, sizeof w);
     bd_buf_str(b, "<div class=\"note\">");
     esc(b, d->title);
-    snprintf(t, sizeof t, T("</div><div class=\"note\">%s × %s ・ %d ページ%s", "</div><div class=\"note\">%s × %s, %d page(s)%s"), v, w, d->npage, d->facing ? d->rtl ? T(" ・ 見開き(右開き)", ", facing, right to left") : T(" ・ 見開き", ", facing") : "");
+    snprintf(t, sizeof t, T("</div><div class=\"note\">%s × %s, %d page(s)%s"), v, w, d->npage, d->facing ? d->rtl ? T(", facing, right to left") : T(", facing") : "");
     bd_buf_str(b, t);
     bd_buf_str(b, "</div><div class=\"r\" style=\"margin-top:8px\">");
-    h_btn(b, "g", 0, "doc.setup", T("ドキュメント設定…", "Document Setup…"));
+    h_btn(b, "g", 0, "doc.setup", T("Document Setup…"));
     END(b);
     END(b);
-    h_sec(b, T("新しい図形の色", "New objects"));
+    h_sec(b, T("New objects"));
     ROW(b);
-    h_label(b, T("塗り", "Fill"));
+    h_label(b, T("Fill"));
     h_swatch(b, "sw", ed->def.fill, "ui.pop color 0");
-    h_label(b, T("線", "Stroke"));
+    h_label(b, T("Stroke"));
     h_swatch(b, "sw", ed->def.stroke, "ui.pop color 1");
     h_num(b, "stroke_w", "", "item.set stroke_w=$", 'n', ed->def.stroke_w);
     END(b);
     END(b);
-    h_sec(b, T("はじめかた", "Getting started"));
+    h_sec(b, T("Getting started"));
     bd_buf_str(b, "<div class=\"note\">");
-    bd_buf_str(b, T("・文字ツール(T)でドラッグするとテキスト枠ができます</div><div class=\"note\">・画像はドロップ、または Ctrl+D で配置</div><div class=\"note\">・枠の右下の□から次の枠へ文章をつなげます</div><div class=\"note\">・右のタブでページ・レイヤー・色・スタイルを編集",
-                    "- Drag with the Type tool (T) to make a text frame</div><div class=\"note\">- Drop pictures or press Ctrl+D to place</div><div class=\"note\">- The box at a frame's lower right threads text to the next frame</div><div class=\"note\">- Pages, layers, colours and styles are in the tabs"));
+    bd_buf_str(b, T("- Drag with the Type tool (T) to make a text frame</div><div class=\"note\">- Drop pictures or press Ctrl+D to place</div><div class=\"note\">- The box at a frame's lower right threads text to the next frame</div><div class=\"note\">- Pages, layers, colours and styles are in the tabs"));
     bd_buf_str(b, "</div>");
     ROW(b);
-    h_btn(b, "g", 0, "help.sample", T("サンプル雑誌", "Sample magazine"));
-    h_btn(b, "g", 0, "help.sample2", T("縦組みの冊子", "Vertical booklet"));
+    h_btn(b, "g", 0, "help.sample", T("Sample magazine"));
+    h_btn(b, "g", 0, "help.sample2", T("Vertical booklet"));
     END(b);
     END(b);
     return;
   }
-  if (ed->nsel > 1) snprintf(t, sizeof t, T("変形 (%d 個を選択)", "Transform (%d objects)"), ed->nsel);
-  else bd_copy(t, sizeof t, T("変形", "Transform"));
+  if (ed->nsel > 1) snprintf(t, sizeof t, T("Transform (%d objects)"), ed->nsel);
+  else bd_copy(t, sizeof t, T("Transform"));
   h_sec(b, t);
   ROW(b);
   h_num(b, "x", "X", "item.set x=$", 'u', it->x);
-  h_num(b, "w", T("幅", "W"), "item.set w=$", 'u', it->w);
+  h_num(b, "w", T("W"), "item.set w=$", 'u', it->w);
   END(b);
   ROW(b);
   h_num(b, "y", "Y", "item.set y=$", 'u', it->y);
-  h_num(b, "h", T("高さ", "H"), "item.set h=$", 'u', it->h);
+  h_num(b, "h", T("H"), "item.set h=$", 'u', it->h);
   END(b);
   ROW(b);
-  h_num(b, "rot", T("回転", "Rotate"), "item.set rot=$", 'n', it->rot);
+  h_num(b, "rot", T("Rotate"), "item.set rot=$", 'n', it->rot);
   h_btn(b, "g", 0, "item.rotate by=-90", "-90°");
   h_btn(b, "g", 0, "item.rotate by=90", "+90°");
   END(b);
@@ -5073,30 +5078,30 @@ static void panel_props(BdEd *ed, BdBuf *b) {
   }
   END(b);
   END(b);
-  h_sec(b, T("外観", "Appearance"));
+  h_sec(b, T("Appearance"));
   ROW(b);
-  h_label(b, T("塗り", "Fill"));
+  h_label(b, T("Fill"));
   h_swatch(b, "sw", it->fill, "ui.pop color 0");
-  h_num(b, "tint", T("濃度", "Tint"), "item.set fill_tint=$", 'p', it->fill_tint);
+  h_num(b, "tint", T("Tint"), "item.set fill_tint=$", 'p', it->fill_tint);
   END(b);
   if (is_gradient(d, it->fill)) {
     ROW(b);
-    h_num(b, "fangle", T("角度", "Angle"), "item.set fill_angle=$", 'n', it->fill_angle);
+    h_num(b, "fangle", T("Angle"), "item.set fill_angle=$", 'n', it->fill_angle);
     END(b);
   }
   ROW(b);
-  h_label(b, T("線", "Stroke"));
+  h_label(b, T("Stroke"));
   h_swatch(b, "sw", it->stroke, "ui.pop color 1");
-  h_num(b, "stroke_w", T("線幅", "Weight"), "item.set stroke_w=$", 'n', it->stroke_w);
+  h_num(b, "stroke_w", T("Weight"), "item.set stroke_w=$", 'n', it->stroke_w);
   END(b);
   if (it->stroke && it->content != BD_C_TABLE) {
     ROW(b);
-    h_seg(b, "item.set dash=", T("実線|破線|点線", "Solid|Dashed|Dotted"), it->dash);
+    h_seg(b, "item.set dash=", T("Solid|Dashed|Dotted"), it->dash);
     END(b);
   }
   ROW(b);
-  h_num(b, "op", T("不透明", "Opacity"), "item.set opacity=$", 'p', it->opacity);
-  h_btn(b, "g", it->shadow, it->shadow ? "item.set shadow=0" : "item.set shadow=1", T("ドロップシャドウ", "Drop shadow"));
+  h_num(b, "op", T("Opacity"), "item.set opacity=$", 'p', it->opacity);
+  h_btn(b, "g", it->shadow, it->shadow ? "item.set shadow=0" : "item.set shadow=1", T("Drop shadow"));
   END(b);
   if (it->shadow) {
     ROW(b);
@@ -5104,77 +5109,77 @@ static void panel_props(BdEd *ed, BdBuf *b) {
     h_num(b, "shy", "Y", "item.set sh_y=$", 'u', it->sh_y);
     END(b);
     ROW(b);
-    h_num(b, "shb", T("ぼかし", "Blur"), "item.set sh_blur=$", 'u', it->sh_blur);
-    h_num(b, "sho", T("濃さ", "Opacity"), "item.set sh_opacity=$", 'p', it->sh_opacity);
+    h_num(b, "shb", T("Blur"), "item.set sh_blur=$", 'u', it->sh_blur);
+    h_num(b, "sho", T("Strength"), "item.set sh_opacity=$", 'p', it->sh_opacity);
     END(b);
   }
   if (it->shape == BD_RECT && it->content != BD_C_TABLE) {
     ROW(b);
-    h_label(b, T("角", "Corner"));
-    h_seg(b, "item.set corner=", T("四角|丸|面取|内丸", "Square|Round|Bevel|Inset"), it->corner);
+    h_label(b, T("Corner"));
+    h_seg(b, "item.set corner=", T("Square|Round|Bevel|Inset"), it->corner);
     END(b);
     if (it->corner) {
       ROW(b);
-      h_num(b, "rad", T("角の半径", "Radius"), "item.set radius=$", 'u', it->radius);
+      h_num(b, "rad", T("Radius"), "item.set radius=$", 'u', it->radius);
       END(b);
     }
   }
   if (it->shape == BD_POLYGON) {
     ROW(b);
-    h_num(b, "sides", T("頂点", "Sides"), "item.set sides=$", 'n', it->sides);
-    h_num(b, "star", T("星形", "Star"), "item.set star=$", 'p', it->star);
+    h_num(b, "sides", T("Sides"), "item.set sides=$", 'n', it->sides);
+    h_num(b, "star", T("Star"), "item.set star=$", 'p', it->star);
     END(b);
   }
   END(b);
   if (it->content == BD_C_IMAGE) {
-    h_sec(b, T("画像", "Picture"));
+    h_sec(b, T("Picture"));
     BdImage *im = bd_image(d, it->image);
     if (im) {
       bd_buf_str(b, "<div class=\"note\">");
       esc(b, im->name);
       bd_buf_fmt(b, "</div><div class=\"note\">%d × %d px ・ %d ppi</div>", im->blob->w, im->blob->h, (int)(72 / it->img_s));
       bd_buf_str(b, "<div class=\"r\" style=\"margin-top:6px\">");
-      h_btn(b, "g", 0, "item.fit mode=0", T("全面", "Fill"));
-      h_btn(b, "g", 0, "item.fit mode=1", T("全体", "Fit"));
-      h_btn(b, "g", 0, "item.fit mode=2", T("中央", "Centre"));
-      h_btn(b, "g", 0, "item.fit mode=3", T("枠を調整", "Frame"));
+      h_btn(b, "g", 0, "item.fit mode=0", T("Fill frame"));
+      h_btn(b, "g", 0, "item.fit mode=1", T("Fit"));
+      h_btn(b, "g", 0, "item.fit mode=2", T("Centre"));
+      h_btn(b, "g", 0, "item.fit mode=3", T("Frame"));
       END(b);
       ROW(b);
-      h_num(b, "imgs", T("倍率", "Scale"), "item.set img_s=$", 'p', it->img_s);
+      h_num(b, "imgs", T("Scale"), "item.set img_s=$", 'p', it->img_s);
       END(b);
     }
     ROW(b);
-    h_btn(b, "g", 0, "file.place", im ? T("画像を差し替え…", "Replace…") : T("画像を選ぶ…", "Choose…"));
+    h_btn(b, "g", 0, "file.place", im ? T("Replace…") : T("Choose…"));
     END(b);
     END(b);
   }
   if (it->content == BD_C_TEXT) {
-    h_sec(b, T("テキスト枠", "Text frame"));
+    h_sec(b, T("Text frame"));
     ROW(b);
-    h_num(b, "cols", T("段数", "Columns"), "item.set cols=$", 'n', it->cols);
-    h_num(b, "gut", T("段間", "Gutter"), "item.set gutter=$", 'u', it->gutter);
+    h_num(b, "cols", T("Text columns"), "item.set cols=$", 'n', it->cols);
+    h_num(b, "gut", T("Gutter"), "item.set gutter=$", 'u', it->gutter);
     END(b);
     ROW(b);
-    h_num(b, "int", T("余白 上", "Inset T"), "item.set in_t=$", 'u', it->in_t);
-    h_num(b, "inb", T("下", "B"), "item.set in_b=$", 'u', it->in_b);
+    h_num(b, "int", T("Inset T"), "item.set in_t=$", 'u', it->in_t);
+    h_num(b, "inb", T("B"), "item.set in_b=$", 'u', it->in_b);
     END(b);
     ROW(b);
-    h_num(b, "inl", T("左", "L"), "item.set in_l=$", 'u', it->in_l);
-    h_num(b, "inr", T("右", "R"), "item.set in_r=$", 'u', it->in_r);
+    h_num(b, "inl", T("L"), "item.set in_l=$", 'u', it->in_l);
+    h_num(b, "inr", T("R"), "item.set in_r=$", 'u', it->in_r);
     END(b);
     ROW(b);
-    h_seg(b, "item.set valign=", T("先頭|中央|末尾", "Top|Centre|Bottom"), it->valign);
+    h_seg(b, "item.set valign=", T("Start|Centre|End"), it->valign);
     END(b);
     ROW(b);
-    h_btn(b, "g", 0, "item.fit_text", T("枠を文章に合わせる", "Fit to text"));
-    if (it->next) h_btn(b, "g", 0, "text.unthread", T("連結を解除", "Unthread"));
-    else h_btn(b, "g", 0, "text.placeholder", T("サンプル文", "Placeholder"));
+    h_btn(b, "g", 0, "item.fit_text", T("Fit to text"));
+    if (it->next) h_btn(b, "g", 0, "text.unthread", T("Unthread"));
+    else h_btn(b, "g", 0, "text.placeholder", T("Placeholder"));
     END(b);
     END(b);
   }
-  h_sec(b, T("回り込み", "Text wrap"));
+  h_sec(b, T("Text wrap"));
   bd_buf_str(b, "<div class=\"r\" style=\"margin-bottom:0px\">");
-  h_seg(b, "item.set wrap=", T("なし|枠|上下", "None|Box|Jump"), it->wrap);
+  h_seg(b, "item.set wrap=", T("None|Box|Jump"), it->wrap);
   if (it->wrap) h_num(b, "woff", "", "item.set wrap_off=$", 'u', it->wrap_off);
   END(b);
   END(b);
@@ -5205,7 +5210,7 @@ static void panel_pages(BdEd *ed, BdBuf *b) {
   }
   END(b);
   END(b);
-  h_sec(b, T("親ページ(共通の要素)", "Parent pages"));
+  h_sec(b, T("Parent pages"));
   for (int i = 0; i < d->nparent; i++) {
     snprintf(t, sizeof t, "page.parent id=%d", d->parent[i].id);
     h_act(b, d->page[ed->cur_page].parent == d->parent[i].id ? "row on" : "row", t);
@@ -5215,17 +5220,17 @@ static void panel_pages(BdEd *ed, BdBuf *b) {
     END(b);
     bd_buf_str(b, "<div class=\"r\" style=\"margin:2px 0px 6px 6px\">");
     snprintf(t, sizeof t, "parent.edit id=%d", ed->parent_edit == d->parent[i].id ? 0 : d->parent[i].id);
-    h_btn(b, "", ed->parent_edit == d->parent[i].id, t, ed->parent_edit == d->parent[i].id ? T("編集を終える", "Done") : T("編集", "Edit"));
+    h_btn(b, "", ed->parent_edit == d->parent[i].id, t, ed->parent_edit == d->parent[i].id ? T("Finish editing") : T("Edit"));
     snprintf(t, sizeof t, "parent.delete id=%d", d->parent[i].id);
-    if (d->nparent > 1) h_btn(b, "", 0, t, T("削除", "Delete"));
+    if (d->nparent > 1) h_btn(b, "", 0, t, T("Delete"));
     END(b);
   }
   ROW(b);
-  h_btn(b, "g", 0, "parent.new", T("新規", "New"));
-  h_btn(b, "g", !d->page[ed->cur_page].parent, "page.parent id=0", T("このページは親なし", "No parent"));
+  h_btn(b, "g", 0, "parent.new", T("New"));
+  h_btn(b, "g", !d->page[ed->cur_page].parent, "page.parent id=0", T("No parent"));
   END(b);
   bd_buf_str(b, "<div class=\"note\">");
-  bd_buf_str(b, T("名前を押すと現在のページに適用します。", "Click a name to apply it to the current page."));
+  bd_buf_str(b, T("Click a name to apply it to the current page."));
   END(b);
   END(b);
 }
@@ -5236,20 +5241,20 @@ static const char *item_label(BdEd *ed, const BdItem *it, char *t, size_t cap) {
     int e = BD_MIN(bd_para_end(s, 0), 18);
     char *u = bd_story_utf8(s, 0, e);
     for (char *q = u; *q; q++) if ((unsigned char)*q < 32) *q = ' ';
-    bd_copy(t, cap, *u ? u : T("(空のテキスト)", "(empty text)"));
+    bd_copy(t, cap, *u ? u : T("(empty text)"));
     free(u);
     return t;
   }
   if (it->content == BD_C_TABLE) {
-    snprintf(t, cap, T("表 %d × %d", "Table %d × %d"), it->nrow, it->ncol);
+    snprintf(t, cap, T("Table %d × %d"), it->nrow, it->ncol);
     return t;
   }
   if (it->content == BD_C_IMAGE) {
     BdImage *im = bd_image(ed->doc, it->image);
-    return im ? im->name : T("画像枠", "Picture frame");
+    return im ? im->name : T("Picture frame");
   }
-  static const char *const ja[] = {"長方形", "楕円", "多角形", "線", "パス"}, *const en[] = {"Rectangle", "Ellipse", "Polygon", "Line", "Path"};
-  return (ed->lang ? en : ja)[BD_CLAMP(it->shape, 0, 4)];
+  static const char *const en[] = {"Rectangle", "Ellipse", "Polygon", "Line", "Path"};
+  return T(en[BD_CLAMP(it->shape, 0, 4)]);
 }
 static void panel_layers(BdEd *ed, BdBuf *b) {
   const BdDoc *d = ed->doc;
@@ -5259,7 +5264,7 @@ static void panel_layers(BdEd *ed, BdBuf *b) {
   h_icon(b, "ib", 0, "layer.new", "plus");
   h_icon(b, "ib", 0, "layer.move by=1", "up");
   h_icon(b, "ib", 0, "layer.move by=-1", "down");
-  h_btn(b, "g", 0, "layer.take", T("選択をここへ", "Move selection here"));
+  h_btn(b, "g", 0, "layer.take", T("Move selection here"));
   h_icon(b, "ib", 0, "layer.delete", "trash");
   END(b);
   for (int i = d->nlayer - 1; i >= 0; i--) {
@@ -5278,11 +5283,11 @@ static void panel_layers(BdEd *ed, BdBuf *b) {
   if (cur) {
     bd_buf_str(b, "<div class=\"r\" style=\"margin-top:8px\">");
     snprintf(t, sizeof t, "layer.set id=%d name=$", cur->id);
-    h_text(b, "lname", T("名前", "Name"), t, 's', cur->name);
+    h_text(b, "lname", T("Name"), t, 's', cur->name);
     END(b);
   }
   END(b);
-  h_sec(b, T("このスプレッドのオブジェクト", "Objects on this spread"));
+  h_sec(b, T("Objects on this spread"));
   const BdPlace *cp = bd_ed_place_of(ed, target_page(ed));
   int shown_items = 0;
   for (int l = d->nlayer - 1; l >= 0; l--)
@@ -5295,13 +5300,13 @@ static void panel_layers(BdEd *ed, BdBuf *b) {
       h_act(b, bd_ed_selected(ed, it->id) ? "row on" : "row", t);
       bd_buf_fmt(b, "<div class=\"dot\" style=\"background:#%06x\"></div><div class=\"nm\">", d->layer[l].color);
       esc(b, item_label(ed, it, n, sizeof n));
-      if (it->hidden) bd_buf_str(b, T(" (非表示)", " (hidden)"));
-      if (it->locked) bd_buf_str(b, T(" (ロック)", " (locked)"));
+      if (it->hidden) bd_buf_str(b, T(" (hidden)"));
+      if (it->locked) bd_buf_str(b, T(" (locked)"));
       bd_buf_str(b, "</div></div>");
     }
   if (!shown_items) {
     bd_buf_str(b, "<div class=\"note\">");
-    bd_buf_str(b, T("まだ何もありません", "Nothing here yet"));
+    bd_buf_str(b, T("Nothing here yet"));
     END(b);
   }
   END(b);
@@ -5331,16 +5336,16 @@ static void panel_color(BdEd *ed, BdBuf *b) {
   const BdDoc *d = ed->doc;
   char t[200];
   int cur = current_color(ed);
-  h_sec(b, T("適用先", "Apply to"));
+  h_sec(b, T("Apply to"));
   bd_buf_str(b, "<div class=\"r\" style=\"margin-bottom:0px\">");
-  h_seg(b, "ui.target ", T("塗り|線|文字", "Fill|Stroke|Text"), U.target > 2 ? 0 : U.target);
+  h_seg(b, "ui.target ", T("Fill|Stroke|Text"), U.target > 2 ? 0 : U.target);
   END(b);
   END(b);
-  h_sec(b, T("スウォッチ", "Swatches"));
+  h_sec(b, T("Swatches"));
   color_cmd(0, t, sizeof t);
   h_act(b, cur ? "row" : "row on", t);
   bd_buf_str(b, "<div class=\"sw none\" style=\"height:18px\"></div><div class=\"nm\">");
-  bd_buf_str(b, T("なし", "None"));
+  bd_buf_str(b, T("None"));
   bd_buf_str(b, "</div></div>");
   for (int i = 0; i < d->nswatch; i++) {
     const BdSwatch *s = &d->swatch[i];
@@ -5358,17 +5363,17 @@ static void panel_color(BdEd *ed, BdBuf *b) {
     END(b);
   }
   bd_buf_str(b, "<div class=\"r\" style=\"margin-top:8px\">");
-  h_btn(b, "g", 0, "ui.newswatch", T("新規カラー", "New colour"));
-  h_btn(b, "g", 0, "swatch.new grad=linear from=1 to=2", T("線形グラデ", "Linear"));
-  h_btn(b, "g", 0, "swatch.new grad=radial from=1 to=2", T("円形グラデ", "Radial"));
+  h_btn(b, "g", 0, "ui.newswatch", T("New colour"));
+  h_btn(b, "g", 0, "swatch.new grad=linear from=1 to=2", T("Linear"));
+  h_btn(b, "g", 0, "swatch.new grad=radial from=1 to=2", T("Radial"));
   END(b);
   END(b);
   BdSwatch *s = bd_swatch(d, U.swatch);
   if (!s || s->id <= BD_SW_BLACK) return;
-  h_sec(b, T("スウォッチの編集", "Edit swatch"));
+  h_sec(b, T("Edit swatch"));
   ROW(b);
   snprintf(t, sizeof t, "swatch.edit id=%d name=$", s->id);
-  h_text(b, "swname", T("名前", "Name"), t, 's', s->name);
+  h_text(b, "swname", T("Name"), t, 's', s->name);
   END(b);
   const float *c = s->c;
   int cmyk = s->mode == BD_SW_CMYK;
@@ -5376,7 +5381,7 @@ static void panel_color(BdEd *ed, BdBuf *b) {
   if (s->nstop) {
     U.stop = BD_CLAMP(U.stop, 0, s->nstop - 1);
     ROW(b);
-    h_label(b, T("分岐点", "Stops"));
+    h_label(b, T("Stops"));
     for (int i = 0; i < s->nstop; i++) {
       snprintf(t, sizeof t, "ui.stop %d", i);
       bd_buf_fmt(b, "<div class=\"sw\" onclick=\"bd\" data-cmd=\"%s\" style=\"background:#%06x;%s\"></div>", t, stop_hex(&s->stop[i]), i == U.stop ? "border-color:#4f9de8" : "");
@@ -5387,7 +5392,7 @@ static void panel_color(BdEd *ed, BdBuf *b) {
     cmyk = s->stop[U.stop].cmyk;
     ROW(b);
     snprintf(t, sizeof t, "swatch.edit id=%d%s pos=$", s->id, at);
-    h_num(b, "swpos", T("位置 %", "Pos. %"), t, 'n', s->stop[U.stop].pos * 100);
+    h_num(b, "swpos", T("Pos. %"), t, 'n', s->stop[U.stop].pos * 100);
     END(b);
   }
   static const char *const k[4] = {"c", "m", "y", "k"}, *const K[4] = {"C %", "M %", "Y %", "K %"};
@@ -5423,11 +5428,11 @@ static void panel_styles(BdEd *ed, BdBuf *b) {
   bd_ed_text_attrs(ed, &c, &p);
   int any = sel_text(ed) != NULL;
   for (int para = 1; para >= 0; para--) {
-    h_sec(b, para ? T("段落スタイル", "Paragraph styles") : T("文字スタイル", "Character styles"));
+    h_sec(b, para ? T("Paragraph styles") : T("Character styles"));
     int cur = para ? p.style : c.style;
     if (!para) {
       h_act(b, any && !cur ? "row on" : "row", "style.apply para=0 id=0");
-      bd_buf_fmt(b, "<div class=\"nm\">%s</div></div>", T("なし", "None"));
+      bd_buf_fmt(b, "<div class=\"nm\">%s</div></div>", T("None"));
     }
     for (int i = 0; i < (para ? d->npstyle : d->ncstyle); i++) {
       int id = para ? d->pstyle[i].id : d->cstyle[i].id;
@@ -5449,25 +5454,24 @@ static void panel_styles(BdEd *ed, BdBuf *b) {
     if (any && cur && (para ? bd_pstyle(d, cur) != NULL : bd_cstyle(d, cur) != NULL)) {
       bd_buf_str(b, "<div class=\"r\" style=\"margin-top:6px\">");
       snprintf(t, sizeof t, "style.rename id=%d name=$", cur);
-      h_text(b, para ? "pname" : "cname", T("名前", "Name"), t, 's', para ? bd_pstyle(d, cur)->name : bd_cstyle(d, cur)->name);
+      h_text(b, para ? "pname" : "cname", T("Name"), t, 's', para ? bd_pstyle(d, cur)->name : bd_cstyle(d, cur)->name);
       END(b);
     }
     bd_buf_str(b, "<div class=\"r\" style=\"margin-top:6px\">");
     snprintf(t, sizeof t, "style.new para=%d", para);
-    h_btn(b, "g", 0, t, T("選択中の書式から新規作成", "New from selection"));
+    h_btn(b, "g", 0, t, T("New from selection"));
     END(b);
     END(b);
   }
   h_sec(b, NULL);
   bd_buf_str(b, "<div class=\"note\">");
-  bd_buf_str(b, T("テキストを選んでスタイル名を押すと適用します。書式を手で直したあと、丸い矢印を押すとスタイル自体が更新され、使っている箇所すべてに反映されます。",
-                  "Select text and click a style to apply it. After changing the format by hand, the round arrow updates the style itself and every place that uses it."));
+  bd_buf_str(b, T("Select text and click a style to apply it. After changing the format by hand, the round arrow updates the style itself and every place that uses it."));
   END(b);
   END(b);
 }
 
 /* ── menus and popups ── */
-static const char *const menu_ja[] = {"ファイル", "編集", "オブジェクト", "文字", "表", "ページ", "表示", "ヘルプ"}, *const menu_en[] = {"File", "Edit", "Object", "Type", "Table", "Pages", "View", "Help"};
+static const char *const menu_en[] = {"File", "Edit", "Object", "Type", "Table", "Pages", "View", "Help"};
 static const char *const menus[] = {
   "file.new|file.open|-|file.save|file.save_as|-|file.place|font.add|-|export.pdf|export.png|export.idml|-|doc.setup|doc.icc|doc.icc_clear|app.quit",
   "edit.undo|edit.redo|-|edit.cut|edit.copy|edit.paste|edit.paste_place|edit.duplicate|edit.delete|-|edit.select_all|edit.deselect|-|edit.find",
@@ -5501,7 +5505,7 @@ static int h_menu(BdEd *ed, BdBuf *b, const char *m) {
     int off = ((c->flags & BD_CF_SEL) && !ed->nsel) || (!strcmp(id, "edit.undo") && !ed->npos) || (!strcmp(id, "edit.redo") && ed->npos == ed->nundo);
     h_act(b, off ? "mi off" : "mi", id);
     bd_buf_fmt(b, "<div class=\"mk\">%s</div><div class=\"nm\">", checked(ed, id) ? "✓" : "");
-    esc(b, T(c->ja, c->en));
+    esc(b, T(c->en));
     bd_buf_str(b, "</div><div class=\"key\">");
     esc(b, c->key);
     bd_buf_str(b, "</div></div>");
@@ -5538,7 +5542,7 @@ static void build_pop(BdEd *ed) {
       bd_buf_free(&q);
     }
   if (!strcmp(U.pop, "font")) {
-    h_item(&b, 0, "font.add", T("フォントを追加…", "Add font…"));
+    h_item(&b, 0, "font.add", T("Add font…"));
     rows++;
     w = 230;
   }
@@ -5547,7 +5551,7 @@ static void build_pop(BdEd *ed) {
       h_item(&b, p.style == ed->doc->pstyle[i].id, t, ed->doc->pstyle[i].name);
     }
   if (!strcmp(U.pop, "cstyle")) {
-    h_item(&b, !c.style, "style.apply para=0 id=0", T("なし", "None"));
+    h_item(&b, !c.style, "style.apply para=0 id=0", T("None"));
     for (int i = rows = 0; i < ed->doc->ncstyle; i++, rows++) {
       snprintf(t, sizeof t, "style.apply para=0 id=%d", ed->doc->cstyle[i].id);
       h_item(&b, c.style == ed->doc->cstyle[i].id, t, ed->doc->cstyle[i].name);
@@ -5562,8 +5566,8 @@ static void build_pop(BdEd *ed) {
       snprintf(l, sizeof l, "%d%%", z[i]);
       h_item(&b, 0, t, l);
     }
-    h_item(&b, 0, "view.fit", T("ページ全体", "Fit page"));
-    h_item(&b, 0, "view.fit_spread", T("スプレッド全体", "Fit spread"));
+    h_item(&b, 0, "view.fit", T("Fit page"));
+    h_item(&b, 0, "view.fit_spread", T("Fit spread"));
     rows += 2;
     w = 160;
   }
@@ -5580,7 +5584,7 @@ static void build_pop(BdEd *ed) {
       else bd_copy(l, sizeof l, U.pr[i].text);
       h_item(&b, 0, t, l);
     }
-    if (!U.npr) h_item(&b, 0, "ui.close", T("問題は見つかりませんでした", "No problems found")), rows = 1;
+    if (!U.npr) h_item(&b, 0, "ui.close", T("No problems found")), rows = 1;
     w = 320;
   }
   int extra = 0;
@@ -5602,7 +5606,7 @@ static void build_pop(BdEd *ed) {
     snprintf(hex, sizeof hex, "#%02X%02X%02X", (int)lround(rgb[0] * 255), (int)lround(rgb[1] * 255), (int)lround(rgb[2] * 255));
     snprintf(t, sizeof t, "color.apply t=%s hex=$", target_name[U.target & 7]);
     h_text(&b, "pophex", "RGB", t, 's', hex);
-    h_btn(&b, "", 0, "ui.tab 3", T("編集", "Edit"));
+    h_btn(&b, "", 0, "ui.tab 3", T("Edit"));
     bd_buf_str(&b, "</div>");
     w = 238;
     extra = 66 + 29 * (ed->doc->nswatch / 6 + 1);
@@ -5635,7 +5639,7 @@ static int ext_ok(const char *n) {
   return !strcmp(l + 1, U.ftype);
 }
 static const char *const presets[] = {
-  "A4|210|297", "A5|148|210", "B5|182|257", "A4 横/Landscape|297|210", "A3|297|420", "Letter|215.9|279.4", "はがき/Postcard|100|148", "名刺/Card|91|55", "正方形/Square|210|210", "16:9|338.667|190.5"
+  "A4|210|297", "A5|148|210", "B5|182|257", "A4 Landscape|297|210", "A3|297|420", "Letter|215.9|279.4", "Postcard|100|148", "Card|91|55", "Square|210|210", "16:9|338.667|190.5"
 };
 static void h_check(BdBuf *b, const char *cmd, int on, const char *label) {
   h_btn(b, "g", on, cmd, label);
@@ -5646,59 +5650,58 @@ static void build_dialog(BdEd *ed) {
   bd_buf_str(&b, "<div class=\"dt\">");
   if (!strcmp(U.dlg, "new") || !strcmp(U.dlg, "setup")) {
     int nw = U.dlg[0] == 'n';
-    bd_buf_str(&b, nw ? T("新規ドキュメント", "New document") : T("ドキュメント設定", "Document setup"));
+    bd_buf_str(&b, nw ? T("New document") : T("Document setup"));
     bd_buf_str(&b, "</div><div class=\"grid\" style=\"gap:5px;margin-bottom:10px\">");
     for (size_t i = 0; i < sizeof presets / sizeof *presets; i++) {
       char l[48];
       const char *s = presets[i];
-      size_t n = strcspn(s, "|/");
-      if (s[n] == '/' && ed->lang) s += n + 1, n = strcspn(s, "|");
+      size_t n = strcspn(s, "|");
       snprintf(l, sizeof l, "%.*s", (int)n, s);
       snprintf(t, sizeof t, "ui.preset %d", (int)i);
-      h_btn(&b, "", 0, t, l);
+      h_btn(&b, "", 0, t, T(l));
     }
     END(&b);
     ROW(&b);
-    h_num(&b, "nw", T("幅", "Width"), "", 'u', U.ns.w);
-    h_num(&b, "nh", T("高さ", "Height"), "", 'u', U.ns.h);
+    h_num(&b, "nw", T("Width"), "", 'u', U.ns.w);
+    h_num(&b, "nh", T("Height"), "", 'u', U.ns.h);
     END(&b);
     ROW(&b);
-    h_num(&b, "np", T("ページ数", "Pages"), "", 'n', U.ns.pages);
-    h_num(&b, "nbl", T("裁ち落とし", "Bleed"), "", 'u', U.ns.bleed);
+    h_num(&b, "np", T("Page count"), "", 'n', U.ns.pages);
+    h_num(&b, "nbl", T("Bleed"), "", 'u', U.ns.bleed);
     END(&b);
     ROW(&b);
-    h_num(&b, "nt", T("余白 上", "Top"), "", 'u', U.ns.m_t);
-    h_num(&b, "nb", T("余白 下", "Bottom"), "", 'u', U.ns.m_b);
+    h_num(&b, "nt", T("Margin T"), "", 'u', U.ns.m_t);
+    h_num(&b, "nb", T("Margin B"), "", 'u', U.ns.m_b);
     END(&b);
     ROW(&b);
-    h_num(&b, "ni", U.ns.facing ? T("ノド", "Inside") : T("余白 左", "Left"), "", 'u', U.ns.m_in);
-    h_num(&b, "no", U.ns.facing ? T("小口", "Outside") : T("余白 右", "Right"), "", 'u', U.ns.m_out);
+    h_num(&b, "ni", U.ns.facing ? T("Inside") : T("Margin L"), "", 'u', U.ns.m_in);
+    h_num(&b, "no", U.ns.facing ? T("Outside") : T("Margin R"), "", 'u', U.ns.m_out);
     END(&b);
     ROW(&b);
-    h_num(&b, "nc", T("段数", "Columns"), "", 'n', U.ns.cols);
-    h_num(&b, "ng", T("段間", "Gutter"), "", 'u', U.ns.gutter);
+    h_num(&b, "nc", T("Text columns"), "", 'n', U.ns.cols);
+    h_num(&b, "ng", T("Gutter"), "", 'u', U.ns.gutter);
     END(&b);
     ROW(&b);
-    h_check(&b, "ui.toggle facing", U.ns.facing, T("見開き", "Facing pages"));
-    h_check(&b, "ui.toggle rtl", U.ns.rtl, T("右開き(縦組み)", "Right to left"));
+    h_check(&b, "ui.toggle facing", U.ns.facing, T("Facing pages"));
+    h_check(&b, "ui.toggle rtl", U.ns.rtl, T("Right-bound (vertical text)"));
     END(&b);
     bd_buf_str(&b, "<div class=\"df\">");
-    h_btn(&b, "", 0, "ui.close", T("キャンセル", "Cancel"));
-    h_btn(&b, "main", 0, "ui.ok", nw ? T("作成", "Create") : T("適用", "Apply"));
+    h_btn(&b, "", 0, "ui.close", T("Cancel"));
+    h_btn(&b, "main", 0, "ui.ok", nw ? T("Create") : T("Apply"));
     END(&b);
   } else if (!strcmp(U.dlg, "file")) {
     char **nm = NULL;
     int *isd = NULL, n = list_dir(U.dir, &nm, &isd), sv = strcmp(U.ftype, "open") && strcmp(U.ftype, "place");
-    bd_buf_str(&b, !strcmp(U.ftype, "open") ? T("開く", "Open") : !strcmp(U.ftype, "place") ? T("配置するファイル", "Place a file") : !strcmp(U.ftype, "save") ? T("名前を付けて保存", "Save as") : !strcmp(U.ftype, "pdf") ? T("PDF 書き出し", "Export PDF") : !strcmp(U.ftype, "idml") ? T("IDML 書き出し (InDesign CS6 以降)", "Export IDML (InDesign CS6 or later)") : T("PNG 書き出し", "Export PNG"));
+    bd_buf_str(&b, !strcmp(U.ftype, "open") ? T("Open") : !strcmp(U.ftype, "place") ? T("Place a file") : !strcmp(U.ftype, "save") ? T("Save as") : !strcmp(U.ftype, "pdf") ? T("Export PDF") : !strcmp(U.ftype, "idml") ? T("Export IDML (InDesign CS6 or later)") : T("Export PNG"));
     bd_buf_str(&b, "</div>");
     if (U.web) n = 0;
     else {
       ROW(&b);
-      h_text(&b, "dir", T("場所", "Folder"), "ui.cd $", 's', U.dir);
+      h_text(&b, "dir", T("Folder"), "ui.cd $", 's', U.dir);
       END(&b);
       bd_buf_str(&b, "<div class=\"list\">");
       h_act(&b, "row", "ui.cd ..");
-      bd_buf_fmt(&b, "<div class=\"nm\">%s</div></div>", T("↑ 上の階層へ", "↑ Up"));
+      bd_buf_fmt(&b, "<div class=\"nm\">%s</div></div>", T("↑ Up"));
       for (int pass = 1; pass >= 0; pass--) for (int i = 0, k = 0; i < n && k < 400; i++) {
           if (isd[i] != pass || (!pass && !ext_ok(nm[i]))) continue;
           k++;
@@ -5713,86 +5716,84 @@ static void build_dialog(BdEd *ed) {
     }
     if (sv || !U.web) {
       ROW(&b);
-      h_text(&b, "file", T("名前", "Name"), "", 'x', U.fname);
+      h_text(&b, "file", T("Name"), "", 'x', U.fname);
       END(&b);
     }
     if (!strcmp(U.ftype, "pdf")) {
       ROW(&b);
       snprintf(t, sizeof t, "1-%d", ed->doc->npage);
-      h_text(&b, "range", T("ページ", "Pages"), "", 'x', t);
-      h_check(&b, "ui.toggle marks", U.opt_marks, T("トンボ", "Crop marks"));
-      h_check(&b, "ui.toggle bleed", U.opt_bleed, T("裁ち落とし", "Bleed"));
+      h_text(&b, "range", T("Pages"), "", 'x', t);
+      h_check(&b, "ui.toggle marks", U.opt_marks, T("Crop marks"));
+      h_check(&b, "ui.toggle bleed", U.opt_bleed, T("Bleed"));
       END(&b);
       ROW(&b);
-      h_label(&b, T("規格", "Standard"));
-      h_seg(&b, "ui.toggle x", T("通常の PDF|PDF/X-4|PDF/X-1a", "Plain PDF|PDF/X-4|PDF/X-1a"), U.opt_x);
-      if (U.opt_x < 2) h_check(&b, "ui.toggle cmyk", U.opt_cmyk, T("RGB→CMYK", "RGB→CMYK"));
+      h_label(&b, T("PDF standard"));
+      h_seg(&b, "ui.toggle x", T("Plain PDF|PDF/X-4|PDF/X-1a"), U.opt_x);
+      if (U.opt_x < 2) h_check(&b, "ui.toggle cmyk", U.opt_cmyk, T("RGB→CMYK"));
       END(&b);
       if (U.opt_x || U.opt_cmyk) {
         const char *pn = bd_profile_name(ed->doc);
         bd_buf_str(&b, "<div class=\"note\">");
-        bd_buf_str(&b, T("印刷プロファイル: ", "Printing profile: "));
-        esc(&b, pn ? pn : T("汎用 CMYK(内蔵)。入稿先が指定する ICC プロファイルを「ファイル > 印刷プロファイルを読み込む」で読み込んでください", "generic CMYK (built in). Load the ICC profile your printer asks for with File > Load Printing Profile"));
+        bd_buf_str(&b, T("Printing profile: "));
+        esc(&b, pn ? pn : T("generic CMYK (built in). Load the ICC profile your printer asks for with File > Load Printing Profile"));
         bd_buf_str(&b, "</div>");
       }
     }
     if (!strcmp(U.ftype, "png")) {
       ROW(&b);
-      h_num(&b, "page", T("ページ", "Page"), "", 'n', ed->cur_page + 1);
+      h_num(&b, "page", T("Page"), "", 'n', ed->cur_page + 1);
       h_num(&b, "dpi", "dpi", "", 'n', 150);
       END(&b);
     }
     bd_buf_str(&b, "<div class=\"df\">");
-    h_btn(&b, "", 0, "ui.close", T("キャンセル", "Cancel"));
-    h_btn(&b, "main", 0, "ui.ok", sv ? T("保存", "Save") : T("開く", "Open"));
+    h_btn(&b, "", 0, "ui.close", T("Cancel"));
+    h_btn(&b, "main", 0, "ui.ok", sv ? T("Save") : T("Open"));
     END(&b);
     for (int i = 0; i < n; i++) free(nm[i]);
     free(nm);
     free(isd);
   } else if (!strcmp(U.dlg, "table")) {
-    bd_buf_str(&b, T("表を作成", "New table"));
+    bd_buf_str(&b, T("New table"));
     bd_buf_str(&b, "</div>");
     ROW(&b);
-    h_num(&b, "trow", T("行数", "Rows"), "", 'n', 4);
-    h_num(&b, "tcol", T("列数", "Columns"), "", 'n', 3);
-    h_num(&b, "thd", T("見出し行", "Header"), "", 'n', 1);
+    h_num(&b, "trow", T("Rows"), "", 'n', 4);
+    h_num(&b, "tcol", T("Column count"), "", 'n', 3);
+    h_num(&b, "thd", T("Header"), "", 'n', 1);
     END(&b);
     bd_buf_str(&b, "<div class=\"note\">");
-    bd_buf_str(&b, T("Tab で次のセルへ移動し、最後のセルでは行が増えます。セルをまたいでドラッグすると範囲を選択できます。罫線をドラッグすると幅と高さが変わります。CSV / TSV ファイルを配置しても表になります。",
-                     "Tab moves to the next cell and adds a row after the last one. Drag across cells to mark a range; drag a line to change widths and heights. CSV and TSV files can be placed as tables, too."));
+    bd_buf_str(&b, T("Tab moves to the next cell and adds a row after the last one. Drag across cells to mark a range; drag a line to change widths and heights. CSV and TSV files can be placed as tables, too."));
     bd_buf_str(&b, "</div><div class=\"df\">");
-    h_btn(&b, "", 0, "ui.close", T("キャンセル", "Cancel"));
-    h_btn(&b, "main", 0, "ui.ok", T("作成", "Create"));
+    h_btn(&b, "", 0, "ui.close", T("Cancel"));
+    h_btn(&b, "main", 0, "ui.ok", T("Create"));
     END(&b);
   } else if (!strcmp(U.dlg, "ask")) {
-    bd_buf_str(&b, T("変更を保存しますか?", "Save changes?"));
+    bd_buf_str(&b, T("Save changes?"));
     bd_buf_str(&b, "</div><div class=\"note\">");
     esc(&b, ed->doc->title);
-    bd_buf_str(&b, T(" には保存していない変更があります。", " has changes that are not saved."));
+    bd_buf_str(&b, T(" has changes that are not saved."));
     bd_buf_str(&b, "</div><div class=\"df\">");
-    h_btn(&b, "", 0, "ui.close", T("キャンセル", "Cancel"));
-    h_btn(&b, "", 0, "ui.discard", T("保存しない", "Don't save"));
-    h_btn(&b, "main", 0, "file.save", T("保存", "Save"));
+    h_btn(&b, "", 0, "ui.close", T("Cancel"));
+    h_btn(&b, "", 0, "ui.discard", T("Don't save"));
+    h_btn(&b, "main", 0, "file.save", T("Save"));
     END(&b);
   } else if (!strcmp(U.dlg, "keys")) {
-    bd_buf_str(&b, T("ショートカット一覧", "Keyboard shortcuts"));
+    bd_buf_str(&b, T("Keyboard shortcuts"));
     bd_buf_str(&b, "</div><div class=\"keys\">");
-    static const char *const tk[] = {"V", "A", "T", "\\", "P", "F", "M", "L", "Y", "I", "H", "Z"}, *const tj[] = {"選択", "ダイレクト選択", "文字", "線", "ペン", "画像枠", "長方形", "楕円", "多角形", "スポイト", "手のひら", "ズーム"}, *const te[] = {"Select", "Direct select", "Type", "Line", "Pen", "Picture frame", "Rectangle", "Ellipse", "Polygon", "Eyedropper", "Hand", "Zoom"};
-    for (int i = 0; i < 12; i++) bd_buf_fmt(&b, "<div class=\"kr\"><div class=\"kk\">%s</div><div>%s</div></div>", tk[i], (ed->lang ? te : tj)[i]);
+    static const char *const tk[] = {"V", "A", "T", "\\", "P", "F", "M", "L", "Y", "I", "H", "Z"}, *const te[] = {"Select", "Direct select", "Type", "Line", "Pen", "Picture frame", "Rectangle", "Ellipse", "Polygon", "Eyedropper", "Hand", "Zoom"};
+    for (int i = 0; i < 12; i++) bd_buf_fmt(&b, "<div class=\"kr\"><div class=\"kk\">%s</div><div>%s</div></div>", tk[i], T(te[i]));
     for (const BdCommand *c = bd_commands; c->id; c++) if (c->key[0]) {
         bd_buf_fmt(&b, "<div class=\"kr\"><div class=\"kk\">%s</div><div>", c->key);
-        esc(&b, T(c->ja, c->en));
+        esc(&b, T(c->en));
         bd_buf_str(&b, "</div></div>");
       }
     bd_buf_str(&b, "</div><div class=\"df\">");
-    h_btn(&b, "main", 0, "ui.close", T("閉じる", "Close"));
+    h_btn(&b, "main", 0, "ui.close", T("Close"));
     END(&b);
   } else {
     bd_buf_str(&b, "bDesign " BD_VERSION "</div><div class=\"note\">");
-    bd_buf_str(&b, T("C 言語と luna-ui で書かれたページレイアウトアプリです。</div><div class=\"note\">Copyright (c) 2026 Yuichiro Nakada / MPL-2.0</div><div class=\"note\" style=\"height:8px\"></div><div class=\"note\">画面構成と機能の考え方は DesignCraft (storytold/designcraft) を参考にしました(コードは含みません)。</div><div class=\"note\">同梱フォント: Noto Sans/Serif JP、Source Sans 3、Source Serif 4 (SIL OFL 1.1)",
-                     "A page layout application written in C with luna-ui.</div><div class=\"note\">Copyright (c) 2026 Yuichiro Nakada / MPL-2.0</div><div class=\"note\" style=\"height:8px\"></div><div class=\"note\">The layout of the interface and its features follow the example of DesignCraft (storytold/designcraft); no code was taken from it.</div><div class=\"note\">Bundled fonts: Noto Sans/Serif JP, Source Sans 3, Source Serif 4 (SIL OFL 1.1)"));
+    bd_buf_str(&b, T("A page layout application written in C with luna-ui.</div><div class=\"note\">Copyright (c) 2026 Yuichiro Nakada / MPL-2.0</div><div class=\"note\" style=\"height:8px\"></div><div class=\"note\">The layout of the interface and its features follow the example of DesignCraft (storytold/designcraft); no code was taken from it.</div><div class=\"note\">Bundled fonts: Noto Sans/Serif JP, Source Sans 3, Source Serif 4 (SIL OFL 1.1)"));
     bd_buf_str(&b, "</div><div class=\"df\">");
-    h_btn(&b, "main", 0, "ui.close", T("閉じる", "Close"));
+    h_btn(&b, "main", 0, "ui.close", T("Close"));
     END(&b);
   }
   set_html("dlg", &b);
@@ -5851,14 +5852,14 @@ static void start_file(BdEd *ed, const char *type, const char *ext) {
 static void find_bar(BdEd *ed) {
   BdBuf b = {0};
   ROW(&b);
-  h_text(&b, "find", T("検索", "Find"), "", 'x', U.find_s);
-  h_btn(&b, "", 0, "ui.find", T("次へ", "Next"));
+  h_text(&b, "find", T("Find"), "", 'x', U.find_s);
+  h_btn(&b, "", 0, "ui.find", T("Next"));
   h_icon(&b, "ib", 0, "ui.findclose", "close");
   END(&b);
   bd_buf_str(&b, "<div class=\"r\" style=\"margin-bottom:0px\">");
-  h_text(&b, "repl", T("置換", "Change"), "", 'x', U.find_r);
-  h_btn(&b, "", 0, "ui.replace 0", T("置換", "Change"));
-  h_btn(&b, "", 0, "ui.replace 1", T("すべて置換", "All"));
+  h_text(&b, "repl", T("Change"), "", 'x', U.find_r);
+  h_btn(&b, "", 0, "ui.replace 0", T("Change"));
+  h_btn(&b, "", 0, "ui.replace 1", T("Change All"));
   END(&b);
   set_html("find", &b);
 }
@@ -5952,7 +5953,7 @@ static void file_ok(BdEd *ed) {
     size_t len;
     uint8_t *d = bd_read_file(p, &len);
     ok = d && bd_ed_drop(ed, p, d, len, NULL);
-    if (!d) bd_ed_status(ed, 1, T("%s を読めません", "Cannot read %s"), U.fname);
+    if (!d) bd_ed_status(ed, 1, T("Cannot read %s"), U.fname);
   }
   bd_buf_free(&c);
   if (ok) {
@@ -6011,7 +6012,7 @@ static void run(BdEd *ed, const char *c) {
   else if (!strncmp(c, "swatch", 6)) U.swatch = U.swatch == atoi(arg) ? 0 : atoi(arg), U.stop = 0;
   else if (!strncmp(c, "stop", 4)) U.stop = atoi(arg);
   else if (!strncmp(c, "newswatch", 9)) {
-    snprintf(t, sizeof t, "name=\"%s %d\" c=70 m=30 y=20 k=0", T("カラー", "Colour"), ed->doc->nswatch - 1);
+    snprintf(t, sizeof t, "name=\"%s %d\" c=70 m=30 y=20 k=0", T("Colour"), ed->doc->nswatch - 1);
     bd_cmd(ed, "swatch.new", t);
     U.swatch = ed->doc->swatch[ed->doc->nswatch - 1].id;
   } else if (!strncmp(c, "panel", 5)) U.panel = !U.panel;
@@ -6079,7 +6080,7 @@ static void run(BdEd *ed, const char *c) {
       if (n > 1 && a[0] == '"' && a[n - 1] == '"') a[n - 1] = 0, memmove(a, a + 1, n - 1);
       join(p, sizeof p, U.dir, a);
       if (is_dir(p)) bd_copy(U.dir, sizeof U.dir, p);
-      else bd_ed_status(ed, 1, T("フォルダーを開けません", "Cannot open this folder"));
+      else bd_ed_status(ed, 1, T("Cannot open this folder"));
     }
     if (strcmp(U.ftype, "open") && strcmp(U.ftype, "place")) bd_copy(U.fname, sizeof U.fname, field("file"));
     build_dialog(ed);
@@ -6133,7 +6134,7 @@ static void commit_field(const char *raw) {
       if (U.fkind == 'p') d /= 100;
     }
     if (!ok) {
-      bd_ed_status(ed, 1, T("「%s」は数値として読めません", "\"%s\" is not a number"), v);
+      bd_ed_status(ed, 1, T("\"%s\" is not a number"), v);
       return;
     }
     snprintf(num, sizeof num, "%.10g", d);
@@ -6657,7 +6658,7 @@ static void build_chrome(BdEd *ed) {
     int on = !strncmp(U.pop, "menu", 4) && U.pop[4] == '0' + i;
     snprintf(t, sizeof t, "ui.menu %d", i);
     h_act(&b, on ? "menu on" : "menu", t);
-    esc(&b, U.narrow && i == 2 && !ed->lang ? "図形" : (ed->lang ? menu_en : menu_ja)[i]);
+    esc(&b, U.narrow && i == 2 && lang_is_ja() ? "図形" : T(menu_en[i]));
     END(&b);
   }
   set_html("menus", &b);
@@ -6667,7 +6668,7 @@ static void build_chrome(BdEd *ed) {
   esc(&b, ed->path[0] ? base_name(ed->path) : ed->doc->title);
   if (ed->dirty) bd_buf_str(&b, " *");
   if (ed->parent_edit) {
-    bd_buf_str(&b, T("  ―  親ページを編集中: ", "  -  editing parent: "));
+    bd_buf_str(&b, T("  -  editing parent: "));
     esc(&b, bd_parent(ed->doc, ed->parent_edit)->name);
   }
   set_html("title", &b);
@@ -6676,7 +6677,7 @@ static void build_chrome(BdEd *ed) {
   };
   h_icon(&b, "ib", 0, "edit.undo", "undo");
   h_icon(&b, "ib", 0, "edit.redo", "redo");
-  if (!U.narrow) h_btn(&b, "main", 0, "export.pdf", T("PDF 書き出し", "Export PDF"));
+  if (!U.narrow) h_btn(&b, "main", 0, "export.pdf", T("Export PDF"));
   else h_icon(&b, "ib", U.panel, "ui.panel", "panel");
   set_html("mright", &b);
   b = (BdBuf) {
@@ -6700,11 +6701,11 @@ static void build_chrome(BdEd *ed) {
   b = (BdBuf) {
     0
   };
-  static const char *const tj[] = {"属性", "ページ", "レイヤー", "カラー", "スタイル"}, *const te[] = {"Properties", "Pages", "Layers", "Colour", "Styles"};
+  static const char *const te[] = {"Properties", "Pages", "Layers", "Colour", "Styles"};
   for (int i = 0; i < 5; i++) {
     snprintf(t, sizeof t, "ui.tab %d", i);
     h_act(&b, U.tab == i ? "tab on" : "tab", t);
-    bd_buf_str(&b, (ed->lang ? te : tj)[i]);
+    bd_buf_str(&b, T(te[i]));
     END(&b);
   }
   set_html("tabs", &b);
@@ -6721,10 +6722,10 @@ static void build_status(BdEd *ed) {
   bd_buf_fmt(&b, "<div id=\"msg\"%s>", ed->status_bad ? " class=\"bad\"" : "");
   if (ed->now - ed->status_time < 6) esc(&b, ed->status);
   END(&b);
-  if (U.npr) snprintf(t, sizeof t, T("要確認 %d 件", "%d issue(s)"), U.npr);
-  else bd_copy(t, sizeof t, T("エラーなし", "No errors"));
+  if (U.npr) snprintf(t, sizeof t, T("%d issue(s)"), U.npr);
+  else bd_copy(t, sizeof t, T("No errors"));
   h_btn(&b, U.npr ? "bad" : "good", 0, "ui.pop check", t);
-  h_btn(&b, "", ed->preview, "view.preview", T("プレビュー", "Preview"));
+  h_btn(&b, "", ed->preview, "view.preview", T("Preview"));
   set_html("status", &b);
 }
 static void ui_init(void *u) {
@@ -7070,7 +7071,7 @@ int main(int argc, char **argv) {
     const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
     if (!strcmp(a, "--help") || !strcmp(a, "-h")) return usage();
     if (!strcmp(a, "--commands")) {
-      for (const BdCommand *c = bd_commands; c->id; c++) printf("%-18s %-14s %s / %s\n", c->id, c->key, c->en, c->ja);
+      for (const BdCommand *c = bd_commands; c->id; c++) printf("%-18s %-14s %s\n", c->id, c->key, T(c->en));
       return 0;
     }
     if (a[0] == '-' && a[1] && !v) return usage(), 2;

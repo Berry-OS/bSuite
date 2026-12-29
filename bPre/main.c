@@ -12,6 +12,9 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
+#define _(s) lang_tr(s)
+extern const char *(*text_tr)(const char *);           /* the texts of the engine, ../common/tr.h */
 #define Rect PreRect                     /* the macOS headers have some of these names */
 #define Style PreStyle
 #define Cell PreCell
@@ -554,7 +557,7 @@ static void notes_draw(void) {
   if (g_nv_.h < 10) return;
   rect(g_nv_.x * g_px, g_nv_.y * g_px, g_nv_.w * g_px, g_nv_.h * g_px, 0xFFFFFF, 1);
   if (!body_len(&cur()->notes) && D->edit != -1) {
-    label_("クリックしてノートを入力", g_nv_.x + 16, g_nv_.y + 20, 13, 0x9A938C, AL_LEFT);
+    label_(_("Click to add notes"), g_nv_.x + 16, g_nv_.y + 20, 13, 0x9A938C, AL_LEFT);
     return;
   }
   memset(&k, 0, sizeof k);
@@ -884,7 +887,7 @@ static void draw_thumbs(void) {
     snprintf(t, sizeof t, "%d", i + 1);
     label_(t, g_tv.x + 21, r.y + 9, 12, i == D->s.cur ? ACCENT : 0x6B625B, AL_RIGHT);
     if (s->na || s->tr.type) label_("★", g_tv.x + 21, r.y + 25, 9, 0xB08D57, AL_RIGHT);
-    if (s->hidden) label_("非表示", g_tv.x + 27, r.y + 40, 7.5f, 0x8A8079, AL_RIGHT);
+    if (s->hidden) label_(_("Hide"), g_tv.x + 27, r.y + 40, 7.5f, 0x8A8079, AL_RIGHT);
     slide_card(i, r, i == D->s.cur);
   }
   if (M.kind == M_THUMB && M.moved) rect((g_tv.x + TH_L) * g_px, (g_tv.y + 2 + (float)drop_at(M.x, M.y) * row - g_ty) * g_px, th_w() * g_px, 3 * g_px, ACCENT, 1);
@@ -908,7 +911,7 @@ static void draw_sorter(void) {
     const Slide *s = D->s.s[i];
     if (r.y > g_view.y + g_view.h || r.y + r.h + 24 < g_view.y) continue;
     slide_card(i, r, i == D->s.cur);
-    snprintf(t, sizeof t, "%d%s%s", i + 1, s->na || s->tr.type ? " ★" : "", s->hidden ? " (非表示)" : "");
+    snprintf(t, sizeof t, "%d%s%s", i + 1, s->na || s->tr.type ? " ★" : "", s->hidden ? _(" (hidden)") : "");
     label_(t, r.x + 2, r.y + r.h + 13, 12, i == D->s.cur ? ACCENT : 0x5D554F, AL_LEFT);
   }
   if (M.kind == M_THUMB && M.moved) {
@@ -953,28 +956,28 @@ typedef struct {
   const char *label;
 } Item;
 static const Item items[] = {
-  {'h','g',0,0,"クリップボード"}, {'h','B',"c-paste",0xf0ea,"貼り付け"}, {'h','r',0,0,0}, {'h','t',"c-cut",0xf0c4,"切り取り"}, {'h','n',0,0,0}, {'h','t',"c-copy",0xf0c5,"コピー"},
-  {'h','g',0,0,"スライド"}, {'h','B',"p-new",0xf055,"新しいスライド"}, {'h','r',0,0,0}, {'h','t',"p-layout",0xf0db,"レイアウト"}, {'h','n',0,0,0}, {'h','t',"c-dupslide",0xf24d,"複製"}, {'h','t',"c-reset",0xf2f9,"リセット"},
-  {'h','g',0,0,"フォント"}, {'h','r',0,0,0}, {'h','d',"p-font",0,"font"}, {'h','d',"p-size",0,"size"}, {'h','b',"c-bigger",'+',0}, {'h','b',"c-smaller",'-',0}, {'h','n',0,0,0}, {'h','b',"c-bold",0xf032,0}, {'h','b',"c-italic",0xf033,0}, {'h','b',"c-under",0xf0cd,0}, {'h','b',"c-strike",0xf0cc,0}, {'h','b',"c-sub",0xf12c,0}, {'h','b',"c-super",0xf12b,0}, {'h','b',"p-color",0xf031,0}, {'h','b',"p-hilite",0xf591,0}, {'h','b',"c-clear",0xf12d,0},
-  {'h','g',0,0,"段落"}, {'h','r',0,0,0}, {'h','b',"c-bullet",0xf0ca,0}, {'h','b',"p-number",0xf0cb,0}, {'h','b',"c-outdent",0xf03b,0}, {'h','b',"c-indent",0xf03c,0}, {'h','t',"p-line",0xf034,"行間"}, {'h','n',0,0,0}, {'h','b',"c-left",0xf036,0}, {'h','b',"c-center",0xf037,0}, {'h','b',"c-right",0xf038,0}, {'h','b',"c-justify",0xf039,0}, {'h','t',"p-tbox",0xf0c9,"文字の配置"},
-  {'h','g',0,0,"図形"}, {'h','B',"p-shapes",0xf61f,"図形"}, {'h','B',"p-arrange",0xf5fd,"配置"}, {'h','g',0,0,"編集"}, {'h','B',"c-find",0xf002,"検索と置換"},
-  {'i','g',0,0,"スライド"}, {'i','B',"p-new",0xf055,"新しいスライド"}, {'i','g',0,0,"表とグラフ"}, {'i','B',"c-table",0xf0ce,"表"}, {'i','B',"p-chart",0xf080,"グラフ"}, {'i','g',0,0,"図"}, {'i','B',"c-image",0xf03e,"画像"}, {'i','B',"p-shapes",0xf61f,"図形"}, {'i','B',"p-lines",0xf337,"線と矢印"},
-  {'i','g',0,0,"テキスト"}, {'i','B',"c-textbox",0xf246,"テキスト ボックス"}, {'i','B',"p-symbol",0xf534,"記号"}, {'i','B',"c-date",0xf133,"日付"}, {'i','B',"c-footer",0xf15c,"フッターと番号"}, {'i','g',0,0,"リンク"}, {'i','B',"c-link",0xf0c1,"リンク"},
-  {'w','g',0,0,"ツール"}, {'w','B',"c-select",0xf245,"選択"}, {'w','B',"c-pen",0xf304,"ペン"}, {'w','B',"c-marker",0xf591,"蛍光ペン"}, {'w','B',"c-eraser",0xf12d,"消しゴム"}, {'w','g',0,0,"ペンの設定"}, {'w','B',"p-pencol",0xf53f,"色"}, {'w','B',"p-penw",0xf5ac,"太さ"},
-  {'d','g',0,0,"テーマ"}, {'d','T',0,0,0}, {'d','g',0,0,"変更"}, {'d','B',"p-size2",0xf065,"スライドのサイズ"}, {'d','B',"p-bg",0xf575,"背景"}, {'d','B',"p-tfont",0xf031,"テーマのフォント"},
-  {'t','g',0,0,"画面切り替え"}, {'t','B',"tr:0",0xf05e,"なし"}, {'t','B',"tr:1",0xf042,"フェード"}, {'t','B',"tr:2",0xf061,"プッシュ"}, {'t','B',"tr:3",0xf08b,"ワイプ"}, {'t','B',"tr:4",0xf2d2,"カバー"}, {'t','B',"tr:5",0xf2d0,"アンカバー"}, {'t','B',"tr:6",0xf0db,"スプリット"}, {'t','B',"tr:7",0xf00e,"ズーム"}, {'t','B',"tr:8",0xf00a,"ディゾルブ"}, {'t','B',"tr:9",0xf0c9,"ブラインド"}, {'t','B',"tr:10",0xf017,"時計"}, {'t','B',"tr:11",0xf0d0,"変形"},
-  {'t','g',0,0,"タイミング"}, {'t','r',0,0,0}, {'t','t',"p-trdir",0xf0b2,"方向"}, {'t','t',"p-trdur",0xf254,"時間"}, {'t','n',0,0,0}, {'t','t',"c-trclick",0xf245,"クリックで進む"}, {'t','t',"p-trauto",0xf2f2,"自動で進む"}, {'t','g',0,0,"適用"}, {'t','B',"c-trall",0xf24d,"すべてに適用"}, {'t','B',"c-preview",0xf04b,"プレビュー"},
-  {'a','g',0,0,"追加"}, {'a','B',"p-entr",0xf005,"開始"}, {'a','B',"p-emph",0xf0eb,"強調"}, {'a','B',"p-exit",0xf2f5,"終了"}, {'a','B',"c-bypara",0xf0ca,"段落ごと"}, {'a','g',0,0,"タイミング"}, {'a','r',0,0,0}, {'a','t',"p-anstart",0xf04b,"開始のきっかけ"}, {'a','t',"p-andir",0xf0b2,"方向"}, {'a','n',0,0,0}, {'a','t',"p-andur",0xf254,"時間"}, {'a','t',"p-andel",0xf2f2,"遅れ"},
-  {'a','g',0,0,"順序"}, {'a','r',0,0,0}, {'a','t',"c-anup",0xf062,"前へ"}, {'a','n',0,0,0}, {'a','t',"c-andown",0xf063,"後へ"}, {'a','g',0,0,"確認"}, {'a','B',"c-andel",0xf2ed,"削除"}, {'a','B',"c-side",0xf03a,"一覧"}, {'a','B',"c-anplay",0xf04b,"プレビュー"},
-  {'s','g',0,0,"開始"}, {'s','B',"c-show0",0xf04b,"最初から"}, {'s','B',"c-show",0xf144,"このスライドから"}, {'s','B',"c-pres",0xf51c,"発表者ビュー"}, {'s','g',0,0,"設定"}, {'s','B',"c-hide",0xf070,"非表示スライド"},
-  {'v','g',0,0,"表示"}, {'v','B',"c-normal",0xf2d0,"標準"}, {'v','B',"c-sorter",0xf00a,"スライド一覧"}, {'v','g',0,0,"パネル"}, {'v','B',"c-thumbs",0xf0db,"縮小表示"}, {'v','B',"c-notes",0xf249,"ノート"}, {'v','B',"c-side",0xf03a,"アニメーション"}, {'v','g',0,0,"補助"}, {'v','B',"c-guides",0xf05b,"中央のガイド"}, {'v','B',"c-snap",0xf076,"位置をそろえる"}, {'v','g',0,0,"倍率"}, {'v','B',"c-zoomin",0xf00e,"拡大"}, {'v','B',"c-zoomout",0xf010,"縮小"}, {'v','B',"c-zoom100",0xf002,"100%"}, {'v','B',"c-fit",0xf0b2,"画面に合わせる"},
-  {'g','g',0,0,"スタイル"}, {'g','B',"p-fill",0xf575,"塗りつぶし"}, {'g','B',"p-stroke",0xf304,"枠線"}, {'g','r',0,0,0}, {'g','t',"p-lw",0xf5ac,"太さ"}, {'g','t',"p-dash",0xf141,"線の種類"}, {'g','n',0,0,0}, {'g','t',"p-ends",0xf337,"矢印"}, {'g','t',"p-shadow",0xf0c2,"影"},
-  {'g','g',0,0,"図形"}, {'g','B',"p-chgeo",0xf61f,"形を変更"}, {'g','B',"c-crop",0xf125,"画像の調整"}, {'g','g',0,0,"配置"}, {'g','B',"p-order",0xf5fd,"重なり"}, {'g','B',"p-align",0xf037,"整列"}, {'g','B',"p-rotate",0xf2f9,"回転"}, {'g','B',"c-group",0xf247,"グループ化"}, {'g','B',"c-ungroup",0xf248,"解除"}, {'g','g',0,0,"大きさ"}, {'g','B',"c-geom",0xf545,"位置とサイズ"},
-  {'b','g',0,0,"挿入"}, {'b','r',0,0,0}, {'b','t',"t-0",0xf062,"上に行"}, {'b','t',"t-2",0xf060,"左に列"}, {'b','n',0,0,0}, {'b','t',"t-1",0xf063,"下に行"}, {'b','t',"t-3",0xf061,"右に列"}, {'b','g',0,0,"削除"}, {'b','r',0,0,0}, {'b','t',"t-4",0xf00d,"行"}, {'b','n',0,0,0}, {'b','t',"t-5",0xf00d,"列"}, {'b','g',0,0,"結合"}, {'b','r',0,0,0}, {'b','t',"t-6",0xf061,"右と結合"}, {'b','t',"t-8",0xf065,"解除"}, {'b','n',0,0,0}, {'b','t',"t-7",0xf063,"下と結合"},
-  {'b','g',0,0,"デザイン"}, {'b','B',"p-cell",0xf575,"セルの色"}, {'b','B',"p-tstyle",0xf0ce,"表のスタイル"}, {'b','B',"c-thead",0xf0c9,"見出し行"}, {'b','B',"c-tband",0xf00a,"縞模様"},
-  {'c','g',0,0,"データ"}, {'c','B',"c-chdata",0xf0ce,"データの編集"}, {'c','B',"p-chtype",0xf200,"種類の変更"}, {'c','g',0,0,"要素"}, {'c','B',"c-chtitle",0xf1dc,"タイトル"}, {'c','B',"c-chleg",0xf03a,"凡例"}, {'c','B',"c-chlab",0xf02b,"データ ラベル"}, {'c','B',"c-chgrid",0xf0c9,"目盛線"},
+  {'h','g',0,0,"Clipboard"}, {'h','B',"c-paste",0xf0ea,"Paste"}, {'h','r',0,0,0}, {'h','t',"c-cut",0xf0c4,"Cut"}, {'h','n',0,0,0}, {'h','t',"c-copy",0xf0c5,"Copy"},
+  {'h','g',0,0,"Slides"}, {'h','B',"p-new",0xf055,"New slide"}, {'h','r',0,0,0}, {'h','t',"p-layout",0xf0db,"Layout"}, {'h','n',0,0,0}, {'h','t',"c-dupslide",0xf24d,"Duplicate"}, {'h','t',"c-reset",0xf2f9,"Reset"},
+  {'h','g',0,0,"Font"}, {'h','r',0,0,0}, {'h','d',"p-font",0,"font"}, {'h','d',"p-size",0,"size"}, {'h','b',"c-bigger",'+',0}, {'h','b',"c-smaller",'-',0}, {'h','n',0,0,0}, {'h','b',"c-bold",0xf032,0}, {'h','b',"c-italic",0xf033,0}, {'h','b',"c-under",0xf0cd,0}, {'h','b',"c-strike",0xf0cc,0}, {'h','b',"c-sub",0xf12c,0}, {'h','b',"c-super",0xf12b,0}, {'h','b',"p-color",0xf031,0}, {'h','b',"p-hilite",0xf591,0}, {'h','b',"c-clear",0xf12d,0},
+  {'h','g',0,0,"Paragraph"}, {'h','r',0,0,0}, {'h','b',"c-bullet",0xf0ca,0}, {'h','b',"p-number",0xf0cb,0}, {'h','b',"c-outdent",0xf03b,0}, {'h','b',"c-indent",0xf03c,0}, {'h','t',"p-line",0xf034,"Line spacing"}, {'h','n',0,0,0}, {'h','b',"c-left",0xf036,0}, {'h','b',"c-center",0xf037,0}, {'h','b',"c-right",0xf038,0}, {'h','b',"c-justify",0xf039,0}, {'h','t',"p-tbox",0xf0c9,"Text position"},
+  {'h','g',0,0,"Shapes"}, {'h','B',"p-shapes",0xf61f,"Shapes"}, {'h','B',"p-arrange",0xf5fd,"Arrangement"}, {'h','g',0,0,"Editing"}, {'h','B',"c-find",0xf002,"Find and replace"},
+  {'i','g',0,0,"Slides"}, {'i','B',"p-new",0xf055,"New slide"}, {'i','g',0,0,"Tables and charts"}, {'i','B',"c-table",0xf0ce,"Table"}, {'i','B',"p-chart",0xf080,"Charts"}, {'i','g',0,0,"Illustrations"}, {'i','B',"c-image",0xf03e,"Picture"}, {'i','B',"p-shapes",0xf61f,"Shapes"}, {'i','B',"p-lines",0xf337,"Lines and arrows"},
+  {'i','g',0,0,"Text"}, {'i','B',"c-textbox",0xf246,"Text box"}, {'i','B',"p-symbol",0xf534,"Symbol"}, {'i','B',"c-date",0xf133,"Date"}, {'i','B',"c-footer",0xf15c,"Footer and number"}, {'i','g',0,0,"Link"}, {'i','B',"c-link",0xf0c1,"Link"},
+  {'w','g',0,0,"Tools"}, {'w','B',"c-select",0xf245,"Select"}, {'w','B',"c-pen",0xf304,"Pen"}, {'w','B',"c-marker",0xf591,"Highlighter"}, {'w','B',"c-eraser",0xf12d,"Eraser"}, {'w','g',0,0,"Pen settings"}, {'w','B',"p-pencol",0xf53f,"Colour"}, {'w','B',"p-penw",0xf5ac,"Thickness"},
+  {'d','g',0,0,"Theme"}, {'d','T',0,0,0}, {'d','g',0,0,"Variants"}, {'d','B',"p-size2",0xf065,"Slide size"}, {'d','B',"p-bg",0xf575,"Background"}, {'d','B',"p-tfont",0xf031,"Theme fonts"},
+  {'t','g',0,0,"Transitions"}, {'t','B',"tr:0",0xf05e,"None"}, {'t','B',"tr:1",0xf042,"Fade"}, {'t','B',"tr:2",0xf061,"Push"}, {'t','B',"tr:3",0xf08b,"Wipe"}, {'t','B',"tr:4",0xf2d2,"Cover"}, {'t','B',"tr:5",0xf2d0,"Uncover"}, {'t','B',"tr:6",0xf0db,"Split effect"}, {'t','B',"tr:7",0xf00e,"Zoom effect"}, {'t','B',"tr:8",0xf00a,"Dissolve"}, {'t','B',"tr:9",0xf0c9,"Blinds"}, {'t','B',"tr:10",0xf017,"Clock"}, {'t','B',"tr:11",0xf0d0,"Transform"},
+  {'t','g',0,0,"Timing"}, {'t','r',0,0,0}, {'t','t',"p-trdir",0xf0b2,"Direction"}, {'t','t',"p-trdur",0xf254,"Duration"}, {'t','n',0,0,0}, {'t','t',"c-trclick",0xf245,"On click"}, {'t','t',"p-trauto",0xf2f2,"After a time"}, {'t','g',0,0,"Apply"}, {'t','B',"c-trall",0xf24d,"Apply to all"}, {'t','B',"c-preview",0xf04b,"Preview"},
+  {'a','g',0,0,"Add"}, {'a','B',"p-entr",0xf005,"Entrance"}, {'a','B',"p-emph",0xf0eb,"Emphasis"}, {'a','B',"p-exit",0xf2f5,"Exit"}, {'a','B',"c-bypara",0xf0ca,"By paragraph"}, {'a','g',0,0,"Timing"}, {'a','r',0,0,0}, {'a','t',"p-anstart",0xf04b,"Start when"}, {'a','t',"p-andir",0xf0b2,"Direction"}, {'a','n',0,0,0}, {'a','t',"p-andur",0xf254,"Duration"}, {'a','t',"p-andel",0xf2f2,"Delay"},
+  {'a','g',0,0,"Sequence"}, {'a','r',0,0,0}, {'a','t',"c-anup",0xf062,"Move earlier"}, {'a','n',0,0,0}, {'a','t',"c-andown",0xf063,"Move later"}, {'a','g',0,0,"Check"}, {'a','B',"c-andel",0xf2ed,"Delete"}, {'a','B',"c-side",0xf03a,"Effect list"}, {'a','B',"c-anplay",0xf04b,"Preview"},
+  {'s','g',0,0,"Entrance"}, {'s','B',"c-show0",0xf04b,"From the beginning"}, {'s','B',"c-show",0xf144,"From this slide"}, {'s','B',"c-pres",0xf51c,"Presenter view"}, {'s','g',0,0,"Options"}, {'s','B',"c-hide",0xf070,"Hidden slide"},
+  {'v','g',0,0,"View"}, {'v','B',"c-normal",0xf2d0,"Normal"}, {'v','B',"c-sorter",0xf00a,"All slides"}, {'v','g',0,0,"Panes"}, {'v','B',"c-thumbs",0xf0db,"Thumbnails"}, {'v','B',"c-notes",0xf249,"Notes"}, {'v','B',"c-side",0xf03a,"Animations"}, {'v','g',0,0,"Aids"}, {'v','B',"c-guides",0xf05b,"Centre guides"}, {'v','B',"c-snap",0xf076,"Snap to objects"}, {'v','g',0,0,"Zoom"}, {'v','B',"c-zoomin",0xf00e,"Zoom in"}, {'v','B',"c-zoomout",0xf010,"Zoom out"}, {'v','B',"c-zoom100",0xf002,"100%"}, {'v','B',"c-fit",0xf0b2,"Fit window"},
+  {'g','g',0,0,"Styles"}, {'g','B',"p-fill",0xf575,"Fill"}, {'g','B',"p-stroke",0xf304,"Outline"}, {'g','r',0,0,0}, {'g','t',"p-lw",0xf5ac,"Thickness"}, {'g','t',"p-dash",0xf141,"Line type"}, {'g','n',0,0,0}, {'g','t',"p-ends",0xf337,"Arrow"}, {'g','t',"p-shadow",0xf0c2,"Shadow"},
+  {'g','g',0,0,"Shapes"}, {'g','B',"p-chgeo",0xf61f,"Change shape"}, {'g','B',"c-crop",0xf125,"Adjust picture"}, {'g','g',0,0,"Arrangement"}, {'g','B',"p-order",0xf5fd,"Stacking"}, {'g','B',"p-align",0xf037,"Align"}, {'g','B',"p-rotate",0xf2f9,"Rotate"}, {'g','B',"c-group",0xf247,"Group"}, {'g','B',"c-ungroup",0xf248,"Undo grouping"}, {'g','g',0,0,"Size"}, {'g','B',"c-geom",0xf545,"Position and size"},
+  {'b','g',0,0,"Insert"}, {'b','r',0,0,0}, {'b','t',"t-0",0xf062,"Row above"}, {'b','t',"t-2",0xf060,"Column left"}, {'b','n',0,0,0}, {'b','t',"t-1",0xf063,"Row below"}, {'b','t',"t-3",0xf061,"Column right"}, {'b','g',0,0,"Delete"}, {'b','r',0,0,0}, {'b','t',"t-4",0xf00d,"Rows"}, {'b','n',0,0,0}, {'b','t',"t-5",0xf00d,"Columns"}, {'b','g',0,0,"Merge"}, {'b','r',0,0,0}, {'b','t',"t-6",0xf061,"Merge right"}, {'b','t',"t-8",0xf065,"Undo grouping"}, {'b','n',0,0,0}, {'b','t',"t-7",0xf063,"Merge down"},
+  {'b','g',0,0,"Design"}, {'b','B',"p-cell",0xf575,"Cell colour"}, {'b','B',"p-tstyle",0xf0ce,"Table styles"}, {'b','B',"c-thead",0xf0c9,"Header row"}, {'b','B',"c-tband",0xf00a,"Banded rows"},
+  {'c','g',0,0,"Data"}, {'c','B',"c-chdata",0xf0ce,"Edit data"}, {'c','B',"p-chtype",0xf200,"Change type"}, {'c','g',0,0,"Elements"}, {'c','B',"c-chtitle",0xf1dc,"Title"}, {'c','B',"c-chleg",0xf03a,"Legend"}, {'c','B',"c-chlab",0xf02b,"Data labels"}, {'c','B',"c-chgrid",0xf0c9,"Gridlines"},
 };
-static const char *const tabs[][2] = { {"h", "ホーム"}, {"i", "挿入"}, {"w", "描画"}, {"d", "デザイン"}, {"t", "画面切り替え"}, {"a", "アニメーション"}, {"s", "スライド ショー"}, {"v", "表示"}, {"g", "図形の書式"}, {"b", "表"}, {"c", "グラフ"} };
+static const char *const tabs[][2] = { {"h", "Home"}, {"i", "Insert"}, {"w", "Draw"}, {"d", "Design"}, {"t", "Transitions"}, {"a", "Animations"}, {"s", "Slide show"}, {"v", "View"}, {"g", "Shape format"}, {"b", "Table"}, {"c", "Charts"} };
 static void ribbon(Buf *o) {
   int i, k, grp = 0, rows = 0;
   const char *cap = "";
@@ -1095,7 +1098,7 @@ static void palette_open(int kind, float x, float y) {                          
   float h = 214;
   g_pal = kind;
   g_nmenu = 0;
-  buf_fmt(&o, "<div class=\"mi\" id=\"k-none\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>%s</span></div><div class=\"sws\">", ic(0xf05e), kind == 'c' ? "自動 (元の色に戻す)" : kind == 'b' ? "テーマの背景に戻す" : "なし");
+  buf_fmt(&o, "<div class=\"mi\" id=\"k-none\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>%s</span></div><div class=\"sws\">", ic(0xf05e), kind == 'c' ? _("Automatic (the original colours)") : kind == 'b' ? _("Back to the theme background") : _("None"));
   for (k = 0; k < 5; k++) for (i = 0; i < 10; i++) {
       Color c = TCOL(i, mod[k][0], mod[k][1]);
       if (k && i < 4) c = (i & 1) ? TCOL(i, 100 - k * 12, 0) : TCOL(i, 100 - k * 16, k * 16);
@@ -1105,12 +1108,12 @@ static void palette_open(int kind, float x, float y) {                          
   for (i = 0; i < COUNT(std); i++) buf_fmt(&o, "<div class=\"sw\" id=\"k-%08X\" style=\"background:#%06X\" onclick=\"cmd\"></div>", std[i], std[i]);
   buf_str(&o, "</div>");
 #define ROW(id, icon, text) do { buf_fmt(&o, "<div class=\"mi\" id=\"%s\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>%s</span></div>", id, ic(icon), text); h += 28; } while (0)
-  ROW("c-hex", 0xf53f, "その他の色…");
+  ROW("c-hex", 0xf53f, _("More colours…"));
   if (kind == 'f' || kind == 'b') {
-    ROW(kind == 'f' ? "c-grad" : "c-bggrad", 0xf5aa, "グラデーションと透明度…");
-    ROW(kind == 'f' ? "c-fillimg" : "c-bgimg", 0xf03e, "画像で塗りつぶす…");
+    ROW(kind == 'f' ? "c-grad" : "c-bggrad", 0xf5aa, _("Gradient and opacity…"));
+    ROW(kind == 'f' ? "c-fillimg" : "c-bgimg", 0xf03e, _("Fill with a picture…"));
   }
-  if (kind == 'b') ROW("c-bgall", 0xf24d, "すべてのスライドに適用");
+  if (kind == 'b') ROW("c-bgall", 0xf24d, _("Apply to all slides"));
   menu_place(&o, x, y, 262, h);
 }
 static void geo_icon(int g) {
@@ -1152,7 +1155,7 @@ static void geo_menu(float x, float y, int lines) {
   static const struct {
     char g;
     const char *n;
-  } grp[] = { {'b', "基本図形"}, {'a', "矢印"}, {'s', "星とリボン"}, {'c', "吹き出し"}, {'f', "フローチャート"}, {'m', "かっこと数式"}, {'l', "線"} };
+  } grp[] = { {'b', "Basic shapes"}, {'a', "Arrow"}, {'s', "Stars and ribbons"}, {'c', "Callouts"}, {'f', "Flowchart"}, {'m', "Brackets and maths"}, {'l', "Line"} };
   Buf o = {0};
   int i, k, n;
   float h = 12;
@@ -1186,7 +1189,7 @@ static void layout_menu(float x, float y, int add) {                            
   buf_str(&o, "<div class=\"lays\">");
   for (i = 0; i < D->s.nlay && i < 60; i++) {
     snprintf(id, sizeof id, "%s%d", add ? "addlay:" : "lay:", i);
-    buf_fmt(&o, "<div class=\"ly\" id=\"%s\" onclick=\"cmd\"><div class=\"lo\" style=\"height:%.0fpx\"><div class=\"lp\" id=\"lp-%d\"></div></div><span class=\"ln\">", id, h, i);
+    buf_fmt(&o, "<div class=\"ly\" id=\"%s\" onclick=\"cmd\"><div class=\"lo\" style=\"height:%.0fpx\"><div class=\"lp\" id=\"lp-%d\"></div></div><span class=\"ln\" translate=\"no\">", id, h, i);
     hesc(&o, str_get(D->s.lay[i]->name));
     buf_str(&o, "</span></div>");
   }
@@ -1221,7 +1224,7 @@ static void layout_menu(float x, float y, int add) {                            
   luna_invalidate_gl_state();
 }
 static const float sizes[] = { 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 72, 96, 120 };
-static const char *const fx_name[FX_COUNT] = { "アピール", "フェード", "スライドイン", "ズーム", "ワイプ", "フロート", "スピン", "パルス", "拡大" }, *const dir_name[4] = { "左へ", "上へ", "右へ", "下へ" }, *const ch_name[CH_COUNT] = { "集合縦棒", "積み上げ縦棒", "横棒", "折れ線", "面", "円", "ドーナツ" };
+static const char *const fx_name[FX_COUNT] = { "Appear", "Fade", "Fly in", "Zoom effect", "Wipe", "Float in", "Spin", "Pulse", "Zoom in" }, *const dir_name[4] = { "To the left", "Upwards", "To the right", "Downwards" }, *const ch_name[CH_COUNT] = { "Clustered column", "Stacked column", "Bar", "Line chart", "Area", "Pie", "Doughnut" };
 static Anim *an_cur(void) {
   Slide *s = cur();
   int i;
@@ -1283,8 +1286,8 @@ static void menu_for(const char *id) {
   }
   if (IS("p-font")) {
     w = 240;
-    mi("font:+mj", "見出しのフォント (テーマ)", 0, !strcmp(str_get(f.font), "+mj"));
-    mi("font:+mn", "本文のフォント (テーマ)", 0, !strcmp(str_get(f.font), "+mn"));
+    mi("font:+mj", _("Heading font (theme)"), 0, !strcmp(str_get(f.font), "+mj"));
+    mi("font:+mn", _("Body font (theme)"), 0, !strcmp(str_get(f.font), "+mn"));
     mi("", "", 0, 0);
     for (i = 0; font_list[i]; i++) {
       snprintf(c, sizeof c, "font:%s", font_list[i]);
@@ -1301,7 +1304,7 @@ static void menu_for(const char *id) {
   }
   else if (IS("p-number")) {
     static const char *const n[] = { "1. 2. 3.", "1) 2) 3)", "A. B. C.", "a. b. c.", "i. ii. iii.", "① ② ③" };
-    mi("num:-1", "なし", 0, p.bullet != BU_NUM);
+    mi("num:-1", _("None"), 0, p.bullet != BU_NUM);
     for (i = 0; i < 6; i++) {
       snprintf(c, sizeof c, "num:%d", i);
       mi(c, n[i], 0, p.bullet == BU_NUM && p.numty == i);
@@ -1312,18 +1315,18 @@ static void menu_for(const char *id) {
     w = 170;
     for (i = 0; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "line:%d", l[i]);
-      snprintf(t, sizeof t, "%g 行", l[i] / 100.);
+      snprintf(t, sizeof t, _("%g lines"), l[i] / 100.);
       mi(c, t, 0, fabsf(p.line - (float)l[i]) < .5f);
     }
     mi("", "", 0, 0);
-    mi("before:0", "段落前の間隔なし", 0, p.before == 0);
-    mi("before:6", "段落前 6 pt", 0, p.before == 6);
-    mi("before:12", "段落前 12 pt", 0, p.before == 12);
-    mi("before:24", "段落前 24 pt", 0, p.before == 24);
+    mi("before:0", _("No space before paragraphs"), 0, p.before == 0);
+    mi("before:6", _("6 pt before paragraphs"), 0, p.before == 6);
+    mi("before:12", _("12 pt before paragraphs"), 0, p.before == 12);
+    mi("before:24", _("24 pt before paragraphs"), 0, p.before == 24);
   }
   else if (IS("p-tbox")) {
     const Body *q = s && s->kind == K_SHAPE ? &s->b : s && s->tb && D->edit ? &CELL(s->tb, D->er, D->ec).b : NULL;
-    static const char *const n[] = { "上揃え", "上下中央", "下揃え", "横書き", "右へ 90 度回転", "左へ 90 度回転", "縦書き", "自動調整なし", "あふれたら縮小", "図形を文字に合わせる", "1 段", "2 段", "3 段" };
+    static const char *const n[] = { "Align top", "Middle", "Align bottom", "Horizontal text", "Turned 90° right", "Turned 90° left", "Vertical Japanese text", "No automatic fitting", "Shrink on overflow", "Fit shape to text", "1 column", "2 columns", "3 columns" };
     w = 200;
     for (i = 0; i < 13; i++) {
       int g = i < 3 ? 0 : i < 7 ? 1 : i < 10 ? 2 : 3, k = i - (g == 0 ? 0 : g == 1 ? 3 : g == 2 ? 7 : 9);
@@ -1333,32 +1336,32 @@ static void menu_for(const char *id) {
     }
   }
   else if (IS("p-arrange")) {
-    mi("z:0", "最前面へ", 0xf0d8, 0);
-    mi("z:2", "前面へ", 0, 0);
-    mi("z:3", "背面へ", 0, 0);
-    mi("z:1", "最背面へ", 0xf0d7, 0);
+    mi("z:0", _("Bring to Front"), 0xf0d8, 0);
+    mi("z:2", _("Bring Forward"), 0, 0);
+    mi("z:3", _("Send Backward"), 0, 0);
+    mi("z:1", _("Send to Back"), 0xf0d7, 0);
     mi("", "", 0, 0);
-    mi("c-group", "グループ化", 0xf247, 0);
-    mi("c-ungroup", "グループ解除", 0xf248, 0);
+    mi("c-group", _("Group"), 0xf247, 0);
+    mi("c-ungroup", _("Ungroup"), 0xf248, 0);
     mi("", "", 0, 0);
-    mi("al:0", "左揃え", 0xf036, 0);
-    mi("al:1", "左右中央", 0xf037, 0);
-    mi("al:2", "右揃え", 0xf038, 0);
-    mi("al:3", "上揃え", 0, 0);
-    mi("al:4", "上下中央", 0, 0);
-    mi("al:5", "下揃え", 0, 0);
-    mi("al:6", "左右に等間隔", 0, 0);
-    mi("al:7", "上下に等間隔", 0, 0);
+    mi("al:0", _("Align left"), 0xf036, 0);
+    mi("al:1", _("Align centres"), 0xf037, 0);
+    mi("al:2", _("Align right"), 0xf038, 0);
+    mi("al:3", _("Align top"), 0, 0);
+    mi("al:4", _("Middle"), 0, 0);
+    mi("al:5", _("Align bottom"), 0, 0);
+    mi("al:6", _("Space evenly across"), 0, 0);
+    mi("al:7", _("Space evenly down"), 0, 0);
   }
   else if (IS("p-order")) {
-    mi("z:0", "最前面へ", 0xf0d8, 0);
-    mi("z:2", "前面へ", 0, 0);
-    mi("z:3", "背面へ", 0, 0);
-    mi("z:1", "最背面へ", 0xf0d7, 0);
+    mi("z:0", _("Bring to Front"), 0xf0d8, 0);
+    mi("z:2", _("Bring Forward"), 0, 0);
+    mi("z:3", _("Send Backward"), 0, 0);
+    mi("z:1", _("Send to Back"), 0xf0d7, 0);
     w = 150;
   }
   else if (IS("p-align")) {
-    static const char *const n[] = { "左揃え", "左右中央", "右揃え", "上揃え", "上下中央", "下揃え", "左右に等間隔", "上下に等間隔" };
+    static const char *const n[] = { "Align left", "Align centres", "Align right", "Align top", "Middle", "Align bottom", "Space evenly across", "Space evenly down" };
     for (i = 0; i < 8; i++) {
       snprintf(c, sizeof c, "al:%d", i);
       mi(c, n[i], 0, 0);
@@ -1366,10 +1369,10 @@ static void menu_for(const char *id) {
     w = 160;
   }
   else if (IS("p-rotate")) {
-    mi("rot:90", "右へ 90 度", 0xf2f9, 0);
-    mi("rot:-90", "左へ 90 度", 0xf2ea, 0);
-    mi("flip:0", "左右反転", 0xf337, 0);
-    mi("flip:1", "上下反転", 0xf338, 0);
+    mi("rot:90", _("90° right"), 0xf2f9, 0);
+    mi("rot:-90", _("90° left"), 0xf2ea, 0);
+    mi("flip:0", _("Mirror left to right"), 0xf337, 0);
+    mi("flip:1", _("Mirror top to bottom"), 0xf338, 0);
   }
   else if (IS("p-lw")) {
     static const float l[] = { .5f, .75f, 1, 1.5f, 2.25f, 3, 4.5f, 6, 10 };
@@ -1381,7 +1384,7 @@ static void menu_for(const char *id) {
     }
   }
   else if (IS("p-dash")) {
-    static const char *const n[] = { "実線", "破線", "点線", "一点鎖線", "長い破線" };
+    static const char *const n[] = { "Solid line", "Dashes", "Dots", "Dash and dot", "Long dashes" };
     w = 140;
     for (i = 0; i < 5; i++) {
       snprintf(c, sizeof c, "dash:%d", i);
@@ -1389,21 +1392,21 @@ static void menu_for(const char *id) {
     }
   }
   else if (IS("p-ends")) {
-    static const char *const n[] = { "なし", "矢印", "開いた矢印", "鋭い矢印", "丸", "ひし形" };
+    static const char *const n[] = { "None", "Arrow", "Open arrow", "Sharp arrow", "Disc", "Diamond" };
     w = 170;
     for (i = 0; i < 12; i++) {
       if (i == 6) mi("", "", 0, 0);
       snprintf(c, sizeof c, "end:%d:%d", i / 6, i % 6);
-      snprintf(t, sizeof t, "%s: %s", i < 6 ? "始点" : "終点", n[i % 6]);
+      snprintf(t, sizeof t, "%s: %s", i < 6 ? _("Start point") : _("End point"), n[i % 6]);
       mi(c, t, 0, s && (i < 6 ? s->line.head : s->line.tail) == i % 6);
     }
   }
   else if (IS("p-shadow")) {
-    mi("sh:0", "なし", 0, s && !s->sh.on);
-    mi("sh:1", "小さい影", 0, 0);
-    mi("sh:2", "ふつうの影", 0, 0);
-    mi("sh:3", "大きい影", 0, 0);
-    mi("sh:4", "右下の影", 0, 0);
+    mi("sh:0", _("None"), 0, s && !s->sh.on);
+    mi("sh:1", _("Small shadow"), 0, 0);
+    mi("sh:2", _("Medium shadow"), 0, 0);
+    mi("sh:3", _("Large shadow"), 0, 0);
+    mi("sh:4", _("Shadow at the lower right"), 0, 0);
     w = 150;
   }
   else if (IS("p-chart")) {
@@ -1419,7 +1422,7 @@ static void menu_for(const char *id) {
     }
   }
   else if (IS("p-tstyle")) {
-    static const char *const n[] = { "罫線だけ", "アクセント 1", "アクセント 2", "アクセント 3", "アクセント 4", "アクセント 5", "アクセント 6" };
+    static const char *const n[] = { "Borders only", "Accent 1", "Accent 2", "Accent 3", "Accent 4", "Accent 5", "Accent 6" };
     for (i = 0; i < 7; i++) {
       snprintf(c, sizeof c, "tstyle:%d", i);
       mi(c, n[i], 0, 0);
@@ -1427,13 +1430,13 @@ static void menu_for(const char *id) {
   }
   else if (IS("p-size2")) {
     float r = D->s.w / D->s.h;
-    mi("ssize:960x540", "ワイド (16:9)", 0, fabsf(r - 16 / 9.f) < .01f);
-    mi("ssize:720x540", "標準 (4:3)", 0, fabsf(r - 4 / 3.f) < .01f);
-    mi("ssize:960x600", "ワイド (16:10)", 0, fabsf(r - 1.6f) < .01f);
-    mi("ssize:842x595", "A4 横", 0, 0);
-    mi("ssize:595x842", "A4 縦", 0, 0);
-    mi("ssize:540x540", "正方形", 0, r == 1);
-    mi("c-ssize", "ユーザー設定…", 0xf013, 0);
+    mi("ssize:960x540", _("Wide (16:9)"), 0, fabsf(r - 16 / 9.f) < .01f);
+    mi("ssize:720x540", _("Standard (4:3)"), 0, fabsf(r - 4 / 3.f) < .01f);
+    mi("ssize:960x600", _("Wide (16:10)"), 0, fabsf(r - 1.6f) < .01f);
+    mi("ssize:842x595", _("A4 Landscape"), 0, 0);
+    mi("ssize:595x842", _("A4 portrait"), 0, 0);
+    mi("ssize:540x540", _("Square"), 0, r == 1);
+    mi("c-ssize", _("Custom…"), 0xf013, 0);
   }
   else if (IS("p-tfont")) {
     static const char *const n[] = { "Arial / 游ゴシック", "Georgia / 游明朝", "Times New Roman / ＭＳ 明朝", "Verdana / メイリオ", "游明朝 / 游明朝", "游ゴシック / 游ゴシック" };
@@ -1452,7 +1455,7 @@ static void menu_for(const char *id) {
     w = 110;
     for (i = 0; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "trdur:%g", l[i]);
-      snprintf(t, sizeof t, "%g 秒", l[i]);
+      snprintf(t, sizeof t, _("%g s"), l[i]);
       mi(c, t, 0, fabsf(sl->tr.dur - l[i]) < .01f);
     }
   }
@@ -1461,9 +1464,9 @@ static void menu_for(const char *id) {
     w = 150;
     for (i = 0; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "trauto:%d", l[i]);
-      if (l[i] < 0) strcpy(t, "自動では進まない");
-      else if (!l[i]) strcpy(t, "すぐに進む");
-      else snprintf(t, sizeof t, "%d 秒後", l[i]);
+      if (l[i] < 0) strcpy(t, _("Do not advance by time"));
+      else if (!l[i]) strcpy(t, _("Advance at once"));
+      else snprintf(t, sizeof t, _("After %d s"), l[i]);
       mi(c, t, 0, l[i] < 0 ? sl->tr.after < 0 : sl->tr.after == (float)l[i]);
     }
   }
@@ -1473,12 +1476,12 @@ static void menu_for(const char *id) {
     w = 160;
     for (i = 0; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "anim:%d:%d", k, l[i]);
-      mi(c, k == AN_EXIT && l[i] == FX_FLY ? "スライドアウト" : fx_name[l[i]], 0xf005, 0);
+      mi(c, k == AN_EXIT && l[i] == FX_FLY ? _("Fly out") : fx_name[l[i]], 0xf005, 0);
     }
   }
   else if (IS("p-emph")) {
     static const int l[] = { FX_PULSE, FX_SPIN, FX_GROW, FX_FADE };
-    static const char *const n[] = { "パルス", "回転", "拡大", "半透明" };
+    static const char *const n[] = { "Pulse", "Rotate", "Zoom in", "Transparency" };
     w = 150;
     for (i = 0; i < 4; i++) {
       snprintf(c, sizeof c, "anim:%d:%d", AN_EMPH, l[i]);
@@ -1486,9 +1489,9 @@ static void menu_for(const char *id) {
     }
   }
   else if (IS("p-anstart")) {
-    mi("anst:0", "クリック時", 0xf245, an && an->start == 0);
-    mi("anst:1", "直前の動作と同時", 0, an && an->start == 1);
-    mi("anst:2", "直前の動作の後", 0, an && an->start == 2);
+    mi("anst:0", _("On a click"), 0xf245, an && an->start == 0);
+    mi("anst:1", _("With the previous one"), 0, an && an->start == 1);
+    mi("anst:2", _("After the previous one"), 0, an && an->start == 2);
   }
   else if (IS("p-andir")) for (i = 0; i < 4; i++) {
       snprintf(c, sizeof c, "andir:%d", i);
@@ -1500,7 +1503,7 @@ static void menu_for(const char *id) {
     w = 110;
     for (i = d ? 0 : 1; i < COUNT(l); i++) {
       snprintf(c, sizeof c, "%s:%g", d ? "andel" : "andur", l[i]);
-      snprintf(t, sizeof t, "%g 秒", l[i]);
+      snprintf(t, sizeof t, _("%g s"), l[i]);
       mi(c, t, 0, an && fabsf((d ? an->delay : an->dur) - l[i]) < .01f);
     }
   }
@@ -1529,26 +1532,26 @@ static void menu_for(const char *id) {
   else if (IS("p-file")) {
     const char *k = MAC ? "⌘" : "Ctrl+";
     char q[4][64];
-    snprintf(q[0], 64, "新規作成  %sN", k);
-    snprintf(q[1], 64, "開く…  %sO", k);
-    snprintf(q[2], 64, "上書き保存  %sS", k);
-    snprintf(q[3], 64, "PDF に書き出す…  %sP", k);
+    snprintf(q[0], 64, _("New  %sN"), k);
+    snprintf(q[1], 64, _("Open…  %sO"), k);
+    snprintf(q[2], 64, _("Save  %sS"), k);
+    snprintf(q[3], 64, _("Export as PDF…  %sP"), k);
     w = 275;
     mi("c-new", q[0], 0xf15b, 0);
     mi("c-open", q[1], 0xf07c, 0);
-    mi("c-sample", "サンプルを開く", 0xf0eb, 0);
+    mi("c-sample", _("Open the sample"), 0xf0eb, 0);
     mi("", "", 0, 0);
     mi("c-save", q[2], 0xf0c7, 0);
-    mi("save:pptx", "名前を付けて保存 (.pptx)…", 0xf56d, 0);
+    mi("save:pptx", _("Save as (.pptx)…"), 0xf56d, 0);
     mi("", "", 0, 0);
     mi("save:pdf", q[3], 0xf1c1, 0);
-    mi("c-pdfnotes", "ノート付き PDF に書き出す…", 0xf1c1, 0);
-    mi("save:png", "このスライドを画像で保存 (.png)…", 0xf1c5, 0);
-    mi("save:txt", "アウトラインを保存 (.txt)…", 0xf15c, 0);
+    mi("c-pdfnotes", _("Export as PDF with notes…"), 0xf1c1, 0);
+    mi("save:png", _("Save this slide as a picture (.png)…"), 0xf1c5, 0);
+    mi("save:txt", _("Save the outline (.txt)…"), 0xf15c, 0);
     mi("", "", 0, 0);
-    mi("c-title", "タイトル…", 0xf02b, 0);
-    mi("c-about", PRE_NAME " について", 0xf05a, 0);
-    if (!MOBILE) mi("c-quit", "終了", 0xf011, 0);
+    mi("c-title", _("Title…"), 0xf02b, 0);
+    mi("c-about", _("About bPre"), 0xf05a, 0);
+    if (!MOBILE) mi("c-quit", _("Exit"), 0xf011, 0);
   }
   else return;
 #undef IS
@@ -1559,52 +1562,52 @@ static void context_menu(float x, float y, int thumbs) {
   g_nmenu = 0;
   g_from[0] = 0;
   if (thumbs) {
-    mi("c-addslide", "新しいスライド", 0xf055, 0);
-    mi("c-dupslide", "スライドの複製", 0xf24d, 0);
-    mi("c-delslide", "スライドの削除", 0xf2ed, 0);
+    mi("c-addslide", _("New slide"), 0xf055, 0);
+    mi("c-dupslide", _("Duplicate slide"), 0xf24d, 0);
+    mi("c-delslide", _("Delete slide"), 0xf2ed, 0);
     mi("", "", 0, 0);
-    mi("c-cut", "切り取り", 0xf0c4, 0);
-    mi("c-copy", "コピー", 0xf0c5, 0);
-    mi("c-paste", "貼り付け", 0xf0ea, 0);
+    mi("c-cut", _("Cut"), 0xf0c4, 0);
+    mi("c-copy", _("Copy"), 0xf0c5, 0);
+    mi("c-paste", _("Paste"), 0xf0ea, 0);
     mi("", "", 0, 0);
-    mi("c-hide", "非表示スライド", 0xf070, cur()->hidden);
-    mi("c-show", "このスライドから開始", 0xf04b, 0);
+    mi("c-hide", _("Hidden slide"), 0xf070, cur()->hidden);
+    mi("c-show", _("Present from this slide"), 0xf04b, 0);
     menu_open(x, y, 200);
     return;
   }
   if (D->edit ? has_tsel(D) : D->nsel) {
-    mi("c-cut", "切り取り", 0xf0c4, 0);
-    mi("c-copy", "コピー", 0xf0c5, 0);
+    mi("c-cut", _("Cut"), 0xf0c4, 0);
+    mi("c-copy", _("Copy"), 0xf0c5, 0);
   }
-  mi("c-paste", "貼り付け", 0xf0ea, 0);
+  mi("c-paste", _("Paste"), 0xf0ea, 0);
   if (s) {
-    if (!D->edit && s->kind == K_SHAPE) mi("c-edittext", "テキストの編集", 0xf246, 0);
+    if (!D->edit && s->kind == K_SHAPE) mi("c-edittext", _("Edit text"), 0xf246, 0);
     mi("", "", 0, 0);
     if (s->tb && D->edit) {
-      mi("t-0", "上に行を挿入", 0xf062, 0);
-      mi("t-1", "下に行を挿入", 0xf063, 0);
-      mi("t-2", "左に列を挿入", 0xf060, 0);
-      mi("t-3", "右に列を挿入", 0xf061, 0);
-      mi("t-4", "行を削除", 0, 0);
-      mi("t-5", "列を削除", 0, 0);
+      mi("t-0", _("Insert rows above"), 0xf062, 0);
+      mi("t-1", _("Insert Row Below"), 0xf063, 0);
+      mi("t-2", _("Insert columns left"), 0xf060, 0);
+      mi("t-3", _("Insert Column Right"), 0xf061, 0);
+      mi("t-4", _("Delete rows"), 0, 0);
+      mi("t-5", _("Delete columns"), 0, 0);
       mi("", "", 0, 0);
     }
-    if (s->ch) mi("c-chdata", "データの編集…", 0xf0ce, 0);
-    if (s->kind == K_PIC) mi("c-crop", "画像の調整…", 0xf125, 0);
-    mi("z:0", "最前面へ", 0xf0d8, 0);
-    mi("z:1", "最背面へ", 0xf0d7, 0);
-    if (D->nsel > 1) mi("c-group", "グループ化", 0xf247, 0);
-    if (s->grp) mi("c-ungroup", "グループ解除", 0xf248, 0);
-    mi("c-link", "リンク…", 0xf0c1, 0);
-    mi("c-geom", "位置とサイズ…", 0xf545, 0);
-    mi("c-alt", "代替テキスト…", 0xf29a, 0);
-    mi("c-del", "削除", 0xf2ed, 0);
+    if (s->ch) mi("c-chdata", _("Edit data…"), 0xf0ce, 0);
+    if (s->kind == K_PIC) mi("c-crop", _("Adjust picture…"), 0xf125, 0);
+    mi("z:0", _("Bring to Front"), 0xf0d8, 0);
+    mi("z:1", _("Send to Back"), 0xf0d7, 0);
+    if (D->nsel > 1) mi("c-group", _("Group"), 0xf247, 0);
+    if (s->grp) mi("c-ungroup", _("Ungroup"), 0xf248, 0);
+    mi("c-link", _("Link…"), 0xf0c1, 0);
+    mi("c-geom", _("Position and size…"), 0xf545, 0);
+    mi("c-alt", _("Alt text…"), 0xf29a, 0);
+    mi("c-del", _("Delete"), 0xf2ed, 0);
   } else {
     mi("", "", 0, 0);
-    mi("c-all", "すべて選択", 0xf247, 0);
-    mi("p-bg2", "背景の色…", 0xf575, 0);
-    mi("c-addslide", "新しいスライド", 0xf055, 0);
-    mi("c-show", "このスライドから開始", 0xf04b, 0);
+    mi("c-all", _("Select all"), 0xf247, 0);
+    mi("p-bg2", _("Background colour…"), 0xf575, 0);
+    mi("c-addslide", _("New slide"), 0xf055, 0);
+    mi("c-show", _("Present from this slide"), 0xf04b, 0);
   }
   menu_open(x, y, 200);
 }
@@ -1645,7 +1648,7 @@ static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   buf_str(o, "<div class=\"dr\">");
   if (mid) buf_fmt(o, "<div class=\"btn\" id=\"d-mid\" onclick=\"cmd\">%s</div>", mid);
-  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">キャンセル</div>");
+  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">Cancel</div>");
   if (ok) buf_fmt(o, "<div class=\"btn pri\" id=\"d-ok\" onclick=\"cmd\">%s</div>", ok);
   buf_str(o, "</div>");
   g_dlg = kind;
@@ -1689,8 +1692,8 @@ static void chart_grid(const Chart *c) {                                        
   Buf o = {0};
   int r, k, R = MIN(c->nc + 1, GR), C = MIN(c->ns + 1, GC);
   char t[40];
-  dlg_head(&o, "グラフのデータ");
-  buf_str(&o, "<div class=\"dl\">1 行目は系列の名前、1 列目は項目の名前です。表計算ソフトの範囲をコピーして貼り付けることもできます。</div><div class=\"list grid\">");
+  dlg_head(&o, _("Chart data"));
+  buf_str(&o, "<div class=\"dl\">The first row holds the names of the series, the first column those of the items. You can also paste a range copied from a spreadsheet.</div><div class=\"list grid\">");
   for (r = 0; r < R; r++) {
     buf_str(&o, "<div class=\"gr\">");
     for (k = 0; k < C; k++) {
@@ -1705,7 +1708,7 @@ static void chart_grid(const Chart *c) {                                        
     }
     buf_str(&o, "</div>");
   }
-  buf_str(&o, "</div><div class=\"segs\"><div class=\"seg\" id=\"gd-r1\" onclick=\"cmd\">行を追加</div><div class=\"seg\" id=\"gd-r0\" onclick=\"cmd\">行を削除</div><div class=\"seg\" id=\"gd-c1\" onclick=\"cmd\">列を追加</div><div class=\"seg\" id=\"gd-c0\" onclick=\"cmd\">列を削除</div><div class=\"seg\" id=\"gd-p\" onclick=\"cmd\">貼り付け</div></div>");
+  buf_str(&o, "</div><div class=\"segs\"><div class=\"seg\" id=\"gd-r1\" onclick=\"cmd\">Add row</div><div class=\"seg\" id=\"gd-r0\" onclick=\"cmd\">Delete rows</div><div class=\"seg\" id=\"gd-c1\" onclick=\"cmd\">Add column</div><div class=\"seg\" id=\"gd-c0\" onclick=\"cmd\">Delete columns</div><div class=\"seg\" id=\"gd-p\" onclick=\"cmd\">Paste</div></div>");
   dlg_open(DL_CHART, &o, "OK", NULL, "g-1-1");
 }
 static Chart *g_chart;                                                            /* the copy in the dialog */
@@ -1742,12 +1745,12 @@ static void chart_shape(int ns, int nc) {
   q->ink = c->ink;
   for (i = 0; i < ns; i++) {
     char t[40];
-    snprintf(t, sizeof t, "系列 %d", i + 1);
+    snprintf(t, sizeof t, _("Series %d"), i + 1);
     q->sname[i] = i < c->ns ? c->sname[i] : str_id(t);
   }
   for (i = 0; i < nc; i++) {
     char t[40];
-    snprintf(t, sizeof t, "項目 %d", i + 1);
+    snprintf(t, sizeof t, _("Item %d"), i + 1);
     q->cname[i] = i < c->nc ? c->cname[i] : str_id(t);
   }
   for (i = 0; i < ns; i++) for (k = 0; k < nc; k++) q->v[i * nc + k] = i < c->ns && k < c->nc ? c->v[i * c->nc + k] : NAN;
@@ -1778,19 +1781,19 @@ static void dlg_show(int k) {
   Buf o = {0};
   Shape *s = first_sel();
   char t[600], u[16];
-  static const char *const no_yes[2] = { "なし", "あり" };
+  static const char *const no_yes[2] = { "None", "On" };
   if (k == DL_TABLE) {
-    dlg_head(&o, "表の挿入");
+    dlg_head(&o, _("Insert table"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "行数", "d-a", 4);
-    dlg_num(&o, "列数", "d-b", 3);
+    dlg_num(&o, _("Row count"), "d-a", 4);
+    dlg_num(&o, _("Column count"), "d-b", 3);
     buf_str(&o, "</div>");
-    dlg_open(k, &o, "挿入", NULL, "d-a");
+    dlg_open(k, &o, _("Insert"), NULL, "d-a");
   }
   else if (k == DL_LINK) {
     int l = cur_link(), i;
     if (!D->nsel) {
-      toast("図形か文字を選択してください");
+      toast(_("Select a shape or text"));
       return;
     }
     snprintf(t, sizeof t, "%.500s", l ? str_get(l) : "https://");
@@ -1798,9 +1801,9 @@ static void dlg_show(int k) {
           snprintf(t, sizeof t, "#%d", i + 1);
           break;
         }
-    dlg_head(&o, "リンク");
-    dlg_in(&o, "アドレス (URL)、またはスライド番号 (例: #3)", "d-a", t);
-    dlg_open(k, &o, "OK", l ? "リンクを解除" : NULL, "d-a");
+    dlg_head(&o, _("Link"));
+    dlg_in(&o, _("Address (URL) or slide number (e.g. #3)"), "d-a", t);
+    dlg_open(k, &o, "OK", l ? _("Remove link") : NULL, "d-a");
   }
   else if (k == DL_FOOTER) {
     Slide *q = D->s.s[D->s.n - 1];
@@ -1813,48 +1816,48 @@ static void dlg_show(int k) {
         0, 0
       }, body_end(&q->s[i].b));
     }
-    dlg_head(&o, "フッターとスライド番号");
-    buf_str(&o, "<div class=\"dl\">スライド番号</div>");
+    dlg_head(&o, _("Footer and slide number"));
+    buf_str(&o, "<div class=\"dl\">Slide number</div>");
     dlg_seg(&o, 0, n, no_yes, 2);
-    buf_str(&o, "<div class=\"dl\">今日の日付</div>");
+    buf_str(&o, "<div class=\"dl\">Today's date</div>");
     dlg_seg(&o, 1, d, no_yes, 2);
-    dlg_in(&o, "フッターの文字 (空欄なら表示しません)", "d-a", f ? f : "");
-    buf_str(&o, "<div class=\"dl\">タイトル スライドへの表示</div>");
+    dlg_in(&o, _("Footer text (empty = not shown)"), "d-a", f ? f : "");
+    buf_str(&o, "<div class=\"dl\">Show on title slides</div>");
     dlg_seg(&o, 2, 0, no_yes, 2);
     free(f);
-    dlg_open(k, &o, "すべてに適用", NULL, NULL);
+    dlg_open(k, &o, _("Apply to all"), NULL, NULL);
   }
   else if (k == DL_SIZE) {
-    dlg_head(&o, "スライドのサイズ (cm)");
+    dlg_head(&o, _("Slide size (cm)"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "幅", "d-a", D->s.w / CM);
-    dlg_num(&o, "高さ", "d-b", D->s.h / CM);
+    dlg_num(&o, _("Width"), "d-a", D->s.w / CM);
+    dlg_num(&o, _("Height"), "d-b", D->s.h / CM);
     buf_str(&o, "</div>");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_TITLE) {
-    dlg_head(&o, "プレゼンテーションのタイトル");
-    dlg_in(&o, "ファイルと PDF の情報に使われます", "d-a", str_get(D->s.title));
+    dlg_head(&o, _("Title of the presentation"));
+    dlg_in(&o, _("Used in the information of the file and of PDFs"), "d-a", str_get(D->s.title));
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_GEOM) {
     if (!s) {
-      toast("図形を選択してください");
+      toast(_("Select a shape"));
       return;
     }
-    dlg_head(&o, "位置とサイズ (cm)");
+    dlg_head(&o, _("Position and size (cm)"));
     buf_str(&o, "<div class=\"cols\">");
-    dlg_num(&o, "左", "d-a", s->x / CM);
-    dlg_num(&o, "上", "d-b", s->y / CM);
+    dlg_num(&o, _("Left"), "d-a", s->x / CM);
+    dlg_num(&o, _("Top"), "d-b", s->y / CM);
     buf_str(&o, "</div><div class=\"cols\">");
-    dlg_num(&o, "幅", "d-c", s->w / CM);
-    dlg_num(&o, "高さ", "d-d", s->h / CM);
-    dlg_num(&o, "回転 (度)", "d-e", s->rot);
+    dlg_num(&o, _("Width"), "d-c", s->w / CM);
+    dlg_num(&o, _("Height"), "d-d", s->h / CM);
+    dlg_num(&o, _("Rotation (degrees)"), "d-e", s->rot);
     buf_str(&o, "</div>");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_FILL) {
-    static const char *const ty[3] = { "単色", "線形", "放射" };
+    static const char *const ty[3] = { "Solid", "Linear", "Radial" };
     const Fill *f = g_fillbg ? &cur()->bg : s ? &s->fill : NULL;
     Fill d;
     memset(&d, 0, sizeof d);
@@ -1865,53 +1868,53 @@ static void dlg_show(int k) {
     d.al[0] = d.al[1] = 1;
     d.ang = 45;
     if (!f) {
-      toast("図形を選択してください");
+      toast(_("Select a shape"));
       return;
     }
     if (f->type == FI_NONE || f->type == FI_IMAGE || (g_fillbg && !cur()->has_bg)) f = &d;
-    dlg_head(&o, g_fillbg ? "背景の塗りつぶし" : "図形の塗りつぶし");
+    dlg_head(&o, g_fillbg ? _("Background fill") : _("Shape fill"));
     dlg_seg(&o, 0, f->type == FI_LINEAR ? 1 : f->type == FI_RADIAL ? 2 : 0, ty, 3);
     buf_str(&o, "<div class=\"cols\">");
     hex_of(u, f->c[0]);
-    dlg_in(&o, "色 1 (#RRGGBB)", "d-a", u);
+    dlg_in(&o, _("Colour 1 (#RRGGBB)"), "d-a", u);
     hex_of(u, f->n > 1 ? f->c[f->n - 1] : TC(TC_A2));
-    dlg_in(&o, "色 2 (グラデーション)", "d-b", u);
+    dlg_in(&o, _("Colour 2 (gradient)"), "d-b", u);
     buf_str(&o, "</div><div class=\"cols\">");
-    dlg_num(&o, "角度 (0 = 右、90 = 下)", "d-c", f->ang);
-    dlg_num(&o, "不透明度 (%)", "d-d", f->al[0] * 100);
+    dlg_num(&o, _("Angle (0 = right, 90 = down)"), "d-c", f->ang);
+    dlg_num(&o, _("Opacity (%)"), "d-d", f->al[0] * 100);
     buf_str(&o, "</div>");
     dlg_open(k, &o, "OK", NULL, NULL);
   }
   else if (k == DL_HEX) {
-    dlg_head(&o, "その他の色");
-    dlg_in(&o, "色 (#RRGGBB)", "d-a", "#");
+    dlg_head(&o, _("More colours"));
+    dlg_in(&o, _("Colour (#RRGGBB)"), "d-a", "#");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_CROP) {
     if (!s || s->kind != K_PIC) {
-      toast("画像を選択してください");
+      toast(_("Select a picture"));
       return;
     }
-    dlg_head(&o, "画像の調整");
-    buf_str(&o, "<div class=\"dl\">切り取る割合 (%)</div><div class=\"cols\">");
-    dlg_num(&o, "左", "d-a", s->crop[0] * 100);
-    dlg_num(&o, "上", "d-b", s->crop[1] * 100);
-    dlg_num(&o, "右", "d-c", s->crop[2] * 100);
-    dlg_num(&o, "下", "d-d", s->crop[3] * 100);
+    dlg_head(&o, _("Adjust picture"));
+    buf_fmt(&o, "<div class=\"dl\">%s</div><div class=\"cols\">", _("Part to cut off (%)"));
+    dlg_num(&o, _("Left"), "d-a", s->crop[0] * 100);
+    dlg_num(&o, _("Top"), "d-b", s->crop[1] * 100);
+    dlg_num(&o, _("Right"), "d-c", s->crop[2] * 100);
+    dlg_num(&o, _("Bottom"), "d-d", s->crop[3] * 100);
     buf_str(&o, "</div>");
-    dlg_num(&o, "不透明度 (%)", "d-e", s->al * 100);
-    dlg_open(k, &o, "OK", "画像を差し替える", NULL);
+    dlg_num(&o, _("Opacity (%)"), "d-e", s->al * 100);
+    dlg_open(k, &o, "OK", _("Replace picture"), NULL);
   }
   else if (k == DL_ALT) {
     if (!s) return;
-    dlg_head(&o, "代替テキスト");
-    dlg_in(&o, "画像や図形の内容の説明 (読み上げに使われます)", "d-a", str_get(s->alt));
+    dlg_head(&o, _("Alt text"));
+    dlg_in(&o, _("What the picture or shape shows (for screen readers)"), "d-a", str_get(s->alt));
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_CHTITLE) {
     if (!s || !s->ch) return;
-    dlg_head(&o, "グラフのタイトル");
-    dlg_in(&o, "空欄なら表示しません", "d-a", str_get(s->ch->title));
+    dlg_head(&o, _("Chart title"));
+    dlg_in(&o, _("Empty = not shown"), "d-a", str_get(s->ch->title));
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
 }
@@ -1942,8 +1945,8 @@ static void set_deck(Deck *d, const char *path) {
   changed();
   if (*d->lost) {
     char t[900];
-    snprintf(t, sizeof t, "このファイルには " PRE_NAME " で扱えない要素があります。\n保存すると失われるか、形が変わるもの: %s\n元のファイルを残すには、別の名前で保存してください。", d->lost);
-    info("一部の要素を読み込めませんでした", t);
+    snprintf(t, sizeof t, _("This file has parts that bPre cannot handle.\nThey are lost or change their look when you save: %s\nTo keep the original, save under another name."), d->lost);
+    info(_("Some parts could not be read"), t);
   }
 }
 static void use_image(const char *path) {
@@ -1954,7 +1957,7 @@ static void use_image(const char *path) {
   Slide *s;
   free(b);
   if (!im) {
-    info("画像を使えません", "PNG、JPEG、GIF、BMP の画像を選んでください。");
+    info(_("The picture cannot be used"), _("Choose a PNG, JPEG, GIF or BMP picture."));
     return;
   }
   if (!g_imgto) {
@@ -2014,7 +2017,7 @@ static void open_file(const char *path) {
   snprintf(p, sizeof p, "%s", path);
   Deck *d = deck_open(p, err, sizeof err);
   if (d) set_deck(d, ext_in(p, "pptx") ? p : "");
-  else info("開けません", err);
+  else info(_("Cannot open"), err);
 }
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_open, (int image), {
@@ -2040,12 +2043,12 @@ static int save_to(const char *path) {
     pdf_write(D, 1, &b);
     ok = file_write(p, b.p, b.n);
     free(b.p);
-    if (!ok) snprintf(err, sizeof err, "ファイルに書き込めません。");
+    if (!ok) snprintf(err, sizeof err, _("The file cannot be written."));
   }
   else ok = deck_save(D, p, err, sizeof err);
   g_pdfnotes = 0;
   if (!ok) {
-    info("保存できません", err);
+    info(_("Cannot save"), err);
     return 0;
   }
 #ifdef __EMSCRIPTEN__
@@ -2056,7 +2059,7 @@ static int save_to(const char *path) {
     deck_saved(D);
     D->lost[0] = 0;
   }
-  toast(ext_in(p, "pdf") ? "PDF に書き出しました" : "保存しました");
+  toast(ext_in(p, "pdf") ? _("Exported as PDF") : _("Saved"));
   touch();
   return 1;
 }
@@ -2090,18 +2093,18 @@ static void files_dialog(const char *name) {                                    
   }
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
-  dlg_head(&o, g_fk == FK_SAVE ? "名前を付けて保存" : g_fk == FK_IMAGE ? "画像を選ぶ" : "開く");
-  buf_str(&o, "<div class=\"dl\">");
+  dlg_head(&o, g_fk == FK_SAVE ? _("Save as") : g_fk == FK_IMAGE ? _("Choose a picture") : _("Open"));
+  buf_str(&o, "<div class=\"dl\" translate=\"no\">");
   hesc(&o, g_dir);
-  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>上のフォルダー</span></div>", ic(0xf062));
+  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>Up one folder</span></div>", ic(0xf062));
   for (i = 0; i < g_nfiles; i++) {
-    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
+    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span translate=\"no\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
     hesc(&o, g_files[i]);
     buf_str(&o, "</span></div>");
   }
   buf_str(&o, "</div>");
-  if (g_fk == FK_SAVE) dlg_in(&o, "ファイル名", "d-a", name);
-  dlg_open(DL_FILES, &o, g_fk == FK_SAVE ? "保存" : NULL, NULL, g_fk == FK_SAVE ? "d-a" : NULL);
+  if (g_fk == FK_SAVE) dlg_in(&o, _("File name"), "d-a", name);
+  dlg_open(DL_FILES, &o, g_fk == FK_SAVE ? _("Save") : NULL, NULL, g_fk == FK_SAVE ? "d-a" : NULL);
 }
 #endif
 static void picked(const char *p) {
@@ -2114,7 +2117,7 @@ static void ask_file(int kind, const char *ext) {
   char *dot;
   g_fk = kind;
   snprintf(g_fext, sizeof g_fext, "%s", ext);
-  snprintf(name, sizeof name, "%.300s", *g_path ? base_name(g_path) : *str_get(D->s.title) ? str_get(D->s.title) : "プレゼンテーション");
+  snprintf(name, sizeof name, "%.300s", *g_path ? base_name(g_path) : *str_get(D->s.title) ? str_get(D->s.title) : _("Presentation"));
   if ((dot = strrchr(name, '.')) && dot != name) *dot = 0;
   for (dot = name; *dot; dot++) if (strchr("/\\:*?\"<>|", *dot)) *dot = '_';
   if (kind == FK_SAVE) {
@@ -2167,11 +2170,11 @@ static int guard(const char *then) {                                            
   Buf o = {0};
   if (!deck_dirty(D)) return 1;
   snprintf(g_after, sizeof g_after, "%s", then);
-  dlg_head(&o, "変更を保存しますか？");
-  buf_str(&o, "<div class=\"dm\">保存しないと、「");
-  hesc(&o, *g_path ? base_name(g_path) : "無題のプレゼンテーション");
-  buf_str(&o, "」への変更は失われます。</div>");
-  dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
+  dlg_head(&o, _("Save changes?"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("If you do not save, your changes to “"));
+  hesc(&o, *g_path ? base_name(g_path) : _("Untitled presentation"));
+  buf_fmt(&o, "%s</div>", _("” are lost."));
+  dlg_open(DL_SAVE, &o, _("Save"), _("Don't save"), NULL);
   return 0;
 }
 static int save(void) {
@@ -2181,11 +2184,11 @@ static int save(void) {
   }
   if (*D->lost) {
     Buf o = {0};
-    dlg_head(&o, "上書きすると失われる要素があります");
+    dlg_head(&o, _("Overwriting would lose some parts"));
     buf_str(&o, "<div class=\"dm\">");
     hesc(&o, D->lost);
     buf_str(&o, "</div>");
-    dlg_open(DL_LOST, &o, "別の名前で保存", "上書き", NULL);
+    dlg_open(DL_LOST, &o, _("Save under another name"), _("Overwrite"), NULL);
     return 0;
   }
   return save_to(g_path);
@@ -2204,11 +2207,11 @@ static void open_url(const char *u) {
         }
         return;
       }
-    toast("リンク先が見つかりません");
+    toast(_("The target of the link was not found"));
     return;
   }
   if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8) && strncmp(u, "mailto:", 7)) {
-    toast("この種類のリンクは開けません");  /* a deck must not start programs */
+    toast(_("Links of this kind cannot be opened"));  /* a deck must not start programs */
     return;
   }
 #if MAC
@@ -2222,7 +2225,7 @@ static void open_url(const char *u) {
   EM_ASM({ window.open(UTF8ToString($0), '_blank', 'noopener'); }, u);
 #elif defined(__ANDROID__)
   luna_clipboard_set(u);
-  toast("リンクをコピーしました");
+  toast(_("Copied the link"));
 #else
   if (!fork()) {
     execlp("xdg-open", "xdg-open", u, (char *)NULL);
@@ -3106,7 +3109,7 @@ static void show_ui(void) {                                                     
     set_txt("pv-time", t);
     snprintf(t, sizeof t, "%d:%02d", m->tm_hour, m->tm_min);
     set_txt("pv-now", t);
-    snprintf(t, sizeof t, "スライド %d / %d　　残りのクリック %d", S.idx + 1, D->s.n, anim_steps(D->s.s[S.idx]) - S.step);
+    snprintf(t, sizeof t, _("Slide %d / %d   Clicks left: %d"), S.idx + 1, D->s.n, anim_steps(D->s.s[S.idx]) - S.step);
     set_txt("pv-no", t);
     redraw();
   }
@@ -3121,12 +3124,12 @@ static void show_ui(void) {                                                     
       }, (Pos) {
         i, b->p[i].n
       });
-      buf_str(&o, "<div class=\"nt\">");
+      buf_str(&o, "<div class=\"nt\" translate=\"no\">");
       hesc(&o, *q ? q : " ");
       buf_str(&o, "</div>");
       free(q);
     }
-    if (!body_len(b)) buf_str(&o, "<div class=\"nt\">(ノートはありません)</div>");
+    if (!body_len(b)) buf_str(&o, "<div class=\"nt\">(no notes)</div>");
     int e = by_id("pv-notes");
     luna_dom_set_inner_html(e, o.p);
     free(o.p);
@@ -3183,7 +3186,7 @@ static void copy(void) {
       free(t.p);
       return;
     }
-    if (g_clip->slide) buf_fmt(&t, "[スライド %d]", D->s.cur + 1);
+    if (g_clip->slide) buf_fmt(&t, _("[Slide %d]"), D->s.cur + 1);
     for (i = 0; i < g_clip->n; i++) if (shape_has_text(&g_clip->s[i])) {
         char *q = body_text(&g_clip->s[i].b, (Pos) {
           0, 0
@@ -3192,7 +3195,7 @@ static void copy(void) {
         buf_str(&t, q);
         free(q);
       }
-    if (!t.n) buf_str(&t, "[図形]");
+    if (!t.n) buf_str(&t, _("[Shape]"));
     g_clip_text = t.p;
   }
   if (g_clip_text) luna_clipboard_set(g_clip_text);
@@ -3285,7 +3288,7 @@ static int find_go(int back) {
   snprintf(q, sizeof q, "%s", val("q-a"));
   if (!*q) return 0;
   if (!deck_find(D, q, !g_case, back)) {
-    toast("見つかりません");
+    toast(_("Not found"));
     return 0;
   }
   if (g_sorter) sorter_set(0);
@@ -3298,7 +3301,7 @@ static void find_replace(int all) {
   snprintf(w, sizeof w, "%s", val("q-b"));
   if (!*q) return;
   if (all) {
-    snprintf(t, sizeof t, "%d 件を置き換えました", ed_replace_all(D, q, w, !g_case));
+    snprintf(t, sizeof t, _("Replaced %d"), ed_replace_all(D, q, w, !g_case));
     toast(t);
     changed();
     return;
@@ -3376,7 +3379,7 @@ static void set_color(Color c) {
     return;
   }
   if (g_pal != 'b' && !D->nsel && !D->edit) {
-    toast("図形を選択してください");
+    toast(_("Select a shape"));
     return;
   }
   if (g_pal == 'c') {
@@ -3438,7 +3441,7 @@ static void anim_each(int what, float v) {                                      
   Slide *s;
   int i, n = 0;
   if (!an_cur()) {
-    toast("アニメーションが付いた図形を選択してください");
+    toast(_("Select a shape with an animation"));
     return;
   }
   deck_begin(D, 0);
@@ -3480,13 +3483,13 @@ static void anim_shift(int dir) {
 }
 static int g_bypara;
 static void new_chart(int type) {
-  static const char *const c[] = { "1月", "2月", "3月", "4月" }, *const n[] = { "系列 1", "系列 2", "系列 3" };
+  static const char *const c[] = { "Jan", "Feb", "Mar", "Apr" }, *const n[] = { "Series 1", "Series 2", "Series 3" };
   static const double v[] = { 4.3, 2.5, 3.5, 4.5, 2.4, 4.4, 1.8, 2.8, 2, 2, 3, 5 };
   int ns = type >= CH_PIE ? 1 : 3, i;
   Chart *q = chart_new(type, ns, 4);
   Shape a = shape_make(K_CHART, G_RECT, D->s.w * .15f, D->s.h * .25f, D->s.w * .7f, D->s.h * .6f);
-  for (i = 0; i < 4; i++) q->cname[i] = str_id(c[i]);
-  for (i = 0; i < ns; i++) q->sname[i] = str_id(n[i]);
+  for (i = 0; i < 4; i++) q->cname[i] = str_id(_(c[i]));
+  for (i = 0; i < ns; i++) q->sname[i] = str_id(_(n[i]));
   memcpy(q->v, v, sizeof(double) * (size_t)(ns * 4));
   q->labels = type >= CH_PIE;
   a.ch = q;
@@ -3516,12 +3519,12 @@ static void dlg_done(const char *btn) {                                         
     const Fill *f = g_fillbg ? &cur()->bg : s ? &s->fill : NULL;
     Color o1 = f && f->type && f->type != FI_IMAGE ? f->c[0] : TC(TC_A1), o2 = f && f->n > 1 ? f->c[f->n - 1] : TC(TC_A2);
     if (!hex_in("d-a", o1, &c1) || !hex_in("d-b", o2, &c2)) {
-      toast("色は #RRGGBB の形で入力してください");
+      toast(_("Enter the colour as #RRGGBB"));
       return;
     }
   }
   if (k == DL_HEX && !hex_in("d-a", C_NONE, &c1)) {
-    toast("色は #RRGGBB の形で入力してください");
+    toast(_("Enter the colour as #RRGGBB"));
     return;
   }
   if (k == DL_CHART) chart_take();
@@ -3553,7 +3556,7 @@ static void dlg_done(const char *btn) {                                         
     if (*a == '#') {
       i = atoi(a + 1);
       if (i < 1 || i > D->s.n) {
-        toast("そのスライドはありません");
+        toast(_("There is no such slide"));
         return;
       }
       snprintf(t, sizeof t, "#%d", D->s.s[i - 1]->id);
@@ -3581,7 +3584,7 @@ static void dlg_done(const char *btn) {                                         
   else if (k == DL_FOOTER) {
     ed_footer(D, g_seg[0], g_seg[1], a, !g_seg[2]);
     changed();
-    toast("すべてのスライドに適用しました");
+    toast(_("Applied to all slides"));
   }
   else if (k == DL_SIZE) {
     double w = CLAMP(n[0] * CM, 72, 4000), h = CLAMP(n[1] * CM, 72, 4000);
@@ -3687,14 +3690,14 @@ static void dlg_done(const char *btn) {                                         
     char p[2300];
     struct stat st;
     if (strchr(a, '/')) {
-      toast("ファイル名に / は使えません");
+      toast(_("A file name cannot contain /"));
       return;
     }
     snprintf(p, sizeof p, "%s/%s%s%s", g_dir, a, *path_ext(a) ? "" : ".", *path_ext(a) ? "" : g_fext);
     if (!stat(p, &st) && strcmp(p, g_path) && strcmp(p, g_dlg_path)) {
       snprintf(g_dlg_path, sizeof g_dlg_path, "%.1000s", p);
       files_dialog(a);
-      toast("同じ名前のファイルがあります。もう一度「保存」を押すと置き換えます");
+      toast(_("A file with this name exists. Press Save again to replace it"));
       return;
     }
     picked(p);
@@ -3775,13 +3778,13 @@ static void run(const char *c0) {
       Chart *q = t ? chart_from_tsv(t, g_chart) : NULL;
       if (t) luna_clipboard_free(t);
       if (!q) {
-        toast("クリップボードに表のデータがありません");
+        toast(_("There is no table on the clipboard"));
         return;
       }
       chart_free(g_chart);
       g_chart = q;
       chart_grid(q);
-      if (q->nc >= GR || q->ns >= GC) toast("大きなデータです。画面にない分もそのまま使います");
+      if (q->nc >= GR || q->ns >= GC) toast(_("This is a lot of data. What is not shown is used as well"));
     }
   }
   else if (PRE("n-")) {
@@ -3805,8 +3808,8 @@ static void run(const char *c0) {
     }
   }
   else if (PRE("t-")) {
-    if (!s || !s->tb || !D->edit) toast("表のセルをクリックしてから選んでください");
-    else if (!ed_table(D, atoi(c + 2))) toast("この操作はできません");
+    if (!s || !s->tb || !D->edit) toast(_("Click a cell of the table first"));
+    else if (!ed_table(D, atoi(c + 2))) toast(_("This cannot be done here"));
     changed();
   }
 #ifndef _WIN32
@@ -3876,7 +3879,7 @@ static void run(const char *c0) {
   else if (PRE("tb:")) {
     int g = atoi(a), v = atoi(a + 2);
     if (!s) {
-      toast("図形を選択してください");
+      toast(_("Select a shape"));
       return;
     }
     EACH(q) {
@@ -3994,7 +3997,7 @@ static void run(const char *c0) {
     slide_layout(D, slide_w(D, D->s.cur), cur()->lay, 1);
     deck_check(D);
     changed();
-    toast("レイアウトの位置と書式に戻しました");
+    toast(_("Back to the position and format of the layout"));
   }
   else if (IS("c-addslide")) add_slide(D->s.cur == 0 || cur()->lay == 0 ? lay_by_type(D, "obj") : cur()->lay);
   else if (IS("c-dupslide")) {
@@ -4003,7 +4006,7 @@ static void run(const char *c0) {
   }
   else if (IS("c-delslide")) {
     if (D->s.n < 2) {
-      toast("最後の 1 枚は削除できません");
+      toast(_("The last slide cannot be deleted"));
       return;
     }
     ed_slide_del(D);
@@ -4042,16 +4045,16 @@ static void run(const char *c0) {
     deck_begin(D, 0);
     for (i = 0; i < D->s.n; i++) slide_w(D, i)->tr = t;
     changed();
-    toast("すべてのスライドに適用しました");
+    toast(_("Applied to all slides"));
   }
   else if (IS("c-preview")) show_start(D->s.cur, 1, 0);
   else if (IS("c-anplay")) {
-    if (!cur()->na) toast("このスライドにアニメーションはありません");
+    if (!cur()->na) toast(_("This slide has no animations"));
     else show_start(D->s.cur, 2, 0);
   }
   else if (PRE("anim:")) {
     if (!D->nsel) {
-      toast("図形を選択してください");
+      toast(_("Select a shape"));
       return;
     }
     i = cur()->na;
@@ -4229,7 +4232,7 @@ static void run(const char *c0) {
     changed();
   }
   else if (IS("c-group")) {
-    if (D->nsel < 2) toast("2 つ以上の図形を選択してください (Shift + クリック)");
+    if (D->nsel < 2) toast(_("Select two or more shapes (Shift + click)"));
     else ed_group(D);
     changed();
   }
@@ -4263,7 +4266,7 @@ static void run(const char *c0) {
       q->has_bg = (uint8_t)n;
     }
     changed();
-    toast("すべてのスライドに適用しました");
+    toast(_("Applied to all slides"));
   }
   else if (IS("c-edittext")) {
     if (s) {
@@ -4306,7 +4309,7 @@ static void run(const char *c0) {
   else if (IS("c-date")) {
     time_t t = time(NULL);
     struct tm *m = localtime(&t);
-    snprintf(c, sizeof c, "%d年%d月%d日", m->tm_year + 1900, m->tm_mon + 1, m->tm_mday);
+    snprintf(c, sizeof c, _("%d-%02d-%02d"), m->tm_year + 1900, m->tm_mon + 1, m->tm_mday);
     if (D->edit) ed_text(D, c);
     else text_box(c, D->s.w * .35f, D->s.h * .4f, D->s.w * .3f);
     changed();
@@ -4358,7 +4361,7 @@ static void run(const char *c0) {
     touch();
   }
   else if (PRE("go:")) go_slide(atoi(a) - 1);
-  else if (IS("c-about")) info(PRE_NAME, "C 言語と luna-ui で作られたプレゼンテーション アプリです。\nPPTX の読み書きと、PDF・画像・テキストの書き出しに対応しています。");
+  else if (IS("c-about")) info(PRE_NAME, _("A presentation app written in C with luna-ui.\nReads and writes PPTX and exports PDF, pictures and text."));
 #undef IS
 #undef PRE
 }
@@ -4729,7 +4732,7 @@ static void ink_done(void) {                                                    
   k = g_tool == TOOL_MARK;
   a.line.w = k ? 16 : g_pen_w;
   a.line.al = k ? .4f : 1;
-  a.name = str_id(k ? "蛍光ペン" : "ペン");
+  a.name = str_id(k ? _("Highlighter") : _("Pen"));
   path_free(&p);
   ed_insert(D, a);
   sel_clear(D);
@@ -5701,8 +5704,8 @@ static void side_panel(void) {                                                  
   rev = s->rev;
   id = s->id;
   sel = g_asel;
-  buf_str(&o, "<div class=\"sh\">アニメーション</div>");
-  if (!s->na) buf_str(&o, "<div class=\"se\">図形を選んで「アニメーション」タブの「開始」「強調」「終了」から追加します。</div>");
+  buf_str(&o, "<div class=\"sh\">Animations</div>");
+  if (!s->na) buf_str(&o, "<div class=\"se\">Select a shape and add an effect from Entrance, Emphasis or Exit on the Animations tab.</div>");
   for (i = 0; i < s->na; i++) {
     const Anim *a = &s->an[i];
     Shape *q = NULL;
@@ -5719,9 +5722,9 @@ static void side_panel(void) {                                                  
       });
     }
     snprintf(t, sizeof t, "%d", n);
-    buf_fmt(&o, "<div class=\"ai%s\" id=\"a-%d\" onclick=\"cmd\"><div class=\"an\">%s</div><div class=\"ax\"><div class=\"a1\">", i == g_asel ? " on" : "", i, a->start == ST_CLICK ? t : a->start == ST_WITH ? "＋" : "→");
+    buf_fmt(&o, "<div class=\"ai%s\" id=\"a-%d\" onclick=\"cmd\"><div class=\"an\">%s</div><div class=\"ax\"><div class=\"a1\" translate=\"no\">", i == g_asel ? " on" : "", i, a->start == ST_CLICK ? t : a->start == ST_WITH ? _("+") : "→");
     hesc(&o, txt && *txt ? txt : q ? shape_kind_name(q) : "");
-    buf_fmt(&o, "</div><div class=\"a2\">%s・%s・%g 秒</div></div></div>", a->cls == AN_ENTR ? "開始" : a->cls == AN_EMPH ? "強調" : "終了", fx_name[a->fx], a->dur);
+    (buf_fmt(&o, "</div><div class=\"a2\">"), buf_fmt(&o, _("%s, %s, %g s"), a->cls == AN_ENTR ? _("Entrance") : a->cls == AN_EMPH ? _("Emphasis") : _("Exit"), fx_name[a->fx], a->dur), buf_fmt(&o, "</div></div></div>"));
     free(txt);
   }
   html(E_SIDE, o.p);
@@ -5770,8 +5773,8 @@ static void ui_sync(int all) {
       snprintf(t[0], 20, "theme:%d", i);
       set_cls(t[0], D->s.theme_no == i);
     }
-  snprintf(t[0], 400, "%.300s%s", *g_path ? base_name(g_path) : "無題のプレゼンテーション", deck_dirty(D) ? " •" : "");
-  snprintf(t[1], 400, "スライド %d / %d%s", D->s.cur + 1, D->s.n, g_tool != TOOL_NONE && g_tool > TOOL_PEN ? "　　スライドの上をドラッグして配置します (Esc で中止)" : "");
+  snprintf(t[0], 400, "%.300s%s", *g_path ? base_name(g_path) : _("Untitled presentation"), deck_dirty(D) ? " •" : "");
+  snprintf(t[1], 400, _("Slide %d / %d%s"), D->s.cur + 1, D->s.n, g_tool != TOOL_NONE && g_tool > TOOL_PEN ? _("   Drag on the slide to place it (Esc cancels)") : "");
   snprintf(t[2], 400, "%.0f%%", g_zoom * 100);
   {
     const char *n = str_get(f.font);
@@ -6079,15 +6082,14 @@ static char *page(void) {
     const char *id;
     int icon;
   } sb[] = { {"v-prev", 0xf053}, {"v-next", 0xf054}, {"v-pen", 0xf304}, {"v-laser", 0xf111}, {"v-erase", 0xf12d}, {"v-black", 0xf108}, {"v-pres", 0xf51c}, {"v-end", 0xf00d} };
-  buf_fmt(&o, "<!DOCTYPE html><html><head><title>" PRE_NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">%s</div><div class=\"tab\" id=\"p-file\" onclick=\"cmd\">ファイル</div>", ic(0xf0c7), ic(0xf0e2), ic(0xf01e));
+  buf_fmt(&o, "<!DOCTYPE html><html><head><title>" PRE_NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">%s</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">%s</div><div class=\"tab\" id=\"p-file\" onclick=\"cmd\">File</div>", ic(0xf0c7), ic(0xf0e2), ic(0xf01e));
   for (i = 0; i < COUNT(tabs); i++) buf_fmt(&o, "<div class=\"tab%s%s\" id=\"r-%s\" onclick=\"cmd\">%s</div>", tabs[i][0][0] == g_tab ? " on" : "", i >= 8 ? " ctx off" : "", tabs[i][0], tabs[i][1]);
-  buf_fmt(&o, "<div id=\"title\"></div><div class=\"go\" id=\"c-show\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>発表</span></div></div><div id=\"ribbon\">", ic(0xf04b));
+  buf_fmt(&o, "<div id=\"title\" translate=\"no\"></div><div class=\"go\" id=\"c-show\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>Present</span></div></div><div id=\"ribbon\">", ic(0xf04b));
   ribbon(&o);
-  buf_fmt(&o, "</div><div id=\"mid\"><div id=\"thumbs\"></div><div id=\"cen\"><div id=\"view\"></div><div id=\"notes\"></div></div><div id=\"side\" class=\"off\"></div></div><div id=\"bottom\"><div id=\"stat\"></div><div class=\"b lb\" id=\"w-notes\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>ノート</span></div>", ic(0xf249));
+  buf_fmt(&o, "</div><div id=\"mid\"><div id=\"thumbs\"></div><div id=\"cen\"><div id=\"view\"></div><div id=\"notes\"></div></div><div id=\"side\" class=\"off\"></div></div><div id=\"bottom\"><div id=\"stat\" translate=\"no\"></div><div class=\"b lb\" id=\"w-notes\" onclick=\"cmd\"><span class=\"ic\">%s</span><span>Notes</span></div>", ic(0xf249));
   buf_fmt(&o, "<div class=\"b\" id=\"w-sorter\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"w-fit\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"w-out\" onclick=\"cmd\"><span class=\"ic\">-</span></div><div id=\"zoomv\"></div><div class=\"b\" id=\"w-in\" onclick=\"cmd\"><span class=\"ic\">+</span></div><div class=\"b\" id=\"w-show\" onclick=\"cmd\"><span class=\"ic\">%s</span></div></div></div>", ic(0xf00a), ic(0xf0b2), ic(0xf04b));
-  buf_fmt(&o, "<div id=\"find\" class=\"off\"><div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-a\" placeholder=\"検索する文字列\"><div class=\"b\" id=\"q-prev\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-next\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-x\" onclick=\"cmd\"><span class=\"ic\">%s</span></div></div>", ic(0xf077), ic(0xf078), ic(0xf00d));
-  buf_str(&o, "<div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-b\" placeholder=\"置換後の文字列\"><div class=\"btn\" id=\"q-rep\" onclick=\"cmd\">置換</div><div class=\"btn\" id=\"q-all\" onclick=\"cmd\">すべて</div></div><div class=\"fr\"><div class=\"seg\" id=\"q-case\" onclick=\"cmd\">大文字と小文字を区別</div></div></div>"
-              "<div id=\"pres\" class=\"off\"><div class=\"ph\"><div id=\"pv-time\"></div><div id=\"pv-now\"></div><div id=\"pv-no\"></div></div><div class=\"pm\"><div id=\"pv-cur\"></div><div class=\"pr\"><div class=\"pl\">次のスライド</div><div id=\"pv-next\"></div><div class=\"pl\">ノート</div><div id=\"pv-notes\"></div></div></div></div><div id=\"send\" class=\"off\">スライド ショーの最後です。クリックすると終了します。</div><div id=\"sbar\" class=\"off\"><div id=\"sb\">");
+  buf_fmt(&o, "<div id=\"find\" class=\"off\"><div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-a\" placeholder=\"Text to find\"><div class=\"b\" id=\"q-prev\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-next\" onclick=\"cmd\"><span class=\"ic\">%s</span></div><div class=\"b\" id=\"q-x\" onclick=\"cmd\"><span class=\"ic\">%s</span></div></div>", ic(0xf077), ic(0xf078), ic(0xf00d));
+  buf_str(&o, "<div class=\"fr\"><input class=\"di\" type=\"text\" id=\"q-b\" placeholder=\"Replace with\"><div class=\"btn\" id=\"q-rep\" onclick=\"cmd\">Replace</div><div class=\"btn\" id=\"q-all\" onclick=\"cmd\">All</div></div><div class=\"fr\"><div class=\"seg\" id=\"q-case\" onclick=\"cmd\">Match case</div></div></div><div id=\"pres\" class=\"off\"><div class=\"ph\"><div id=\"pv-time\"></div><div id=\"pv-now\"></div><div id=\"pv-no\"></div></div><div class=\"pm\"><div id=\"pv-cur\"></div><div class=\"pr\"><div class=\"pl\">Next slide</div><div id=\"pv-next\"></div><div class=\"pl\">Notes</div><div id=\"pv-notes\"></div></div></div></div><div id=\"send\" class=\"off\">End of the slide show. Click to leave.</div><div id=\"sbar\" class=\"off\"><div id=\"sb\">");
   for (i = 0; i < COUNT(sb); i++) {
     buf_fmt(&o, "<div class=\"vb\" id=\"%s\" onclick=\"cmd\">%s</div>", sb[i].id, ic(sb[i].icon));
     if (!i) buf_str(&o, "<div id=\"v-no\"></div>");
@@ -6096,6 +6098,8 @@ static char *page(void) {
   return o.p;
 }
 LunaAppConfig luna_app_config(void) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   static char *h;
   LunaAppConfig c;
   if (!D) D = deck_new();
@@ -6123,6 +6127,8 @@ LunaAppConfig luna_app_config(void) {
 }
 #ifndef __ANDROID__
 static int app_main(int argc, char **argv) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   char err[300];
   int i;
   const char *s;
@@ -6159,7 +6165,7 @@ static int app_main(int argc, char **argv) {
       D = deck_sample();
     }
     else if (!strcmp(argv[i], "--help")) {
-      puts("bpre [ファイル]\nbpre --convert 入力 出力    (pptx txt md → pptx pdf png txt)\nbpre --render 入力 名前     (全スライドを 名前-01.png … に)\nbpre --sample\nbpre --shot 画面.png [ファイル]");
+      puts(_("bpre [FILE]\nbpre --convert IN OUT    (pptx txt md → pptx pdf png txt)\nbpre --render IN NAME     (all slides to NAME-01.png …)\nbpre --sample\nbpre --shot OUT.png [FILE]"));
       return 0;
     }
     else if (argv[i][0] != '-') full_path(argv[i], g_arg, sizeof g_arg);

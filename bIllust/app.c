@@ -12,6 +12,10 @@
 #define LUNA_UI_IMPLEMENTATION
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
+#define _(s) lang_tr(s)
+extern const char *(*text_tr)(const char *);           /* the texts of the engine, ../common/tr.h */
+#undef O_PATH                            /* <fcntl.h> has one, too */
 #define add il_add                       /* names the system headers or luna-ui have, too */
 #define sub il_sub
 #define mul il_mul
@@ -65,12 +69,12 @@ static const struct {
   int icon;
   const char *cur, *hint;
 } tools[T_COUNT] = {
-  { "選択", "V", 0xf245, "default", "クリックで選択、ドラッグで移動。Alt で複製、Shift で追加選択。ダブルクリックでグループの中へ" }, { "ダイレクト選択", "A", 0xf124, "default", "アンカーとハンドルを編集。線をドラッグして曲げる" },
-  { "ペン", "P", 0xf5ad, "crosshair", "クリックで角、ドラッグで曲線。始点をクリックして閉じる。Enter で終了" }, { "アンカーを追加", "+", 0xf055, "crosshair", "パスをクリックしてアンカーを追加" }, { "アンカーを削除", "-", 0xf056, "crosshair", "アンカーをクリックして削除" }, { "アンカーを変換", "Shift+C", 0xf55b, "crosshair", "クリックで角に、ドラッグで滑らかに" },
-  { "文字", "T", 0xf031, "text", "クリックで文字、ドラッグで文字枠、開いたパスをクリックでパス上文字" }, { "直線", "\\", 0xf715, "crosshair", "ドラッグで直線。Shift で 45 度ごと" }, { "長方形", "M", 0xf0c8, "crosshair", "ドラッグで長方形。Shift で正方形、Alt で中心から。クリックで数値入力" }, { "楕円", "L", 0xf111, "crosshair", "ドラッグで楕円。Shift で正円、Alt で中心から" },
-  { "多角形", "", 0xf312, "crosshair", "中心からドラッグ。↑↓ で辺の数" }, { "星", "", 0xf005, "crosshair", "中心からドラッグ。↑↓ で頂点の数" }, { "鉛筆", "N", 0xf303, "crosshair", "自由に描く。始点の近くで離すと閉じる" }, { "塗りブラシ", "Shift+B", 0xf1fc, "crosshair", "塗りの形を描く。[ ] で太さ。スタイラスは筆圧に対応" }, { "消しゴム", "Shift+E", 0xf12d, "crosshair", "形を削る。選択があればそれだけを削る。[ ] で太さ" }, { "はさみ", "C", 0xf0c4, "crosshair", "パスをクリックして切る" },
-  { "回転", "R", 0xf2f1, "crosshair", "ドラッグで回転。クリックで中心を決める。Shift で 45 度ごと" }, { "拡大・縮小", "S", 0xf424, "crosshair", "ドラッグで拡大・縮小。クリックで基準点を決める。Shift で縦横比を保つ" }, { "グラデーション", "G", 0xf042, "crosshair", "ドラッグでグラデーションの向きと長さ" }, { "スポイト", "I", 0xf1fb, "crosshair", "クリックした物の塗りと線を写す" }, { "シェイプ形成", "Shift+M", 0xf61f, "crosshair", "重なった形をなぞって合体。Alt で削除" },
-  { "アートボード", "Shift+O", 0xf125, "crosshair", "ドラッグで新しいアートボード。角で大きさ、中で移動" }, { "手のひら", "H", 0xf256, "pointer", "ドラッグで画面を動かす。スペースキーでも使える" }, { "ズーム", "Z", 0xf002, "crosshair", "クリックで拡大、Alt で縮小、ドラッグで範囲を拡大" }
+  { "Select", "V", 0xf245, "default", "Click to select, drag to move. Alt duplicates, Shift adds to the selection. Double-click to go into a group" }, { "Direct select", "A", 0xf124, "default", "Edits anchors and handles. Drag a line to bend it" },
+  { "Pen", "P", 0xf5ad, "crosshair", "Click for corners, drag for curves. Click the first point to close, Enter to finish" }, { "Add anchor", "+", 0xf055, "crosshair", "Click a path to add an anchor" }, { "Delete anchor", "-", 0xf056, "crosshair", "Click an anchor to delete it" }, { "Convert anchor", "Shift+C", 0xf55b, "crosshair", "Click for a corner, drag for a smooth curve" },
+  { "Text", "T", 0xf031, "text", "Click for text, drag for a text frame, click an open path for text on the path" }, { "Line", "\\", 0xf715, "crosshair", "Drag for a line. Shift: steps of 45°" }, { "Rectangle", "M", 0xf0c8, "crosshair", "Drag for a rectangle. Shift: square, Alt: from the centre. Click to enter numbers" }, { "Ellipse", "L", 0xf111, "crosshair", "Drag for an ellipse. Shift: circle, Alt: from the centre" },
+  { "Polygon", "", 0xf312, "crosshair", "Drag from the centre. ↑↓ change the number of sides" }, { "Star", "", 0xf005, "crosshair", "Drag from the centre. ↑↓ change the number of points" }, { "Pencil", "N", 0xf303, "crosshair", "Draws freely. Release near the start to close" }, { "Blob brush", "Shift+B", 0xf1fc, "crosshair", "Paints filled shapes. [ ] change the thickness. Works with pen pressure" }, { "Eraser", "Shift+E", 0xf12d, "crosshair", "Rubs out shapes; with a selection only those. [ ] change the thickness" }, { "Scissors", "C", 0xf0c4, "crosshair", "Click a path to cut it" },
+  { "Rotate", "R", 0xf2f1, "crosshair", "Drag to rotate. Click to set the centre. Shift: steps of 45°" }, { "Scale", "S", 0xf424, "crosshair", "Drag to scale. Click to set the fixed point. Shift keeps the proportions" }, { "Gradient", "G", 0xf042, "crosshair", "Drag for the direction and length of the gradient" }, { "Eyedropper", "I", 0xf1fb, "crosshair", "Takes the fill and stroke of what you click" }, { "Shape builder", "Shift+M", 0xf61f, "crosshair", "Drag over overlapping shapes to join them. Alt deletes" },
+  { "Artboards", "Shift+O", 0xf125, "crosshair", "Drag for a new artboard. Corners change the size, the inside moves it" }, { "Hand", "H", 0xf256, "pointer", "Drag to move the view. The space bar does the same" }, { "Zoom", "Z", 0xf002, "crosshair", "Click to zoom in, Alt to zoom out, drag to zoom into an area" }
 };
 static const uint8_t tool_order[] = { T_SEL, T_DIRECT, T_PEN, T_CONV, T_ADD, T_DEL, T_TYPE, T_LINE, T_RECT, T_OVAL, T_POLY, T_STAR, T_PENCIL, T_BLOB, T_ERASE, T_CUT, T_ROT, T_SCALE, T_GRAD, T_DROP, T_BUILD, T_BOARD, T_HAND, T_ZOOM };
 static Doc *D;
@@ -116,6 +120,10 @@ static void on_cmd(LunaElement *e) {
   if (e && e->id[0]) post(e->id);
 }
 static double g_toast_end;
+/* three fonts are choices of this app: their names are kept in the files, the menus show them in the language of the user */
+static const char *font_label(const char *f) {
+  return !strcmp(f, "ゴシック体") ? _("Sans serif") : !strcmp(f, "明朝体") ? _("Serif") : !strcmp(f, "丸ゴシック") ? _("Rounded sans serif") : f;
+}
 static void toast(const char *s) {
   Buf o = {0};
   buf_str(&o, "<div class=\"tt\">");
@@ -662,16 +670,16 @@ static void menu_open(float x, float y, float w) {
   g_menu_on = 1;
   redraw();
 }
-static const char *const top_menus[][2] = { { "file", "ファイル" }, { "edit", "編集" }, { "object", "オブジェクト" }, { "type", "書式" }, { "select", "選択" }, { "effect", "効果" }, { "view", "表示" } };
+static const char *const top_menus[][2] = { { "file", "File" }, { "edit", "Edit" }, { "object", "Object" }, { "type", "Format" }, { "select", "Select" }, { "effect", "Effects" }, { "view", "View" } };
 static const char *const menu_items[][4] = {                 /* ^ command, ! shift, ~ alt */
-  { "file", "c-new", "新規…", "^N" }, { "file", "c-open", "開く…", "^O" }, { "file", "c-place", "画像を配置…", "^!P" }, { "file", "", "", "" }, { "file", "c-save", "保存", "^S" }, { "file", "c-saveas", "別名で保存…", "^!S" }, { "file", "c-export", "書き出し…", "^E" }, { "file", "", "", "" }, { "file", "c-setup", "アートボードの大きさ…", "" }, { "file", "c-quit", "終了", "^Q" },
-  { "edit", "c-undo", "取り消し", "^Z" }, { "edit", "c-redo", "やり直し", "^!Z" }, { "edit", "", "", "" }, { "edit", "c-cut", "切り取り", "^X" }, { "edit", "c-copy", "コピー", "^C" }, { "edit", "c-paste", "貼り付け", "^V" }, { "edit", "c-pastef", "同じ位置に貼り付け", "^F" }, { "edit", "c-dup", "複製", "^D" }, { "edit", "c-del", "削除", "" },
-  { "object", "c-move", "移動・回転・拡大…", "^!M" }, { "object", "c-front", "最前面へ", "^!]" }, { "object", "c-forward", "前面へ", "^]" }, { "object", "c-backward", "背面へ", "^[" }, { "object", "c-back", "最背面へ", "^![" }, { "object", "", "", "" }, { "object", "c-group", "グループ化", "^G" }, { "object", "c-ungroup", "グループ解除", "^!G" }, { "object", "c-clip", "クリッピングマスクを作成", "^7" }, { "object", "c-compound", "複合パスを作成", "^8" }, { "object", "c-uncompound", "複合パスを解除", "^!8" }, { "object", "c-lock", "ロック", "^2" }, { "object", "c-unlock", "すべてのロックを解除", "^~2" }, { "object", "c-hide", "隠す", "^3" }, { "object", "c-showall", "すべてを表示", "^~3" }, { "object", "", "", "" },
-  { "object", "c-join", "パスを連結", "^J" }, { "object", "c-outstroke", "線をアウトライン化", "" }, { "object", "c-offset", "パスのオフセット…", "" }, { "object", "c-simplify", "パスの単純化…", "" }, { "object", "c-reverse", "パスの向きを反転", "" }, { "object", "c-flat", "図形をパスに変換", "" }, { "object", "", "", "" }, { "object", "c-blend", "ブレンド…", "^~B" }, { "object", "c-repeat", "リピート…", "" }, { "object", "c-trace", "画像トレース…", "" },
-  { "type", "c-outtext", "アウトラインを作成", "^!O" }, { "type", "c-onpath", "パス上文字にする", "" }, { "type", "c-vert", "縦組み", "" }, { "type", "c-area", "文字枠とポイント文字を切り替え", "" }, { "type", "", "", "" }, { "type", "c-bigger", "大きく", "^!." }, { "type", "c-smaller", "小さく", "^!," },
-  { "select", "c-all", "すべてを選択", "^A" }, { "select", "c-none", "選択を解除", "^!A" }, { "select", "c-inverse", "選択を反転", "" }, { "select", "", "", "" }, { "select", "c-samefill", "塗りが同じもの", "" }, { "select", "c-samestroke", "線が同じもの", "" }, { "select", "c-samekind", "種類が同じもの", "" },
-  { "effect", "c-shadow", "ドロップシャドウ", "" }, { "effect", "c-glow", "光彩", "" }, { "effect", "c-blur", "ぼかし", "" }, { "effect", "", "", "" }, { "effect", "c-nofx", "効果をすべて外す", "" },
-  { "view", "c-outline", "アウトライン表示", "^Y" }, { "view", "c-zoomin", "拡大", "^=" }, { "view", "c-zoomout", "縮小", "^-" }, { "view", "c-fit", "アートボードに合わせる", "^0" }, { "view", "c-fitall", "すべてに合わせる", "^~0" }, { "view", "c-fitsel", "選択に合わせる", "" }, { "view", "c-zoom100", "100%", "^1" }, { "view", "", "", "" }, { "view", "c-grid", "グリッドを表示", "^'" }, { "view", "c-snapgrid", "グリッドに吸着", "^!'" }, { "view", "c-smart", "スマートガイド", "^U" }, { "view", "c-edges", "選択の枠を表示", "^H" }, { "view", "c-strokes", "線幅と効果も拡大・縮小", "" }, { "view", "", "", "" }, { "view", "c-panel", "パネルを表示", "" }
+  { "file", "c-new", "New…", "^N" }, { "file", "c-open", "Open…", "^O" }, { "file", "c-place", "Place image…", "^!P" }, { "file", "", "", "" }, { "file", "c-save", "Save", "^S" }, { "file", "c-saveas", "Save as…", "^!S" }, { "file", "c-export", "Export…", "^E" }, { "file", "", "", "" }, { "file", "c-setup", "Artboard size…", "" }, { "file", "c-quit", "Quit", "^Q" },
+  { "edit", "c-undo", "Undo", "^Z" }, { "edit", "c-redo", "Redo", "^!Z" }, { "edit", "", "", "" }, { "edit", "c-cut", "Cut", "^X" }, { "edit", "c-copy", "Copy", "^C" }, { "edit", "c-paste", "Paste", "^V" }, { "edit", "c-pastef", "Paste in place", "^F" }, { "edit", "c-dup", "Duplicate", "^D" }, { "edit", "c-del", "Delete", "" },
+  { "object", "c-move", "Move, rotate, scale…", "^!M" }, { "object", "c-front", "Bring to front", "^!]" }, { "object", "c-forward", "Bring forward", "^]" }, { "object", "c-backward", "Send backward", "^[" }, { "object", "c-back", "Send to back", "^![" }, { "object", "", "", "" }, { "object", "c-group", "Group objects", "^G" }, { "object", "c-ungroup", "Ungroup", "^!G" }, { "object", "c-clip", "Make clipping mask", "^7" }, { "object", "c-compound", "Make compound path", "^8" }, { "object", "c-uncompound", "Release compound path", "^!8" }, { "object", "c-lock", "Lock", "^2" }, { "object", "c-unlock", "Unlock all", "^~2" }, { "object", "c-hide", "Hide", "^3" }, { "object", "c-showall", "Show all objects", "^~3" }, { "object", "", "", "" },
+  { "object", "c-join", "Join paths", "^J" }, { "object", "c-outstroke", "Outline the stroke", "" }, { "object", "c-offset", "Offset path…", "" }, { "object", "c-simplify", "Simplify path…", "" }, { "object", "c-reverse", "Reverse path direction", "" }, { "object", "c-flat", "Convert shape to path", "" }, { "object", "", "", "" }, { "object", "c-blend", "Blend…", "^~B" }, { "object", "c-repeat", "Repeat…", "" }, { "object", "c-trace", "Trace image…", "" },
+  { "type", "c-outtext", "Text to outlines", "^!O" }, { "type", "c-onpath", "Put text on the path", "" }, { "type", "c-vert", "Vertical text", "" }, { "type", "c-area", "Switch between text frame and point text", "" }, { "type", "", "", "" }, { "type", "c-bigger", "Larger", "^!." }, { "type", "c-smaller", "Smaller", "^!," },
+  { "select", "c-all", "Select all", "^A" }, { "select", "c-none", "Deselect", "^!A" }, { "select", "c-inverse", "Invert the selection", "" }, { "select", "", "", "" }, { "select", "c-samefill", "Same fill", "" }, { "select", "c-samestroke", "Same stroke", "" }, { "select", "c-samekind", "Same kind", "" },
+  { "effect", "c-shadow", "Drop shadow", "" }, { "effect", "c-glow", "Glow", "" }, { "effect", "c-blur", "Blur", "" }, { "effect", "", "", "" }, { "effect", "c-nofx", "Remove all effects", "" },
+  { "view", "c-outline", "Outline view", "^Y" }, { "view", "c-zoomin", "Zoom in", "^=" }, { "view", "c-zoomout", "Zoom out", "^-" }, { "view", "c-fit", "Fit artboard", "^0" }, { "view", "c-fitall", "Fit everything", "^~0" }, { "view", "c-fitsel", "Fit selection", "" }, { "view", "c-zoom100", "100%", "^1" }, { "view", "", "", "" }, { "view", "c-grid", "Show the grid", "^'" }, { "view", "c-snapgrid", "Snap to grid", "^!'" }, { "view", "c-smart", "Smart guides", "^U" }, { "view", "c-edges", "Show the selection frame", "^H" }, { "view", "c-strokes", "Scale stroke widths and effects", "" }, { "view", "", "", "" }, { "view", "c-panel", "Show the panels", "" }
 };
 static int fx_on(int k) {
   int i = sel_first(D);
@@ -709,7 +717,7 @@ static void menu_for(const char *id) {
     w = 180;
   }
   else if (!strcmp(k, "a0") || !strcmp(k, "a1")) {
-    static const char *const n[ARR_COUNT] = { "なし", "三角", "開いた矢印", "丸", "縦棒" };
+    static const char *const n[ARR_COUNT] = { "None", "Triangle", "Open arrow", "Round", "Vertical bar" };
     int cur = k[1] == '0' ? cur_stroke()->a0 : cur_stroke()->a1;
     for (i = 0; i < ARR_COUNT; i++) {
       snprintf(c, sizeof c, "x-%s-%d", k, i);
@@ -723,7 +731,7 @@ static void menu_for(const char *id) {
       const char *cur = j >= 0 ? D->s.v[j].o->t.font : g_type.font;
       for (i = 0; font_list[i] && g_nmenu < 78; i++) if (font_have(font_list[i])) {
           snprintf(c, sizeof c, "x-font-%d", i);
-          mi(c, font_list[i], "", 0, !strcmp(cur, font_list[i]));
+          mi(c, font_label(font_list[i]), "", 0, !strcmp(cur, font_list[i]));
         }
     }
     w = 230;
@@ -734,8 +742,8 @@ static void menu_for(const char *id) {
       mi(c, D->s.b[i].name, "", 0, i == g_board);
     }
     mi("", "", "", 0, 0);
-    mi("c-boardadd", "アートボードを追加", "", 0xf067, 0);
-    if (D->s.nb > 1) mi("c-boarddel", "このアートボードを削除", "", 0xf1f8, 0);
+    mi("c-boardadd", _("Add artboard"), "", 0xf067, 0);
+    if (D->s.nb > 1) mi("c-boarddel", _("Delete this artboard"), "", 0xf1f8, 0);
     w = 220;
   }
   else if (!strcmp(k, "zoom")) {
@@ -747,7 +755,7 @@ static void menu_for(const char *id) {
       mi(c, l, "", 0, fabs(g_z * 100 - z[i]) < .5);
     }
     mi("", "", "", 0, 0);
-    mi("c-fit", "アートボードに合わせる", "", 0, 0);
+    mi("c-fit", _("Fit artboard"), "", 0, 0);
     w = 190;
   }
   if (g_nmenu) menu_open(b.x, b.y + b.h + 2, w);
@@ -759,8 +767,8 @@ static void context_menu(float x, float y) {
   g_nmenu = 0;
   for (i = 0; i < n; i++) if (!*l[i]) mi("", "", "", 0, 0);
     else for (j = 0; j < COUNT(menu_items); j++) if (!strcmp(menu_items[j][1], l[i])) mi(l[i], menu_items[j][2], menu_items[j][3], 0, cmd_on(l[i]));
-  if (first_kind(O_TEXT) >= 0) mi("c-outtext", "文字のアウトラインを作成", "", 0, 0);
-  if (first_kind(O_IMAGE) >= 0) mi("c-trace", "画像トレース…", "", 0, 0);
+  if (first_kind(O_TEXT) >= 0) mi("c-outtext", _("Convert text to outlines"), "", 0, 0);
+  if (first_kind(O_IMAGE) >= 0) mi("c-trace", _("Trace image…"), "", 0, 0);
   menu_open(x, y, 220);
 }
 
@@ -785,7 +793,7 @@ static void p_in(Buf *o, const char *id, const char *label, const char *v) {
   buf_str(o, "\"></div>");
 }
 static void p_btn(Buf *o, const char *id, const char *in, int on, const char *tip) {
-  buf_fmt(o, "<div class=\"b%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\">%s</div>", on ? " on" : "", id, tip, in);
+  buf_fmt(o, "<div class=\"b%s\" id=\"%s\" onclick=\"cmd\" title=\"%s\">%s</div>", on ? " on" : "", id, _(tip), in);
 }
 static void p_ico(Buf *o, const char *id, int icon, int on, const char *tip) {
   char t[60];
@@ -834,20 +842,20 @@ static void css_paint(Buf *o, const Paint *p) {
 #define PW 252                                               /* inner width of the panel */
 #define SVH 116
 static void p_paint(Buf *o) {
-  static const char *const kinds[] = { "なし", "単色", "線形", "円形" };
+  static const char *const kinds[] = { "None", "Solid", "Linear", "Radial" };
   const Paint *f = cur_paint(0), *s = cur_paint(1), *p = g_act ? s : f;
   uint32_t c = paint_color(p), hue;
   double h[3];
   int i;
   char t[16];
-  p_sec(o, "塗りと線");
-  buf_fmt(o, "<div class=\"row\"><div class=\"pw%s\" id=\"x-act-0\" onclick=\"cmd\" title=\"塗り\"><div class=\"ps\" style=\"", g_act ? "" : " on");
+  p_sec(o, _("Fill and stroke"));
+  buf_fmt(o, "<div class=\"row\"><div class=\"pw%s\" id=\"x-act-0\" onclick=\"cmd\" title=\"%s\"><div class=\"ps\" style=\"", g_act ? "" : " on", _("Fill"));
   css_paint(o, f);
-  buf_fmt(o, "\"></div><span>塗り</span></div><div class=\"pw%s\" id=\"x-act-1\" onclick=\"cmd\" title=\"線\"><div class=\"ps\" style=\"", g_act ? " on" : "");
+  buf_fmt(o, "\"></div><span>Fill</span></div><div class=\"pw%s\" id=\"x-act-1\" onclick=\"cmd\" title=\"%s\"><div class=\"ps\" style=\"", g_act ? " on" : "", _("Stroke"));
   css_paint(o, s);
-  buf_str(o, "\"></div><span>線</span></div>");
-  p_ico(o, "c-swap", 0xf0ec, 0, "塗りと線を入れ替え (Shift+X)");
-  p_ico(o, "c-default", 0xf021, 0, "初期設定に戻す (D)");
+  buf_str(o, "\"></div><span>Stroke</span></div>");
+  p_ico(o, "c-swap", 0xf0ec, 0, _("Swap fill and stroke (Shift+X)"));
+  p_ico(o, "c-default", 0xf021, 0, _("Back to the defaults (D)"));
   buf_str(o, "</div>");
   p_seg(o, "kind", p->kind, kinds, 4);
   if (!p->kind) return;
@@ -858,10 +866,10 @@ static void p_paint(Buf *o) {
     for (i = 0; i < p->n; i++) buf_fmt(o, "<div class=\"gs%s\" style=\"left:%.0fpx;background:#%06x\"></div>", i == CLAMP(g_stop, 0, p->n - 1) ? " on" : "", p->s[i].t * (PW - 12), p->s[i].c);
     buf_str(o, "</div>");
     buf_str(o, "<div class=\"row\">");
-    p_in(o, "i-stopa", "不透明度", nf(p->s[CLAMP(g_stop, 0, p->n - 1)].a * 100));
-    p_ico(o, "c-stopadd", 0xf067, 0, "色を追加");
-    p_ico(o, "c-stopdel", 0xf068, 0, "色を削除");
-    p_ico(o, "c-gradrev", 0xf0ec, 0, "向きを反転");
+    p_in(o, "i-stopa", _("Opacity"), nf(p->s[CLAMP(g_stop, 0, p->n - 1)].a * 100));
+    p_ico(o, "c-stopadd", 0xf067, 0, _("Add a colour"));
+    p_ico(o, "c-stopdel", 0xf068, 0, _("Delete the colour"));
+    p_ico(o, "c-gradrev", 0xf0ec, 0, _("Reverse the direction"));
     buf_str(o, "</div>");
   }
   hsv_sync(c);
@@ -877,8 +885,8 @@ static void p_paint(Buf *o) {
   buf_str(o, "</div>");
 }
 static const char *kind_name(const Obj *a) {
-  static const char *const kn[] = { "レイヤー", "グループ", "パス", "文字", "画像" }, *const lv[] = { "パス", "長方形", "楕円", "多角形", "星" };
-  return a->clip ? "クリップグループ" : a->kind == O_PATH ? lv[a->live] : kn[a->kind];
+  static const char *const kn[] = { "Layers", "Layer group", "Path", "Text", "Picture" }, *const lv[] = { "Path", "Rectangle", "Ellipse", "Polygon", "Star" };
+  return a->clip ? _("Clip group") : a->kind == O_PATH ? lv[a->live] : kn[a->kind];
 }
 static void p_props(Buf *o) {
   int n = sel_count(D), i = sel_first(D), lf = first_leaf(), tx = first_kind(O_TEXT), k;
@@ -886,105 +894,105 @@ static void p_props(Buf *o) {
   char t[120];
   const Obj *a = i >= 0 ? D->s.v[i].o : NULL;
   const Stroke *s = cur_stroke();
-  if (!n) snprintf(t, sizeof t, "選択なし — 新しく描く物の設定");
-  else if (n > 1) snprintf(t, sizeof t, "%d 個のオブジェクト", n);
+  if (!n) snprintf(t, sizeof t, _("Nothing selected — settings for new objects"));
+  else if (n > 1) snprintf(t, sizeof t, _("Objects: %d"), n);
   else snprintf(t, sizeof t, "%s", kind_name(a));
   buf_fmt(o, "<div class=\"what\">%s</div>", t);
   if (n) {
-    p_sec(o, "変形");
+    p_sec(o, _("Transform"));
     buf_str(o, "<div class=\"row\">");
     p_in(o, "i-x", "X", nf(r.x0 - D->s.b[MIN(g_board, D->s.nb - 1)].r.x0));
     p_in(o, "i-y", "Y", nf(r.y0 - D->s.b[MIN(g_board, D->s.nb - 1)].r.y0));
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-w", "幅", nf(r.x1 - r.x0));
-    p_in(o, "i-h", "高さ", nf(r.y1 - r.y0));
+    p_in(o, "i-w", _("Width"), nf(r.x1 - r.x0));
+    p_in(o, "i-h", _("Height"), nf(r.y1 - r.y0));
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-rot", "回転", "0");
-    p_ico(o, "c-fliph", 0xf337, 0, "左右に反転");
-    p_ico(o, "c-flipv", 0xf338, 0, "上下に反転");
+    p_in(o, "i-rot", _("Rotate"), "0");
+    p_ico(o, "c-fliph", 0xf337, 0, _("Mirror left to right"));
+    p_ico(o, "c-flipv", 0xf338, 0, _("Mirror top to bottom"));
     buf_str(o, "</div>");
-    p_sec(o, n > 1 ? "整列" : "アートボードに整列");
+    p_sec(o, n > 1 ? _("Align") : _("Align to the artboard"));
     buf_str(o, "<div class=\"row\">");
     {
-      static const char *const al[][3] = { { "c-al-0", "0 0 2 16 1 3 3 11 4 0 3 9 7 4 0", "左揃え" }, { "c-al-1", "7 0 2 16 1 2 3 12 4 0 4 9 8 4 0", "左右中央" }, { "c-al-2", "14 0 2 16 1 2 3 11 4 0 6 9 7 4 0", "右揃え" }, { "c-al-3", "0 0 16 2 1 3 3 4 11 0 9 3 4 7 0", "上揃え" }, { "c-al-4", "0 7 16 2 1 3 2 4 12 0 9 4 4 8 0", "上下中央" }, { "c-al-5", "0 14 16 2 1 3 2 4 11 0 9 6 4 7 0", "下揃え" }, { "c-al-6", "0 1 2 14 1 14 1 2 14 1 6 4 4 8 0", "左右に等間隔" }, { "c-al-7", "1 0 14 2 1 1 14 14 2 1 4 6 8 4 0", "上下に等間隔" } };
+      static const char *const al[][3] = { { "c-al-0", "0 0 2 16 1 3 3 11 4 0 3 9 7 4 0", "Align left" }, { "c-al-1", "7 0 2 16 1 2 3 12 4 0 4 9 8 4 0", "Align centres" }, { "c-al-2", "14 0 2 16 1 2 3 11 4 0 6 9 7 4 0", "Align right" }, { "c-al-3", "0 0 16 2 1 3 3 4 11 0 9 3 4 7 0", "Align top" }, { "c-al-4", "0 7 16 2 1 3 2 4 12 0 9 4 4 8 0", "Middle" }, { "c-al-5", "0 14 16 2 1 3 2 4 11 0 9 6 4 7 0", "Align bottom" }, { "c-al-6", "0 1 2 14 1 14 1 2 14 1 6 4 4 8 0", "Space evenly across" }, { "c-al-7", "1 0 14 2 1 1 14 14 2 1 4 6 8 4 0", "Space evenly down" } };
       for (k = 0; k < 8; k++) p_art(o, al[k][0], al[k][1], 0, al[k][2]);
     }
     buf_str(o, "</div>");
     if (n > 1) {
-      static const char *const pf[][3] = { { "c-pf-0", "0 0 10 10 0 6 6 10 10 0", "合体" }, { "c-pf-1", "0 0 10 10 0 6 6 10 10 3", "前面で型抜き" }, { "c-pf-2", "0 0 10 10 2 6 6 10 10 2 6 6 4 4 0", "交差" }, { "c-pf-3", "0 0 10 10 0 6 6 10 10 0 6 6 4 4 3", "中マド" }, { "c-pf-4", "0 0 5 10 0 0 0 10 5 0 6 6 4 4 1 11 6 5 10 0 6 11 10 5 0", "分割" }, { "c-pf-5", "0 0 5 10 0 0 0 10 5 0 6 6 10 10 1", "刈り込み" }, { "c-pf-6", "0 0 10 10 2 6 6 10 10 0 6 6 4 4 3", "背面で型抜き" } };
-      p_sec(o, "パスファインダー");
+      static const char *const pf[][3] = { { "c-pf-0", "0 0 10 10 0 6 6 10 10 0", "Unite" }, { "c-pf-1", "0 0 10 10 0 6 6 10 10 3", "Minus front" }, { "c-pf-2", "0 0 10 10 2 6 6 10 10 2 6 6 4 4 0", "Intersect" }, { "c-pf-3", "0 0 10 10 0 6 6 10 10 0 6 6 4 4 3", "Exclude overlap" }, { "c-pf-4", "0 0 5 10 0 0 0 10 5 0 6 6 4 4 1 11 6 5 10 0 6 11 10 5 0", "Divide shapes" }, { "c-pf-5", "0 0 5 10 0 0 0 10 5 0 6 6 10 10 1", "Trim shapes" }, { "c-pf-6", "0 0 10 10 2 6 6 10 10 0 6 6 4 4 3", "Minus back" } };
+      p_sec(o, _("Pathfinder"));
       buf_str(o, "<div class=\"row\">");
       for (k = 0; k < 7; k++) p_art(o, pf[k][0], pf[k][1], 0, pf[k][2]);
       buf_str(o, "</div>");
     }
     if (n == 1 && a->live == LV_RECT) {
-      p_sec(o, "長方形");
+      p_sec(o, _("Rectangle"));
       buf_str(o, "<div class=\"row\">");
-      p_in(o, "i-lp2", "角丸", nf(a->lp[2]));
+      p_in(o, "i-lp2", _("Rounded"), nf(a->lp[2]));
       buf_str(o, "</div>");
     }
     if (n == 1 && (a->live == LV_POLY || a->live == LV_STAR)) {
-      p_sec(o, a->live == LV_STAR ? "星" : "多角形");
+      p_sec(o, a->live == LV_STAR ? _("Star") : _("Polygon"));
       buf_str(o, "<div class=\"row\">");
-      p_in(o, "i-lp0", a->live == LV_STAR ? "頂点" : "辺", nf(a->lp[0]));
-      p_in(o, "i-lp3", "角丸", nf(a->lp[3]));
+      p_in(o, "i-lp0", a->live == LV_STAR ? _("Points") : _("Side count"), nf(a->lp[0]));
+      p_in(o, "i-lp3", _("Rounded"), nf(a->lp[3]));
       buf_str(o, "</div><div class=\"row\">");
-      p_in(o, "i-lp1", "半径", nf(a->lp[1]));
-      if (a->live == LV_STAR) p_in(o, "i-lp2", "内側", nf(a->lp[2]));
+      p_in(o, "i-lp1", _("Radius"), nf(a->lp[1]));
+      if (a->live == LV_STAR) p_in(o, "i-lp2", _("Inner side"), nf(a->lp[2]));
       buf_str(o, "</div>");
     }
   }
   if (tx >= 0 || (!n && g_tool == T_TYPE)) {
     const IlText *q = tx >= 0 ? &D->s.v[tx].o->t : &g_type;
-    p_sec(o, "文字");
+    p_sec(o, _("Text"));
     buf_str(o, "<div class=\"row\">");
-    p_dd(o, "p-font", q->font);
+    p_dd(o, "p-font", font_label(q->font));
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-size", "大きさ", nf(q->size));
-    p_in(o, "i-lead", "行送り", q->lead > 0 ? nf(q->lead) : "自動");
+    p_in(o, "i-size", _("Size"), nf(q->size));
+    p_in(o, "i-lead", _("Leading"), q->lead > 0 ? nf(q->lead) : _("Automatic"));
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-track", "字間", nf(q->track));
-    p_ico(o, "x-bold", 0xf032, q->bold, "太字");
-    p_ico(o, "x-italic", 0xf033, q->italic, "斜体");
-    p_btn(o, "c-vert", "縦", q->vert, "縦組み");
+    p_in(o, "i-track", _("Tracking"), nf(q->track));
+    p_ico(o, "x-bold", 0xf032, q->bold, _("Bold"));
+    p_ico(o, "x-italic", 0xf033, q->italic, _("Italic"));
+    p_btn(o, "c-vert", _("V"), q->vert, _("Vertical text"));
     buf_str(o, "</div><div class=\"row\">");
-    p_ico(o, "x-tal-0", 0xf036, q->align == 0, "左揃え");
-    p_ico(o, "x-tal-1", 0xf037, q->align == 1, "中央揃え");
-    p_ico(o, "x-tal-2", 0xf038, q->align == 2, "右揃え");
-    if (q->mode == TX_AREA) p_ico(o, "x-tal-3", 0xf039, q->align == 3, "両端揃え");
-    if (q->mode == TX_PATH) p_in(o, "i-start", "開始 %", nf(q->start * 100));
+    p_ico(o, "x-tal-0", 0xf036, q->align == 0, _("Align left"));
+    p_ico(o, "x-tal-1", 0xf037, q->align == 1, _("Align centre"));
+    p_ico(o, "x-tal-2", 0xf038, q->align == 2, _("Align right"));
+    if (q->mode == TX_AREA) p_ico(o, "x-tal-3", 0xf039, q->align == 3, _("Justify"));
+    if (q->mode == TX_PATH) p_in(o, "i-start", _("Start %"), nf(q->start * 100));
     buf_str(o, "</div>");
   }
   if (lf < 0 || D->s.v[lf].o->kind != O_IMAGE || paintable() >= 0) {
-    static const char *const caps[] = { "平ら", "丸", "四角" }, *const joins[] = { "角", "丸", "面取り" }, *const als[] = { "中央", "内側", "外側" }, *const arr[] = { "なし", "三角", "矢印", "丸", "縦棒" };
+    static const char *const caps[] = { "Butt cap", "Round", "Square cap" }, *const joins[] = { "Miter", "Round", "Bevel join" }, *const als[] = { "Centre", "Inner side", "Outer side" }, *const arr[] = { "None", "Triangle", "Arrow", "Round", "Vertical bar" };
     Buf d = {0};
     p_paint(o);
-    p_sec(o, "線");
+    p_sec(o, _("Stroke"));
     buf_str(&d, "");
     for (k = 0; k < s->ndash; k++) buf_fmt(&d, "%s%s", k ? " " : "", nf(s->dash[k]));
     buf_str(o, "<div class=\"row\">");
-    p_in(o, "i-sw", "線幅", nf(s->p.kind ? s->w : 0));
-    p_in(o, "i-dash", "破線", d.p);
+    p_in(o, "i-sw", _("Weight"), nf(s->p.kind ? s->w : 0));
+    p_in(o, "i-dash", _("Dashes"), d.p);
     buf_str(o, "</div>");
     free(d.p);
     if (s->p.kind) {
       p_seg(o, "cap", s->cap, caps, 3);
       p_seg(o, "join", s->join, joins, 3);
       p_seg(o, "stal", s->align, als, 3);
-      buf_str(o, "<div class=\"row\"><span class=\"k\">始点</span>");
+      buf_str(o, "<div class=\"row\"><span class=\"k\">Start point</span>");
       p_dd(o, "p-a0", arr[s->a0]);
-      buf_str(o, "<span class=\"k\">終点</span>");
+      buf_str(o, "<span class=\"k\">End point</span>");
       p_dd(o, "p-a1", arr[s->a1]);
       buf_str(o, "</div>");
     }
   }
   if (n) {
-    static const char *const fn[] = { "シャドウ", "光彩", "ぼかし" };
+    static const char *const fn[] = { "Shadow", "Glow", "Blur" };
     static const char *const fc[] = { "c-shadow", "c-glow", "c-blur" };
     char id[16], v[16];
-    p_sec(o, "アピアランス");
+    p_sec(o, _("Appearance"));
     buf_str(o, "<div class=\"row\">");
-    p_in(o, "i-op", "不透明度", nf(a->op * 100));
+    p_in(o, "i-op", _("Opacity"), nf(a->op * 100));
     p_dd(o, "p-mode", blend_info[a->mode].label);
     buf_str(o, "</div><div class=\"row\">");
     for (k = 0; k < 3; k++) buf_fmt(o, "<div class=\"sg%s\" id=\"%s\" onclick=\"cmd\">%s</div>", a->fx[k].on ? " on" : "", fc[k], fn[k]);
@@ -993,16 +1001,16 @@ static void p_props(Buf *o) {
         const Fx *f = &a->fx[k];
         if (k == FX_SHADOW) {
           buf_str(o, "<div class=\"row\">");
-          p_in(o, "i-fx0-x", "影 X", nf(f->dx));
-          p_in(o, "i-fx0-y", "影 Y", nf(f->dy));
+          p_in(o, "i-fx0-x", _("Shadow X"), nf(f->dx));
+          p_in(o, "i-fx0-y", _("Shadow Y"), nf(f->dy));
           buf_str(o, "</div>");
         }
         buf_str(o, "<div class=\"row\">");
         snprintf(id, sizeof id, "i-fx%d-r", k);
-        p_in(o, id, k == 0 ? "影 幅" : k == 1 ? "光 幅" : "ぼかし", nf(f->r));
+        p_in(o, id, k == 0 ? _("Shadow blur") : k == 1 ? _("Glow size") : _("Blur"), nf(f->r));
         if (k < 2) {
           snprintf(id, sizeof id, "i-fx%d-o", k);
-          p_in(o, id, "濃さ", nf(f->op * 100));
+          p_in(o, id, _("Intensity"), nf(f->op * 100));
           snprintf(id, sizeof id, "i-fx%d-c", k);
           snprintf(v, sizeof v, "%06X", f->c);
           p_in(o, id, "#", v);
@@ -1011,15 +1019,15 @@ static void p_props(Buf *o) {
       }
   } else {
     Rc b = D->s.b[MIN(g_board, D->s.nb - 1)].r;
-    p_sec(o, "アートボード");
+    p_sec(o, _("Artboards"));
     buf_str(o, "<div class=\"row\">");
-    p_in(o, "i-bname", "名前", D->s.b[MIN(g_board, D->s.nb - 1)].name);
+    p_in(o, "i-bname", _("Name"), D->s.b[MIN(g_board, D->s.nb - 1)].name);
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-bw", "幅", nf(b.x1 - b.x0));
-    p_in(o, "i-bh", "高さ", nf(b.y1 - b.y0));
+    p_in(o, "i-bw", _("Width"), nf(b.x1 - b.x0));
+    p_in(o, "i-bh", _("Height"), nf(b.y1 - b.y0));
     buf_str(o, "</div><div class=\"row\">");
-    p_in(o, "i-grid", "グリッド", nf(g_gridstep));
-    if (g_tool == T_BLOB || g_tool == T_ERASE) p_in(o, "i-brush", "太さ", nf(g_brush));
+    p_in(o, "i-grid", _("Grid"), nf(g_gridstep));
+    if (g_tool == T_BLOB || g_tool == T_ERASE) p_in(o, "i-brush", _("Thickness"), nf(g_brush));
     buf_str(o, "</div>");
   }
 }
@@ -1049,7 +1057,7 @@ static void row_out(Buf *o, int i, int *rows) {
   }
   else snprintf(nm, sizeof nm, "%s", kind_name(a));
   buf_fmt(o, "<div class=\"lr%s%s%s\"><div class=\"lb\" id=\"v-%u\" onclick=\"cmd\">%s</div><div class=\"lb\" id=\"k-%u\" onclick=\"cmd\">%s</div><div class=\"ln\" id=\"l-%u\" onclick=\"cmd\" style=\"padding-left:%dpx\">", v->sel ? " on" : "", a->kind == O_LAYER && a->id == D->s.layer ? " cur" : "", i == g_drop ? " drop" : "", a->id, v->hide ? "" : ic(0xf06e), a->id, v->lock ? ic(0xf023) : "", a->id, v->d * 12);
-  buf_fmt(o, "<span class=\"tw\" id=\"o-%u\" onclick=\"cmd\">%s</span><span class=\"li\">%s</span><span class=\"lt\">", a->id, grp ? ic(v->open ? 0xf107 : 0xf105) : "", ic(a->clip ? 0xf125 : icon[a->kind]));
+  buf_fmt(o, "<span class=\"tw\" id=\"o-%u\" onclick=\"cmd\">%s</span><span class=\"li\">%s</span><span class=\"lt\" translate=\"no\">", a->id, grp ? ic(v->open ? 0xf107 : 0xf105) : "", ic(a->clip ? 0xf125 : icon[a->kind]));
   hesc(o, nm);
   buf_str(o, "</span></div></div>");
 }
@@ -1065,16 +1073,16 @@ static void rows_out(Buf *o, int from, int to, int dep, int *rows) {            
 static void p_layers(Buf *o) {
   int rows = 0;
   buf_str(o, "<div class=\"row lt0\">");
-  p_ico(o, "c-layeradd", 0xf067, 0, "レイヤーを追加");
-  p_ico(o, "c-group", 0xf247, 0, "グループ化");
-  p_ico(o, "c-forward", 0xf062, 0, "前面へ");
-  p_ico(o, "c-backward", 0xf063, 0, "背面へ");
-  p_ico(o, "c-rename", 0xf304, 0, "名前を変える");
-  p_ico(o, "c-del", 0xf1f8, 0, "選択した物を削除");
-  p_ico(o, "c-layerdel", 0xf056, 0, "現在のレイヤーを削除");
+  p_ico(o, "c-layeradd", 0xf067, 0, _("Add layer"));
+  p_ico(o, "c-group", 0xf247, 0, _("Group objects"));
+  p_ico(o, "c-forward", 0xf062, 0, _("Bring forward"));
+  p_ico(o, "c-backward", 0xf063, 0, _("Send backward"));
+  p_ico(o, "c-rename", 0xf304, 0, _("Change the name"));
+  p_ico(o, "c-del", 0xf1f8, 0, _("Delete the selected objects"));
+  p_ico(o, "c-layerdel", 0xf056, 0, _("Delete the current layer"));
   buf_str(o, "</div>");
   rows_out(o, 0, D->s.n, 0, &rows);
-  if (rows > 400) buf_str(o, "<div class=\"what\">400 行より先は省略しています</div>");
+  if (rows > 400) buf_str(o, "<div class=\"what\">Lines after the 400th are not shown</div>");
 }
 static void p_history(Buf *o) {
   int i, a = MAX(0, D->nh - 120);
@@ -1123,7 +1131,7 @@ static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   buf_str(o, "<div class=\"dr\">");
   if (mid) buf_fmt(o, "<div class=\"btn\" id=\"d-mid\" onclick=\"cmd\">%s</div>", mid);
-  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">キャンセル</div>");
+  if (kind != DL_INFO) buf_str(o, "<div class=\"btn\" id=\"d-no\" onclick=\"cmd\">Cancel</div>");
   if (ok) buf_fmt(o, "<div class=\"btn pri\" id=\"d-ok\" onclick=\"cmd\">%s</div>", ok);
   buf_str(o, "</div>");
   g_dlg = kind;
@@ -1185,80 +1193,80 @@ static void info(const char *title, const char *msg) {
 }
 static void dlg_show(int k) {
   Buf o = {0};
-  static const char *const joins[] = { "角", "丸", "面取り" };
+  static const char *const joins[] = { "Miter", "Round", "Bevel join" };
   Rc r = D->s.b[MIN(g_board, D->s.nb - 1)].r;
   if (k == DL_NEW) {
-    static const char *const p[] = { "Web", "A4 縦", "A4 横", "名刺", "正方形" };
-    dlg_head(&o, "新しい文書");
+    static const char *const p[] = { "Web", "A4 portrait", "A4 landscape", "Business card", "Square" };
+    dlg_head(&o, _("New document"));
     dlg_seg(&o, 0, 0, p, 5);
-    dlg_two(&o, "幅 (pt、「100mm」のようにも書けます)", "d-a", 1280, "高さ", "d-b", 800);
-    dlg_open(k, &o, "作成", NULL, NULL);
+    dlg_two(&o, _("Width (pt; “100mm” works too)"), "d-a", 1280, _("Height"), "d-b", 800);
+    dlg_open(k, &o, _("Create"), NULL, NULL);
   }
   else if (k == DL_SETUP) {
-    dlg_head(&o, "アートボードの大きさ");
-    dlg_two(&o, "幅", "d-a", r.x1 - r.x0, "高さ", "d-b", r.y1 - r.y0);
-    dlg_open(k, &o, "OK", "絵の大きさに合わせる", NULL);
+    dlg_head(&o, _("Artboard size"));
+    dlg_two(&o, _("Width"), "d-a", r.x1 - r.x0, _("Height"), "d-b", r.y1 - r.y0);
+    dlg_open(k, &o, "OK", _("Fit to the drawing"), NULL);
   }
   else if (k == DL_EXPORT) {
-    static const char *const f[] = { "SVG", "PDF", "PNG", "JPEG" }, *const w[] = { "このアートボード", "すべて" }, *const bg[] = { "白い背景", "透明 (PNG)" };
-    dlg_head(&o, "書き出し");
+    static const char *const f[] = { "SVG", "PDF", "PNG", "JPEG" }, *const w[] = { "This artboard", "All artboards" }, *const bg[] = { "White background", "Transparent (PNG)" };
+    dlg_head(&o, _("Export"));
     dlg_seg(&o, 0, 2, f, 4);
     dlg_seg(&o, 1, 0, w, 2);
     dlg_seg(&o, 2, 0, bg, 2);
-    dlg_two(&o, "画像の倍率 (1 で 1pt = 1px)", "d-a", 2, NULL, NULL, 0);
-    buf_str(&o, "<div class=\"dl\">SVG と PDF では文字を輪郭に変えて、どこでも同じ見た目にします。文字のまま残すには「保存」を使ってください。</div>");
-    dlg_open(k, &o, "書き出し", NULL, NULL);
+    dlg_two(&o, _("Scale of the image (1: 1pt = 1px)"), "d-a", 2, NULL, NULL, 0);
+    buf_str(&o, "<div class=\"dl\">SVG and PDF get text as outlines, so that it looks the same everywhere. Use Save to keep it as text.</div>");
+    dlg_open(k, &o, _("Export"), NULL, NULL);
   }
   else if (k == DL_OFFSET) {
-    dlg_head(&o, "パスのオフセット");
-    dlg_two(&o, "距離 (マイナスで内側)", "d-a", 10, NULL, NULL, 0);
+    dlg_head(&o, _("Offset path"));
+    dlg_two(&o, _("Distance (negative = inwards)"), "d-a", 10, NULL, NULL, 0);
     dlg_seg(&o, 0, 0, joins, 3);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_SIMPLIFY) {
-    dlg_head(&o, "パスの単純化");
-    dlg_two(&o, "許す誤差 (pt)", "d-a", .5, NULL, NULL, 0);
+    dlg_head(&o, _("Simplify path"));
+    dlg_two(&o, _("Tolerance (pt)"), "d-a", .5, NULL, NULL, 0);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_BLEND) {
-    dlg_head(&o, "ブレンド");
-    dlg_two(&o, "間の段数", "d-a", 5, NULL, NULL, 0);
-    buf_str(&o, "<div class=\"dl\">選んだ物の間を、形と色が移り変わる途中の図形で埋めます。</div>");
+    dlg_head(&o, _("Blend"));
+    dlg_two(&o, _("Steps in between"), "d-a", 5, NULL, NULL, 0);
+    buf_str(&o, "<div class=\"dl\">Fills the gap between the selected objects with shapes that change gradually in form and colour.</div>");
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_REPEAT) {
-    static const char *const m[] = { "格子", "放射状", "左右対称" };
-    dlg_head(&o, "リピート");
+    static const char *const m[] = { "Lattice", "Circular", "Mirrored" };
+    dlg_head(&o, _("Repeat"));
     dlg_seg(&o, 0, 0, m, 3);
-    dlg_two(&o, "列の数 / 放射状の数", "d-a", 4, "行の数", "d-b", 3);
-    dlg_two(&o, "左右の間隔 / 半径 / 軸までの距離", "d-c", 10, "上下の間隔", "d-d", 10);
+    dlg_two(&o, _("Columns / number around"), "d-a", 4, _("Rows of the repeat"), "d-b", 3);
+    dlg_two(&o, _("Horizontal gap / radius / distance to the axis"), "d-c", 10, _("Vertical gap"), "d-d", 10);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_TRACE) {
-    dlg_head(&o, "画像トレース");
-    dlg_two(&o, "色の数 (2〜64)", "d-a", 8, "細かさ (0〜100)", "d-b", 70);
-    dlg_open(k, &o, "トレース", NULL, "d-a");
+    dlg_head(&o, _("Trace image"));
+    dlg_two(&o, _("Number of colours (2–64)"), "d-a", 8, _("Detail (0–100)"), "d-b", 70);
+    dlg_open(k, &o, _("Trace"), NULL, "d-a");
   }
   else if (k == DL_MOVE) {
-    static const char *const c[] = { "動かす", "複製する" };
-    dlg_head(&o, "移動・回転・拡大");
-    dlg_two(&o, "右へ", "d-a", 0, "下へ", "d-b", 0);
-    dlg_two(&o, "回転 (度)", "d-c", 0, "拡大 (%)", "d-d", 100);
+    static const char *const c[] = { "Move it", "Make a copy" };
+    dlg_head(&o, _("Move, rotate, scale"));
+    dlg_two(&o, _("To the right"), "d-a", 0, _("Downwards"), "d-b", 0);
+    dlg_two(&o, _("Rotation (degrees)"), "d-c", 0, _("Scale (%)"), "d-d", 100);
     dlg_seg(&o, 0, 0, c, 2);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_SHAPE) {
     dlg_head(&o, tools[g_tool].name);
-    if (g_tool == T_POLY || g_tool == T_STAR) dlg_two(&o, "半径", "d-a", 50, g_tool == T_STAR ? "頂点の数" : "辺の数", "d-b", g_tool == T_STAR ? g_points : g_sides);
-    else dlg_two(&o, g_tool == T_LINE ? "長さ" : "幅", "d-a", 100, g_tool == T_LINE ? "角度" : "高さ", "d-b", g_tool == T_LINE ? 0 : 100);
-    if (g_tool == T_RECT) dlg_two(&o, "角丸", "d-c", g_round, NULL, NULL, 0);
+    if (g_tool == T_POLY || g_tool == T_STAR) dlg_two(&o, _("Radius"), "d-a", 50, g_tool == T_STAR ? _("Number of points") : _("Number of sides"), "d-b", g_tool == T_STAR ? g_points : g_sides);
+    else dlg_two(&o, g_tool == T_LINE ? _("Length") : _("Width"), "d-a", 100, g_tool == T_LINE ? _("Angle") : _("Height"), "d-b", g_tool == T_LINE ? 0 : 100);
+    if (g_tool == T_RECT) dlg_two(&o, _("Rounded"), "d-c", g_round, NULL, NULL, 0);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
   else if (k == DL_RENAME) {
     int i = sel_first(D);
     if (i < 0) i = layer_cur(D);
-    dlg_head(&o, "名前を変える");
-    dlg_in(&o, "名前", "d-a", D->s.v[i].o->name);
+    dlg_head(&o, _("Change the name"));
+    dlg_in(&o, _("Name"), "d-a", D->s.v[i].o->name);
     dlg_open(k, &o, "OK", NULL, "d-a");
   }
 }
@@ -1284,8 +1292,8 @@ static void set_doc(Doc *d) {
   touch();
   if (*d->lost) {
     char t[700];
-    snprintf(t, sizeof t, "この文書には " IL_NAME " で扱えない要素があります。\n正しく表示されず、保存すると失われるもの: %s\n元のファイルを残すには、別の名前で保存してください。", d->lost);
-    info("一部の要素を読み込めませんでした", t);
+    snprintf(t, sizeof t, _("This document has parts that bIllust cannot handle.\nThey are not shown correctly and are lost when you save: %s\nTo keep the original, save under another name."), d->lost);
+    info(_("Some parts could not be read"), t);
   }
 }
 static int is_image(const char *p) {
@@ -1298,7 +1306,7 @@ static void open_file(const char *path) {
   d = doc_open(p, err, sizeof err);
   if (d && is_image(p)) *d->path = 0;
   if (d) set_doc(d);
-  else info("開けません", err);
+  else info(_("Cannot open"), err);
 }
 static Pt view_mid(void) {
   return to_doc(g_view.x + g_view.w / 2, g_view.y + g_view.h / 2);
@@ -1311,7 +1319,7 @@ static int place_image(const unsigned char *b, size_t n) {
   if (c.x < r.x0 || c.x > r.x1 || c.y < r.y0 || c.y > r.y1) c = pt((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
   doc_add(D, obj_image(D, im, c, (r.x1 - r.x0) * .8, (r.y1 - r.y0) * .8));
   tool_set(T_SEL);
-  commit("画像を配置");
+  commit(_("Place picture"));
   return 1;
 }
 static void insert_file(const char *path) {
@@ -1327,11 +1335,11 @@ static void insert_file(const char *path) {
       clip_paste(D, &c, 0, 0, 0);
       clip_free(&c);
       doc_free(d);
-      commit("配置");
+      commit(_("Placed"));
     }
-    else info("配置できません", err);
+    else info(_("Cannot place"), err);
   }
-  else if (!b || !place_image(b, n)) info("画像を配置できません", "PNG、JPEG、GIF、BMP、SVG のファイルを選んでください。");
+  else if (!b || !place_image(b, n)) info(_("Cannot place the image"), _("Choose a PNG, JPEG, GIF, BMP or SVG file."));
   free(b);
 }
 #ifdef __EMSCRIPTEN__
@@ -1355,11 +1363,11 @@ static int save_to(const char *path) {
   char err[300], p[1100];
   snprintf(p, sizeof p, *path_ext(path) ? "%s" : "%s.svg", path);
   if (!doc_save(D, p, err, sizeof err)) {
-    info("保存できません", err);
+    info(_("Cannot save"), err);
     return 0;
   }
   web_download(p);
-  toast("保存しました");
+  toast(_("Saved"));
   touch();
   return 1;
 }
@@ -1382,9 +1390,9 @@ static void export_to(const char *path) {
         n++;
       }
     }
-  if (!ok) info("書き出せません", err);
+  if (!ok) info(_("Cannot export"), err);
   else {
-    snprintf(p, sizeof p, n > 1 ? "%d 個のファイルに書き出しました" : "書き出しました", n);
+    snprintf(p, sizeof p, n > 1 ? _("Files exported: %d") : _("Exported"), n);
     toast(p);
   }
 }
@@ -1418,18 +1426,18 @@ static void files_dialog(const char *name) {                 /* our own file bro
   }
   if (d) closedir(d);
   qsort(g_files, (size_t)g_nfiles, 256, file_cmp);
-  dlg_head(&o, g_fk == FK_SAVE ? "名前を付けて保存" : g_fk == FK_EXPORT ? "書き出し" : g_fk == FK_IMAGE ? "画像を選ぶ" : "開く");
-  buf_str(&o, "<div class=\"dl\">");
+  dlg_head(&o, g_fk == FK_SAVE ? _("Save as") : g_fk == FK_EXPORT ? _("Export") : g_fk == FK_IMAGE ? _("Choose a picture") : _("Open"));
+  buf_str(&o, "<div class=\"dl\" translate=\"no\">");
   hesc(&o, g_dir);
-  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">上のフォルダー</span></div>", ic(0xf062));
+  buf_fmt(&o, "</div><div class=\"list\"><div class=\"mi\" id=\"f-up\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">Up one folder</span></div>", ic(0xf062));
   for (i = 0; i < g_nfiles; i++) {
-    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
+    buf_fmt(&o, "<div class=\"mi\" id=\"f-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\" translate=\"no\">", i, ic(g_files[i][strlen(g_files[i]) - 1] == '/' ? 0xf07b : 0xf15b));
     hesc(&o, g_files[i]);
     buf_str(&o, "</span></div>");
   }
   buf_str(&o, "</div>");
-  if (g_fk >= FK_SAVE) dlg_in(&o, "ファイル名", "d-a", name);
-  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? "保存" : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
+  if (g_fk >= FK_SAVE) dlg_in(&o, _("File name"), "d-a", name);
+  dlg_open(DL_FILES, &o, g_fk >= FK_SAVE ? _("Save") : NULL, NULL, g_fk >= FK_SAVE ? "d-a" : NULL);
 }
 #endif
 static void picked(const char *p) {
@@ -1442,7 +1450,7 @@ static void ask_file(int kind, const char *ext) {
   char *dot;
   int out = kind >= FK_SAVE;
   g_fk = kind;
-  snprintf(name, sizeof name, "%.300s", *D->path ? base_name(D->path) : "名称未設定");
+  snprintf(name, sizeof name, "%.300s", *D->path ? base_name(D->path) : _("Untitled"));
   if ((dot = strrchr(name, '.')) && dot != name) *dot = 0;
   if (out) {
     strcat(name, ".");
@@ -1494,11 +1502,11 @@ static int guard(const char *then) {                         /* 1 = go ahead, 0 
   Buf o = {0};
   if (!doc_changed(D)) return 1;
   snprintf(g_after, sizeof g_after, "%s", then);
-  dlg_head(&o, "変更を保存しますか？");
-  buf_str(&o, "<div class=\"dm\">保存しないと、「");
-  hesc(&o, *D->path ? base_name(D->path) : "名称未設定");
-  buf_str(&o, "」への変更は失われます。</div>");
-  dlg_open(DL_SAVE, &o, "保存", "保存しない", NULL);
+  dlg_head(&o, _("Save changes?"));
+  buf_fmt(&o, "<div class=\"dm\">%s", _("If you do not save, your changes to “"));
+  hesc(&o, *D->path ? base_name(D->path) : _("Untitled"));
+  buf_fmt(&o, "%s</div>", _("” are lost."));
+  dlg_open(DL_SAVE, &o, _("Save"), _("Don't save"), NULL);
   return 0;
 }
 static int save(void) {
@@ -1508,11 +1516,11 @@ static int save(void) {
   }
   if (*D->lost) {
     Buf o = {0};
-    dlg_head(&o, "上書きすると失われる要素があります");
+    dlg_head(&o, _("Overwriting would lose some parts"));
     buf_str(&o, "<div class=\"dm\">");
     hesc(&o, D->lost);
     buf_str(&o, "</div>");
-    dlg_open(DL_LOST, &o, "別の名前で保存", "上書き", NULL);
+    dlg_open(DL_LOST, &o, _("Save under another name"), _("Overwrite"), NULL);
     return 0;
   }
   return save_to(D->path);
@@ -1562,7 +1570,7 @@ static void paste(int place) {
   if (g_clip.n && (!t || !*t || same_text(t, g_clip_text))) {
     clip_paste(D, &g_clip, by, by, 0);
     if (t) cb_free(t);
-    commit("貼り付け");
+    commit(_("Paste"));
     return;
   }
 #if MAC
@@ -1588,7 +1596,7 @@ static void paste(int place) {
       c = sel_copy(d);
       if (c.n && rc_ok(r)) {
         clip_paste(D, &c, m.x - (r.x0 + r.x1) / 2, m.y - (r.y0 + r.y1) / 2, 0);
-        commit("貼り付け");
+        commit(_("Paste"));
       }
       clip_free(&c);
       doc_free(d);
@@ -1600,7 +1608,7 @@ static void paste(int place) {
     *w = 0;
     doc_add(D, new_text(m, u));
     free(u);
-    commit("文字を貼り付け");
+    commit(_("Paste text"));
   }
   if (t) cb_free(t);
 }
@@ -1660,9 +1668,9 @@ static void edit_end(void) {
     int fresh = node_find(D, 0) < 0 && D->ih >= 0, k;
     for (k = 0; k < D->hist[D->ih].n; k++) if (D->hist[D->ih].v[k].o->id == D->s.v[i].o->id) fresh = 0;
     node_remove(D, i);
-    if (!fresh) commit("文字を削除");
+    if (!fresh) commit(_("Delete text"));
   }
-  else if (g_typed) commit("文字入力");
+  else if (g_typed) commit(_("Type text"));
   g_typed = 0;
   touch();
 }
@@ -1973,7 +1981,7 @@ static void tool_set(int t) {
   snprintf(s, sizeof s, "cursor:%s", tools[t].cur);
   luna_dom_set_attr(g_el[E_VIEW], "style", s);
   luna_dom_restyle(g_el[E_VIEW]);
-  if (t == T_BUILD && !g_nface) toast("重なった図形を選択してから、もう一度このツールを選んでください");
+  if (t == T_BUILD && !g_nface) toast(_("Select overlapping shapes first, then choose this tool again"));
   if (t != T_DIRECT && anchors_sel(D)) {
     anchors_none(D);
     keep();
@@ -2553,14 +2561,14 @@ static void press(double x, double y, int clicks) {
       sub_del(u, k);
       if (u->n < 2) path_del_sub(&o->path, s);
       if (!o->path.n) node_remove(D, i);
-      commit("アンカーを削除");
+      commit(_("Delete anchor"));
       return;
     }
     if ((i = find_seg(p, 5 / g_z, &s, &k, &t)) >= 0 && D->s.v[i].sel) {
       Obj *o = obj_mut(D, i);
       o->live = LV_NONE;
       sub_insert(&o->path.s[s], k, t);
-      commit("アンカーを追加");
+      commit(_("Add anchor"));
       return;
     }
     {
@@ -2585,7 +2593,7 @@ static void press(double x, double y, int clicks) {
         sel_none(D);
         sel_node(D, i, 1);
       }
-      commit("アンカーを追加");
+      commit(_("Add anchor"));
     }
     break;
   case T_DEL:
@@ -2595,7 +2603,7 @@ static void press(double x, double y, int clicks) {
       sub_del(&o->path.s[s], k);
       if (o->path.s[s].n < 2) path_del_sub(&o->path, s);
       if (!o->path.n) node_remove(D, i);
-      commit("アンカーを削除");
+      commit(_("Delete anchor"));
     }
     break;
   case T_CONV:
@@ -2655,10 +2663,10 @@ static void press(double x, double y, int clicks) {
     if ((i = find_seg(p, tol, &s, &k, &t)) >= 0) {
       sel_none(D);
       sel_node(D, i, 1);
-      if (path_cut(D, i, s, k, t)) commit("パスを切断");
+      if (path_cut(D, i, s, k, t)) commit(_("Cut path"));
       else keep();
     }
-    else toast("切る場所のパスをクリックしてください");
+    else toast(_("Click a path where it is to be cut"));
     break;
   case T_ROT:
   case T_SCALE:
@@ -2684,7 +2692,7 @@ static void press(double x, double y, int clicks) {
       }
     }
     if (paintable() >= 0) M.kind = M_GRAD;
-    else toast("グラデーションを付ける物を選択してください");
+    else toast(_("Select an object for the gradient"));
     break;
   case T_DROP:
     i = pick(p, 1);
@@ -2696,7 +2704,7 @@ static void press(double x, double y, int clicks) {
         o->ref++;
         sel_leaves(D, style_one, o);
         obj_drop(o);
-        commit("スポイト");
+        commit(_("Eyedropper"));
       }
       else touch();
     }
@@ -2706,7 +2714,7 @@ static void press(double x, double y, int clicks) {
       render(D, &f, (Mat) {
         8, 0, 0, 8, .5 - p.x * 8, .5 - p.y * 8
       }, 0);
-      apply(S_COLOR, (uint32_t)f.px[0] << 16 | (uint32_t)f.px[1] << 8 | f.px[2], NULL, "スポイト");
+      apply(S_COLOR, (uint32_t)f.px[0] << 16 | (uint32_t)f.px[1] << 8 | f.px[2], NULL, _("Eyedropper"));
       surf_free(&f);
     }
     break;
@@ -2801,7 +2809,7 @@ static void drag(double x, double y) {
       clip_free(&c);
     }
     sel_xform(D, mat_move(d.x, d.y), 1);
-    snprintf(g_tip, sizeof g_tip, "移動 %s, %s", nf(d.x), nf(d.y));
+    snprintf(g_tip, sizeof g_tip, _("Move %s, %s"), nf(d.x), nf(d.y));
     touch();
     break;
   }
@@ -2857,7 +2865,7 @@ static void drag(double x, double y) {
         clip_free(&c);
       }
       sel_xform(D, mat_rot(a, M.c), 1);
-      snprintf(g_tip, sizeof g_tip, "回転 %.1f°", a);
+      snprintf(g_tip, sizeof g_tip, _("Rotate %.1f°"), a);
     }
     else {
       double ax = M.d0.x - M.c.x, ay = M.d0.y - M.c.y;
@@ -2867,7 +2875,7 @@ static void drag(double x, double y) {
       if (fabs(sx) < 1e-4) sx = 1e-4;
       if (fabs(sy) < 1e-4) sy = 1e-4;
       sel_xform(D, mat_scale(sx, sy, M.c), g_strokes);
-      snprintf(g_tip, sizeof g_tip, "拡大 %.0f%%, %.0f%%", sx * 100, sy * 100);
+      snprintf(g_tip, sizeof g_tip, _("Scale %.0f%%, %.0f%%"), sx * 100, sy * 100);
     }
     touch();
     break;
@@ -2879,7 +2887,7 @@ static void drag(double x, double y) {
       if (sh) b = add(a, con45(sub(b, a)));
       if (al) a = sub(mul(a, 2), b);
       put_shape(shape_make(T_LINE, a, b, 0));
-      snprintf(g_tip, sizeof g_tip, "長さ %s", nf(dist(a, b)));
+      snprintf(g_tip, sizeof g_tip, _("Length %s"), nf(dist(a, b)));
     }
     else if (g_tool == T_RECT || g_tool == T_OVAL) {
       Pt e = sub(b, a);
@@ -2896,7 +2904,7 @@ static void drag(double x, double y) {
     else {
       double turn = sh ? 0 : atan2(b.y - a.y, b.x - a.x) * 180 / PI + 90;
       put_shape(shape_make(g_tool, a, b, turn));
-      snprintf(g_tip, sizeof g_tip, "半径 %s", nf(dist(a, b)));
+      snprintf(g_tip, sizeof g_tip, _("Radius %s"), nf(dist(a, b)));
     }
     touch();
     break;
@@ -2924,7 +2932,7 @@ static void drag(double x, double y) {
     if (sh) d = con45(d);
     else d = sub(snap_pt(add(c, d), 0), c);
     anchors_xform(D, mat_move(d.x, d.y));
-    snprintf(g_tip, sizeof g_tip, "移動 %s, %s", nf(d.x), nf(d.y));
+    snprintf(g_tip, sizeof g_tip, _("Move %s, %s"), nf(d.x), nf(d.y));
     touch();
     break;
   }
@@ -3023,7 +3031,7 @@ static void drag(double x, double y) {
       if (r.x1 - r.x0 < 1 || r.y1 - r.y0 < 1) break;
       D->s.b = xrealloc(D->s.b, sizeof(Board) * (size_t)(n + 1));
       D->s.b[n].r = r;
-      snprintf(D->s.b[n].name, sizeof D->s.b[n].name, "アートボード %d", n + 1);
+      snprintf(D->s.b[n].name, sizeof D->s.b[n].name, _("Artboard %d"), n + 1);
       D->s.nb = n + 1;
       g_board = n;
     }
@@ -3075,7 +3083,7 @@ static void drag(double x, double y) {
       o->lp[2] = CLAMP(r, 0, MIN(o->lp[0], o->lp[1]) / 2);
       g_round = 0;
       obj_live(o);
-      snprintf(g_tip, sizeof g_tip, "角丸 %s", nf(o->lp[2]));
+      snprintf(g_tip, sizeof g_tip, _("Rounding %s"), nf(o->lp[2]));
     }
     touch();
     break;
@@ -3110,40 +3118,40 @@ static void release(double x, double y) {
     }
     break;
   case M_MOVE:
-    if (M.moved) commit(alt_on() && g_tool == T_SEL ? "複製" : "移動");
+    if (M.moved) commit(alt_on() && g_tool == T_SEL ? _("Duplicate") : _("Move"));
     break;
   case M_SCALE:
-    if (M.moved) commit("拡大・縮小");
+    if (M.moved) commit(_("Scale"));
     break;
   case M_ROT:
-    if (M.moved) commit("回転");
+    if (M.moved) commit(_("Rotate"));
     break;
   case M_ANCHOR:
   case M_SEG:
   case M_HANDLE:
-    if (M.moved) commit("パスを編集");
+    if (M.moved) commit(_("Edit path"));
     break;
   case M_GRAD:
     if (M.moved) {
       g_stop = 0;
-      commit("グラデーション");
+      commit(_("Gradient"));
     }
     break;
   case M_RADIUS:
-    if (M.moved) commit("角丸");
+    if (M.moved) commit(_("Rounded"));
     break;
   case M_SV:
   case M_HUE:
-    if (sel_count(D)) commit(g_act ? "線の色" : "塗りの色");
+    if (sel_count(D)) commit(g_act ? _("Stroke colour") : _("Fill colour"));
     break;
   case M_STOP:
-    if (M.moved && sel_count(D)) commit("グラデーション");
+    if (M.moved && sel_count(D)) commit(_("Gradient"));
     break;
   case M_BOARD:
-    if (M.moved) commit("アートボード");
+    if (M.moved) commit(_("Artboards"));
     break;
   case M_PIVOT:
-    if (M.moved) commit(g_tool == T_ROT ? "回転" : "拡大・縮小");
+    if (M.moved) commit(g_tool == T_ROT ? _("Rotate") : _("Scale"));
     else {
       g_haspivot = 1;
       g_pivot = p;
@@ -3157,7 +3165,7 @@ static void release(double x, double y) {
     }
     break;
   case M_PEN:
-    commit("ペン");
+    commit(_("Pen"));
     if (M.closing) g_pen = 0;
     break;
   case M_CONV:
@@ -3169,7 +3177,7 @@ static void release(double x, double y) {
       a->i = a->o = a->p;
       a->smooth = 0;
     }
-    commit("アンカーを変換");
+    commit(_("Convert anchor"));
     break;
   case M_ZOOM:
     if (M.moved) fit_rc(drag_rc(), 0);
@@ -3203,7 +3211,7 @@ static void release(double x, double y) {
         fit_curve(v, g_ndab - cl, cl, 2.2 / g_z, path_sub(&o->path, cl));
         free(v);
         put_shape(o);
-        commit("鉛筆");
+        commit(_("Pencil"));
       }
     } else {
       Path a;
@@ -3215,30 +3223,30 @@ static void release(double x, double y) {
       }
       else a = dab_area();
       if (g_tool == T_ERASE) {
-        if (sel_erase(D, &a)) commit("消しゴム");
+        if (sel_erase(D, &a)) commit(_("Eraser"));
         path_free(&a);
       }
       else {
         i = sel_first(D);
-        n = sel_count(D) == 1 && D->s.v[i].o->kind == O_PATH && !D->s.v[i].o->st.p.kind && D->s.v[i].o->fill.kind == PT_SOLID && !strcmp(D->s.v[i].o->name, "ブラシ");
+        n = sel_count(D) == 1 && D->s.v[i].o->kind == O_PATH && !D->s.v[i].o->st.p.kind && D->s.v[i].o->fill.kind == PT_SOLID && !strcmp(D->s.v[i].o->name, _("Brush"));
         o = obj_new(D, O_PATH);
         o->fill = g_fill;
         if (!o->fill.kind || (o->fill.kind == PT_SOLID && o->fill.c == 0xFFFFFF)) paint_solid(&o->fill, 0);
-        strcpy(o->name, "ブラシ");
+        strcpy(o->name, _("Brush"));
         if (n && D->s.v[i].o->fill.c == o->fill.c) {
           Path u = path_bool(&D->s.v[i].o->path, D->s.v[i].o->evenodd, &a, 0, BO_UNITE);
           if (rc_hit(path_bounds(&a), path_bounds(&D->s.v[i].o->path))) {
             obj_path_set(obj_mut(D, i), u);
             path_free(&a);
             obj_drop(o);
-            commit("塗りブラシ");
+            commit(_("Blob brush"));
             break;
           }
           path_free(&u);
         }
         o->path = a;
         put_shape(o);
-        commit("塗りブラシ");
+        commit(_("Blob brush"));
       }
     }
     g_ndab = 0;
@@ -3280,12 +3288,12 @@ static void release(double x, double y) {
     else {
       free(out);
       sel_delete(D);
-      commit("シェイプ形成");
+      commit(_("Shape builder"));
       faces_load();
       break;
     }
     free(out);
-    commit("シェイプ形成");
+    commit(_("Shape builder"));
     faces_load();
     break;
   }
@@ -3302,7 +3310,7 @@ static void release(double x, double y) {
       if (me) node_move(D, i, node_end(D, to), 0);
       else node_move(D, i, node_end(D, to), lay ? 1 : D->s.v[to].d);
       g_drop = -1;
-      commit("重ね順");
+      commit(_("Stacking"));
     }
     else {
       char c[32];
@@ -3631,12 +3639,12 @@ static int on_key(int key, int sc, int action, int mods, void *ud) {
       Sub *s = &o->path.s[o->path.n - 1];
       if (s->n > 1) {
         sub_del(s, s->n - 1);
-        commit("アンカーを削除");
+        commit(_("Delete anchor"));
       }
       else {
         node_remove(D, i);
         g_pen = 0;
-        commit("ペン");
+        commit(_("Pen"));
       }
     }
     else post(g_tool == T_BOARD ? "c-boarddel" : "c-del");
@@ -3652,7 +3660,7 @@ static int on_key(int key, int sc, int action, int mods, void *ud) {
         drag(M.x, M.y);
       }
       char t[40];
-      snprintf(t, sizeof t, "%s %d", g_tool == T_STAR ? "頂点" : "辺", (int)*n);
+      snprintf(t, sizeof t, "%s %d", g_tool == T_STAR ? _("Points") : _("Side count"), (int)*n);
       toast(t);
       return 1;
     }
@@ -3666,7 +3674,7 @@ static int on_key(int key, int sc, int action, int mods, void *ud) {
         }
         sel_xform(D, mat_move(dx, dy), 1);
       }
-      commit("移動");
+      commit(_("Move"));
       faces_load();
     }
     return 1;
@@ -3674,7 +3682,7 @@ static int on_key(int key, int sc, int action, int mods, void *ud) {
   if (key == LUNA_KEY_LEFT_BRACKET || key == LUNA_KEY_RIGHT_BRACKET) {
     char t[40];
     g_brush = CLAMP(g_brush * (key == LUNA_KEY_LEFT_BRACKET ? 1 / 1.2 : 1.2), .5, 1000);
-    snprintf(t, sizeof t, "太さ %s", nf(g_brush));
+    snprintf(t, sizeof t, _("Thickness %s"), nf(g_brush));
     toast(t);
     touch();
     return 1;
@@ -3713,7 +3721,7 @@ static void fx_toggle(int k) {
   int i, on = !fx_on(k);
   static const Fx def[FX_COUNT] = { { 1, 0x000000, .45f, 4, 4, 8 }, { 1, 0xFFC83D, .8f, 0, 0, 12 }, { 1, 0, 1, 0, 0, 6 } };
   if (!sel_count(D)) {
-    toast("効果を付ける物を選択してください");
+    toast(_("Select an object for the effect"));
     return;
   }
   for (i = sel_first(D); i >= 0; i = sel_next(D, i)) {
@@ -3721,7 +3729,7 @@ static void fx_toggle(int k) {
     if (on && o->fx[k].r <= 0 && !o->fx[k].dx) o->fx[k] = def[k];
     o->fx[k].on = on;
   }
-  commit(on ? "効果を追加" : "効果を外す");
+  commit(on ? _("Add effect") : _("Remove effect"));
 }
 static void run_in(const char *id, const char *v) {
   double x = CLAMP(measure(v, 0), -1e6, 1e6);
@@ -3734,42 +3742,42 @@ static void run_in(const char *id, const char *v) {
 #define IS(s) (!strcmp(id, s))
   if (IS("x")) {
     sel_xform(D, mat_move(x + o.x - r.x0, 0), 1);
-    commit("移動");
+    commit(_("Move"));
   }
   else if (IS("y")) {
     sel_xform(D, mat_move(0, x + o.y - r.y0), 1);
-    commit("移動");
+    commit(_("Move"));
   }
   else if (IS("w") || IS("h")) {
     double was = *id == 'w' ? r.x1 - r.x0 : r.y1 - r.y0;
     if (x > 1e-3 && was > 1e-9) {
       double s = x / was;
       sel_xform(D, *id == 'w' ? mat_scale(s, shift_on() ? s : 1, pt(r.x0, r.y0)) : mat_scale(shift_on() ? s : 1, s, pt(r.x0, r.y0)), g_strokes);
-      commit("大きさ");
+      commit(_("Size"));
     }
   }
   else if (IS("rot")) {
     if (x != 0) {
       sel_xform(D, mat_rot(x, pt((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)), 1);
-      commit("回転");
+      commit(_("Rotate"));
     }
   }
-  else if (IS("lp0")) apply(S_LP0, CLAMP(floor(x + .5), 3, 200), NULL, "図形");
-  else if (IS("lp1")) apply(S_LP1, MAX(x, .01), NULL, "図形");
-  else if (IS("lp2")) apply(S_LP2, MAX(x, 0), NULL, "図形");
-  else if (IS("lp3")) apply(S_LP3, MAX(x, 0), NULL, "図形");
+  else if (IS("lp0")) apply(S_LP0, CLAMP(floor(x + .5), 3, 200), NULL, _("Shapes"));
+  else if (IS("lp1")) apply(S_LP1, MAX(x, .01), NULL, _("Shapes"));
+  else if (IS("lp2")) apply(S_LP2, MAX(x, 0), NULL, _("Shapes"));
+  else if (IS("lp3")) apply(S_LP3, MAX(x, 0), NULL, _("Shapes"));
   else if (IS("size")) {
-    if (x > 0) apply(S_SIZE, CLAMP(x, .1, 5000), NULL, "文字の大きさ");
+    if (x > 0) apply(S_SIZE, CLAMP(x, .1, 5000), NULL, _("Text size"));
   }
-  else if (IS("lead")) apply(S_LEAD, MAX(x, 0), NULL, "行送り");
-  else if (IS("track")) apply(S_TRACK, CLAMP(x, -900, 5000), NULL, "字間");
+  else if (IS("lead")) apply(S_LEAD, MAX(x, 0), NULL, _("Leading"));
+  else if (IS("track")) apply(S_TRACK, CLAMP(x, -900, 5000), NULL, _("Tracking"));
   else if (IS("start")) {
     if ((i = first_kind(O_TEXT)) >= 0) {
       obj_mut(D, i)->t.start = CLAMP(x / 100, 0, 1);
-      commit("文字の位置");
+      commit(_("Text position"));
     }
   }
-  else if (IS("sw")) apply(S_WIDTH, CLAMP(x, 0, 10000), NULL, "線幅");
+  else if (IS("sw")) apply(S_WIDTH, CLAMP(x, 0, 10000), NULL, _("Weight"));
   else if (IS("dash")) {
     Stroke s;
     memset(&s, 0, sizeof s);
@@ -3783,19 +3791,19 @@ static void run_in(const char *id, const char *v) {
       for (k = 0; k < s.ndash; k++) s.dash[s.ndash + k] = s.dash[k];
       s.ndash *= 2;
     }
-    apply(S_DASH, 0, &s, "破線");
+    apply(S_DASH, 0, &s, _("Dashes"));
   }
   else if (IS("hex")) {
     uint32_t c;
     char t[40];
     snprintf(t, sizeof t, "%s%.30s", strspn(v, "0123456789abcdefABCDEF") == strlen(v) && (strlen(v) == 3 || strlen(v) == 6) ? "#" : "", v);
-    if (parse_color(t, &c, NULL)) apply(S_COLOR, c, NULL, g_act ? "線の色" : "塗りの色");
-    else toast("色として読めません");
+    if (parse_color(t, &c, NULL)) apply(S_COLOR, c, NULL, g_act ? _("Stroke colour") : _("Fill colour"));
+    else toast(_("This is not a colour"));
   }
-  else if (IS("stopa")) apply(S_STOPA, CLAMP(x / 100, 0, 1), NULL, "グラデーション");
+  else if (IS("stopa")) apply(S_STOPA, CLAMP(x / 100, 0, 1), NULL, _("Gradient"));
   else if (IS("op")) {
     for (i = sel_first(D); i >= 0; i = sel_next(D, i)) obj_mut(D, i)->op = CLAMP(x / 100, 0, 1);
-    commit("不透明度");
+    commit(_("Opacity"));
   }
   else if (!strncmp(id, "fx", 2)) {
     k = id[2] - '0';
@@ -3812,22 +3820,22 @@ static void run_in(const char *id, const char *v) {
         if (parse_color(t, &c, NULL)) f->c = c;
       }
     }
-    commit("効果");
+    commit(_("Effects"));
   }
   else if (IS("bname")) {
     snprintf(b->name, sizeof b->name, "%.47s", v);
-    commit("アートボード");
+    commit(_("Artboards"));
   }
   else if (IS("bw")) {
     if (x >= 1) {
       b->r.x1 = b->r.x0 + MIN(x, 20000);
-      commit("アートボード");
+      commit(_("Artboards"));
     }
   }
   else if (IS("bh")) {
     if (x >= 1) {
       b->r.y1 = b->r.y0 + MIN(x, 20000);
-      commit("アートボード");
+      commit(_("Artboards"));
     }
   }
   else if (IS("grid")) {
@@ -3861,7 +3869,7 @@ static void dlg_ok(void) {
     char p[1400];
     struct stat st;
     if (!*s || strchr(s, '/')) {
-      toast("ファイル名を確かめてください");
+      toast(_("Check the file name"));
       return;
     }
     snprintf(p, sizeof p, "%s/%s%s%s", g_dir, s, *path_ext(s) ? "" : ".", *path_ext(s) ? "" : g_fext);
@@ -3869,7 +3877,7 @@ static void dlg_ok(void) {
       static char last[1400];
       if (strcmp(last, p)) {
         strcpy(last, p);
-        toast("同じ名前のファイルがあります。もう一度押すと置き換えます");
+        toast(_("A file with this name exists. Press again to replace it"));
         return;
       }
     }
@@ -3889,7 +3897,7 @@ static void dlg_ok(void) {
   case DL_NEW: {
     Doc *d = doc_new(CLAMP(x, 1, 20000), CLAMP(y, 1, 20000));
     d->ih = -1;
-    doc_commit(d, "新規");
+    doc_commit(d, _("New"));
     doc_saved(d);
     set_doc(d);
     break;
@@ -3898,7 +3906,7 @@ static void dlg_ok(void) {
     Rc *r = &D->s.b[MIN(g_board, D->s.nb - 1)].r;
     r->x1 = r->x0 + CLAMP(x, 1, 20000);
     r->y1 = r->y0 + CLAMP(y, 1, 20000);
-    commit("アートボード");
+    commit(_("Artboards"));
     g_fit = 1;
     break;
   }
@@ -3911,20 +3919,20 @@ static void dlg_ok(void) {
     break;
   }
   case DL_OFFSET:
-    need(x != 0 && sel_offset(D, x, a), "オフセット", "オフセットできるパスがありません");
+    need(x != 0 && sel_offset(D, x, a), _("Offset"), _("There is no path to offset"));
     break;
   case DL_SIMPLIFY:
-    need(sel_simplify(D, MAX(x, .001)), "単純化", "単純化できるパスがありません");
+    need(sel_simplify(D, MAX(x, .001)), _("Simplify"), _("There is no path to simplify"));
     break;
   case DL_BLEND:
-    need(sel_blend(D, CLAMP((int)x, 1, 200)), "ブレンド", "パスを 2 つ以上選択してください");
+    need(sel_blend(D, CLAMP((int)x, 1, 200)), _("Blend"), _("Select two or more paths"));
     break;
   case DL_REPEAT:
-    need(sel_repeat(D, a, CLAMP((int)x, 1, 100), CLAMP((int)y, 1, 100), u, v), "リピート", "繰り返す物を選択してください");
+    need(sel_repeat(D, a, CLAMP((int)x, 1, 100), CLAMP((int)y, 1, 100), u, v), _("Repeat"), _("Select an object to repeat"));
     break;
   case DL_TRACE: {
     int i = first_kind(O_IMAGE);
-    need(i >= 0 && image_trace(D, i, CLAMP((int)x, 2, 64), CLAMP(y / 100, 0, 1)), "画像トレース", "トレースできる画像がありません");
+    need(i >= 0 && image_trace(D, i, CLAMP((int)x, 2, 64), CLAMP(y / 100, 0, 1)), _("Trace image"), _("There is no image to trace"));
     break;
   }
   case DL_MOVE: {
@@ -3937,7 +3945,7 @@ static void dlg_ok(void) {
     }
     if (v <= 0) v = 100;
     sel_xform(D, mat_mul(mat_move(x, y), mat_mul(mat_rot(u, c), mat_scale(v / 100, v / 100, c))), g_strokes);
-    commit(a ? "複製" : "移動");
+    commit(a ? _("Duplicate") : _("Move"));
     break;
   }
   case DL_SHAPE: {
@@ -3961,7 +3969,7 @@ static void dlg_ok(void) {
     int i = sel_first(D);
     if (i < 0) i = layer_cur(D);
     snprintf(obj_mut(D, i)->name, 64, "%.63s", s);
-    commit("名前を変更");
+    commit(_("Rename"));
     break;
   }
   }
@@ -4041,7 +4049,7 @@ static void run(const char *c0) {
       if (rc_ok(r)) {
         D->s.b[MIN(g_board, D->s.nb - 1)].r = r;
         g_fit = 1;
-        commit("アートボード");
+        commit(_("Artboards"));
       }
     }
     return;
@@ -4085,30 +4093,30 @@ static void run(const char *c0) {
   /* what leaves a text open */
   if (PRE("x-font-")) {
     i = atoi(c + 7);
-    apply(S_FONT, 0, font_list[i], "フォント");
+    apply(S_FONT, 0, font_list[i], _("Font"));
     return;
   }
   if (IS("x-bold") || IS("x-italic")) {
     i = first_kind(O_TEXT);
     {
       const IlText *t = i >= 0 ? &D->s.v[i].o->t : &g_type;
-      if (c[2] == 'b') apply(S_BOLD, !t->bold, NULL, "太字");
-      else apply(S_ITALIC, !t->italic, NULL, "斜体");
+      if (c[2] == 'b') apply(S_BOLD, !t->bold, NULL, _("Bold"));
+      else apply(S_ITALIC, !t->italic, NULL, _("Italic"));
     }
     return;
   }
   if (PRE("x-tal-")) {
-    apply(S_TALIGN, atoi(c + 6), NULL, "文字揃え");
+    apply(S_TALIGN, atoi(c + 6), NULL, _("Text alignment"));
     return;
   }
   if (IS("c-vert")) {
     i = first_kind(O_TEXT);
-    apply(S_VERT, !(i >= 0 ? D->s.v[i].o->t.vert : g_type.vert), NULL, "縦組み");
+    apply(S_VERT, !(i >= 0 ? D->s.v[i].o->t.vert : g_type.vert), NULL, _("Vertical text"));
     return;
   }
   if (PRE("w-")) {
     uint32_t q = (uint32_t)strtoul(c + 2, NULL, 16);
-    apply(S_COLOR, q, NULL, g_act ? "線の色" : "塗りの色");
+    apply(S_COLOR, q, NULL, g_act ? _("Stroke colour") : _("Fill colour"));
     return;
   }
   if (PRE("t-") || PRE("x-tab-") || PRE("x-act-") || IS("c-panel")) {
@@ -4167,7 +4175,7 @@ static void run(const char *c0) {
     }
   }
   else if (IS("c-undo") || IS("c-redo")) {
-    if (IS("c-undo") ? !doc_undo(D) : !doc_redo(D)) toast(IS("c-undo") ? "これより前には戻れません" : "やり直す操作はありません");
+    if (IS("c-undo") ? !doc_undo(D) : !doc_redo(D)) toast(IS("c-undo") ? _("There is nothing more to undo") : _("There is nothing to redo"));
     if (g_pen && node_find(D, g_pen) < 0) g_pen = 0;
     g_board = MIN(g_board, D->s.nb - 1);
     faces_load();
@@ -4178,7 +4186,7 @@ static void run(const char *c0) {
     copy();
     if (sel_count(D)) {
       sel_delete(D);
-      commit("切り取り");
+      commit(_("Cut"));
     }
   }
   else if (IS("c-paste")) paste(0);
@@ -4188,34 +4196,34 @@ static void run(const char *c0) {
       Clip q = sel_copy(D);
       clip_paste(D, &q, 12, 12, 0);
       clip_free(&q);
-      commit("複製");
+      commit(_("Duplicate"));
     }
   }
   else if (IS("c-del")) {
     if (g_tool == T_DIRECT && anchors_sel(D)) {
       anchors_delete(D);
-      commit("アンカーを削除");
+      commit(_("Delete anchor"));
     }
     else if (sel_count(D)) {
       sel_delete(D);
-      commit("削除");
+      commit(_("Delete"));
     }
   }
   else if (IS("c-front") || IS("c-forward") || IS("c-backward") || IS("c-back")) {
     if (sel_count(D)) {
       sel_order(D, IS("c-front") ? OR_FRONT : IS("c-forward") ? OR_FORWARD : IS("c-backward") ? OR_BACKWARD : OR_BACK);
-      commit("重ね順");
+      commit(_("Stacking"));
     }
   }
-  else if (IS("c-group")) need(sel_count(D) && sel_group(D, 0) >= 0, "グループ化", "グループにする物を選択してください");
-  else if (IS("c-ungroup")) need(sel_ungroup(D), "グループ解除", "グループを選択してください");
+  else if (IS("c-group")) need(sel_count(D) && sel_group(D, 0) >= 0, _("Group objects"), _("Select objects to group"));
+  else if (IS("c-ungroup")) need(sel_ungroup(D), _("Ungroup"), _("Select a group"));
   else if (IS("c-clip")) {
     n = sel_count(D);
-    need(n > 1 && sel_group(D, 1) >= 0, "クリッピングマスク", "切り抜く形を一番上にして、2 つ以上選択してください");
+    need(n > 1 && sel_group(D, 1) >= 0, _("Clipping mask"), _("Put the clipping shape on top and select two or more objects"));
   }
-  else if (IS("c-compound")) need(sel_compound(D), "複合パス", "パスを 2 つ以上選択してください");
-  else if (IS("c-uncompound")) need(sel_uncompound(D), "複合パスを解除", "複合パスを選択してください");
-  else if (IS("c-join")) need(sel_join(D), "連結", "開いたパスを選択してください");
+  else if (IS("c-compound")) need(sel_compound(D), _("Compound path"), _("Select two or more paths"));
+  else if (IS("c-uncompound")) need(sel_uncompound(D), _("Release compound path"), _("Select a compound path"));
+  else if (IS("c-join")) need(sel_join(D), _("Join ends"), _("Select open paths"));
   else if (IS("c-lock") || IS("c-hide")) {
     for (i = sel_first(D), n = 0; i >= 0; i = sel_next(D, i)) {
       if (IS("c-lock")) D->s.v[i].lock = 1;
@@ -4224,23 +4232,23 @@ static void run(const char *c0) {
     }
     if (n) {
       sel_none(D);
-      commit(IS("c-lock") ? "ロック" : "隠す");
+      commit(IS("c-lock") ? _("Lock") : _("Hide"));
     }
   }
   else if (IS("c-unlock") || IS("c-showall")) {
     for (i = 0; i < D->s.n; i++) if (IS("c-unlock")) D->s.v[i].lock = 0;
       else D->s.v[i].hide = 0;
-    commit(IS("c-unlock") ? "ロックを解除" : "すべてを表示");
+    commit(IS("c-unlock") ? _("Unlock") : _("Show all objects"));
   }
-  else if (IS("c-outstroke")) need(sel_outline_stroke(D), "線をアウトライン化", "線のあるパスを選択してください");
-  else if (IS("c-outtext")) need(sel_outline_text(D), "文字をアウトライン化", "文字を選択してください");
+  else if (IS("c-outstroke")) need(sel_outline_stroke(D), _("Outline the stroke"), _("Select a path with a stroke"));
+  else if (IS("c-outtext")) need(sel_outline_text(D), _("Outline text"), _("Select text"));
   else if (IS("c-reverse")) {
     sel_reverse(D);
-    commit("向きを反転");
+    commit(_("Reverse the direction"));
   }
   else if (IS("c-flat")) {
     sel_leaves(D, flat_one, NULL);
-    commit("パスに変換");
+    commit(_("Convert to path"));
   }
   else if (IS("c-offset")) dlg_show(DL_OFFSET);
   else if (IS("c-simplify")) dlg_show(DL_SIMPLIFY);
@@ -4248,7 +4256,7 @@ static void run(const char *c0) {
   else if (IS("c-repeat")) dlg_show(DL_REPEAT);
   else if (IS("c-trace")) {
     if (first_kind(O_IMAGE) >= 0) dlg_show(DL_TRACE);
-    else toast("画像を選択してください");
+    else toast(_("Select a picture"));
   }
   else if (IS("c-move")) {
     if (sel_count(D)) dlg_show(DL_MOVE);
@@ -4257,7 +4265,7 @@ static void run(const char *c0) {
   else if (IS("c-onpath")) {
     i = first_kind(O_TEXT);
     j = first_kind(O_PATH);
-    if (i < 0 || j < 0) toast("文字とパスを 1 つずつ選択してください");
+    if (i < 0 || j < 0) toast(_("Select one text and one path"));
     else {
       Obj *o = obj_mut(D, i);
       path_free(&o->path);
@@ -4266,7 +4274,7 @@ static void run(const char *c0) {
       o->t.vert = 0;
       o->t.m = MAT_ID;
       node_remove(D, j);
-      commit("パス上文字");
+      commit(_("Text on a path"));
     }
   }
   else if (IS("c-area")) {
@@ -4283,12 +4291,12 @@ static void run(const char *c0) {
         o->t.h = o->t.size * 5;
         o->t.m = mat_mul(o->t.m, mat_move(0, -o->t.size));
       }
-      commit("文字枠");
+      commit(_("Text frame"));
     }
   }
   else if (IS("c-bigger") || IS("c-smaller")) {
     i = first_kind(O_TEXT);
-    if (i >= 0) apply(S_SIZE, CLAMP(D->s.v[i].o->t.size + (IS("c-bigger") ? 2 : -2), 1, 5000), NULL, "文字の大きさ");
+    if (i >= 0) apply(S_SIZE, CLAMP(D->s.v[i].o->t.size + (IS("c-bigger") ? 2 : -2), 1, 5000), NULL, _("Text size"));
   }
   else if (IS("c-all")) {
     if (g_iso && (k = node_find(D, g_iso)) >= 0) {
@@ -4336,25 +4344,25 @@ static void run(const char *c0) {
       Obj *o = obj_mut(D, i);
       for (k = 0; k < FX_COUNT; k++) o->fx[k].on = 0;
     }
-    commit("効果を外す");
+    commit(_("Remove effect"));
   }
   else if (PRE("x-mode-")) {
     for (i = sel_first(D); i >= 0; i = sel_next(D, i)) obj_mut(D, i)->mode = CLAMP(atoi(c + 7), 0, BM_COUNT - 1);
-    commit("描画モード");
+    commit(_("Blend mode"));
   }
   else if (PRE("c-al-")) {
     if (sel_count(D)) {
       sel_align(D, atoi(c + 5), sel_count(D) == 1);
-      commit("整列");
+      commit(_("Align"));
     }
   }
   else if (PRE("c-pf-")) {
-    need(sel_pathfinder(D, atoi(c + 5)), "パスファインダー", "塗りのあるパスを 2 つ以上選択してください");
+    need(sel_pathfinder(D, atoi(c + 5)), _("Pathfinder"), _("Select two or more paths with a fill"));
   }
   else if (IS("c-fliph") || IS("c-flipv")) {
     Rc r = sel_bounds(D, 0);
     sel_xform(D, mat_scale(IS("c-fliph") ? -1 : 1, IS("c-flipv") ? -1 : 1, pt((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)), 1);
-    commit("反転");
+    commit(_("Mirror it"));
   }
   else if (PRE("x-kind-")) {
     Paint p = *cur_paint(g_act);
@@ -4369,7 +4377,7 @@ static void run(const char *c0) {
       });
     }
     g_stop = 0;
-    apply(S_PAINT, 0, &p, g_act ? "線" : "塗り");
+    apply(S_PAINT, 0, &p, g_act ? _("Stroke") : _("Fill"));
   }
   else if (IS("c-stopadd") || IS("c-stopdel") || IS("c-gradrev")) {
     Paint p = *cur_paint(g_act);
@@ -4399,7 +4407,7 @@ static void run(const char *c0) {
         p.s[i].t = 1 - p.s[i].t;
       }
     }
-    apply(S_PAINT, 1, &p, "グラデーション");
+    apply(S_PAINT, 1, &p, _("Gradient"));
   }
   else if (IS("c-swap")) {
     Paint f = *cur_paint(0), s = *cur_paint(1);
@@ -4407,7 +4415,7 @@ static void run(const char *c0) {
     g_act = 0;
     apply(S_PAINT, 1, &s, NULL);
     g_act = 1;
-    apply(S_PAINT, 1, &f, "塗りと線を入れ替え");
+    apply(S_PAINT, 1, &f, _("Swap fill and stroke"));
     g_act = was;
   }
   else if (IS("c-default")) {
@@ -4420,14 +4428,14 @@ static void run(const char *c0) {
     paint_solid(&p, 0);
     g_act = 1;
     apply(S_PAINT, 0, &p, NULL);
-    apply(S_WIDTH, 1, NULL, "初期設定");
+    apply(S_WIDTH, 1, NULL, _("Default settings"));
     g_act = was;
   }
-  else if (PRE("x-cap-")) apply(S_CAP, atoi(c + 6), NULL, "線端");
-  else if (PRE("x-join-")) apply(S_JOIN, atoi(c + 7), NULL, "線の角");
-  else if (PRE("x-stal-")) apply(S_ALIGN, atoi(c + 7), NULL, "線の位置");
-  else if (PRE("x-a0-")) apply(S_A0, atoi(c + 5), NULL, "矢印");
-  else if (PRE("x-a1-")) apply(S_A1, atoi(c + 5), NULL, "矢印");
+  else if (PRE("x-cap-")) apply(S_CAP, atoi(c + 6), NULL, _("Line ends"));
+  else if (PRE("x-join-")) apply(S_JOIN, atoi(c + 7), NULL, _("Line joins"));
+  else if (PRE("x-stal-")) apply(S_ALIGN, atoi(c + 7), NULL, _("Stroke position"));
+  else if (PRE("x-a0-")) apply(S_A0, atoi(c + 5), NULL, _("Arrow"));
+  else if (PRE("x-a1-")) apply(S_A1, atoi(c + 5), NULL, _("Arrow"));
   else if (IS("c-zoomin")) set_zoom(g_z * 1.25, g_view.x + g_view.w / 2, g_view.y + g_view.h / 2);
   else if (IS("c-zoomout")) set_zoom(g_z / 1.25, g_view.x + g_view.w / 2, g_view.y + g_view.h / 2);
   else if (IS("c-zoom100")) set_zoom(1, g_view.x + g_view.w / 2, g_view.y + g_view.h / 2);
@@ -4450,11 +4458,11 @@ static void run(const char *c0) {
   }
   else if (IS("c-snapgrid")) {
     g_snapgrid = !g_snapgrid;
-    toast(g_snapgrid ? "グリッドに吸着します" : "グリッドへの吸着を切りました");
+    toast(g_snapgrid ? _("Snapping to the grid") : _("No longer snapping to the grid"));
   }
   else if (IS("c-smart")) {
     g_smart = !g_smart;
-    toast(g_smart ? "スマートガイドを入れました" : "スマートガイドを切りました");
+    toast(g_smart ? _("Smart guides on") : _("Smart guides off"));
   }
   else if (IS("c-edges")) {
     g_edges = !g_edges;
@@ -4462,7 +4470,7 @@ static void run(const char *c0) {
   }
   else if (IS("c-strokes")) {
     g_strokes = !g_strokes;
-    toast(g_strokes ? "線幅も一緒に拡大・縮小します" : "線幅を保って拡大・縮小します");
+    toast(g_strokes ? _("Stroke widths are scaled as well") : _("Stroke widths are kept when scaling"));
   }
   else if (IS("c-shift")) {
     g_vmods ^= LUNA_MOD_SHIFT;
@@ -4484,10 +4492,10 @@ static void run(const char *c0) {
     D->s.b[n].r = (Rc) {
       a.x1 + 40, r.y0, a.x1 + 40 + r.x1 - r.x0, r.y1
     };
-    snprintf(D->s.b[n].name, sizeof D->s.b[n].name, "アートボード %d", n + 1);
+    snprintf(D->s.b[n].name, sizeof D->s.b[n].name, _("Artboard %d"), n + 1);
     D->s.nb++;
     g_board = n;
-    commit("アートボードを追加");
+    commit(_("Add artboard"));
     fit_rc(D->s.b[n].r, 36);
   }
   else if (IS("c-boarddel")) {
@@ -4495,21 +4503,21 @@ static void run(const char *c0) {
       memmove(D->s.b + g_board, D->s.b + g_board + 1, sizeof(Board) * (size_t)(D->s.nb - g_board - 1));
       D->s.nb--;
       g_board = MIN(g_board, D->s.nb - 1);
-      commit("アートボードを削除");
+      commit(_("Delete artboard"));
     }
-    else toast("最後のアートボードは削除できません");
+    else toast(_("The last artboard cannot be deleted"));
   }
   else if (IS("c-layeradd")) {
     layer_add(D, NULL);
-    commit("レイヤーを追加");
+    commit(_("Add layer"));
   }
   else if (IS("c-layerdel")) {
     for (n = 0, i = 0; i < D->s.n; i++) n += D->s.v[i].o->kind == O_LAYER;
-    if (n < 2) toast("最後のレイヤーは削除できません");
+    if (n < 2) toast(_("The last layer cannot be deleted"));
     else {
       node_remove(D, layer_cur(D));
       layer_cur(D);
-      commit("レイヤーを削除");
+      commit(_("Delete layer"));
     }
   }
   else if (PRE("l-") || PRE("v-") || PRE("k-") || PRE("o-")) {
@@ -4521,12 +4529,12 @@ static void run(const char *c0) {
     }
     else if (*c == 'v') {
       D->s.v[i].hide = !D->s.v[i].hide;
-      commit(D->s.v[i].hide ? "隠す" : "表示");
+      commit(D->s.v[i].hide ? _("Hide") : _("View"));
     }
     else if (*c == 'k') {
       D->s.v[i].lock = !D->s.v[i].lock;
       if (D->s.v[i].lock) for (j = i; j < node_end(D, i); j++) D->s.v[j].sel = 0;
-      commit(D->s.v[i].lock ? "ロック" : "ロックを解除");
+      commit(D->s.v[i].lock ? _("Lock") : _("Unlock"));
     }
     else {
       if (D->s.v[i].o->kind == O_LAYER) {
@@ -4838,8 +4846,8 @@ static void ui_sync(void) {
     set_cls("c-alt", g_vmods & LUNA_MOD_ALT);
     vm = g_vmods;
   }
-  snprintf(t[0], 400, "%s%.300s", doc_changed(D) ? "● " : "", *D->path ? base_name(D->path) : "名称未設定");
-  snprintf(t[1], 400, "%s", *g_tip ? g_tip : g_iso ? "グループの中を編集中。余白をダブルクリックか Esc で戻る" : tools[g_tool].hint);
+  snprintf(t[0], 400, "%s%.300s", doc_changed(D) ? "● " : "", *D->path ? base_name(D->path) : _("Untitled"));
+  snprintf(t[1], 400, "%s", *g_tip ? g_tip : g_iso ? _("Editing inside a group. Double-click empty space or press Esc to leave") : _(tools[g_tool].hint));
   snprintf(t[2], 400, "%.0f%%", g_z * 100);
   snprintf(t[3], 400, "%s", D->s.b[MIN(g_board, D->s.nb - 1)].name);
   {
@@ -5179,23 +5187,25 @@ static char *page(void) {
   int i;
   buf_fmt(&o, "<!DOCTYPE html><html><head><title>" IL_NAME "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"logo\">bI</div><div class=\"tb nar\" id=\"p-burger\" onclick=\"cmd\"><span class=\"ic\">%s</span></div>", ic(0xf0c9));
   for (i = 0; i < COUNT(top_menus); i++) buf_fmt(&o, "<div class=\"tab\" id=\"p-%s\" onclick=\"cmd\">%s</div>", top_menus[i][0], top_menus[i][1]);
-  buf_fmt(&o, "<div id=\"title\"></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"取り消し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"やり直し\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"保存\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-panel\" onclick=\"cmd\" title=\"パネル\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-export\" onclick=\"cmd\">書き出し</div></div><div id=\"mid\"><div id=\"tools\">", ic(0xf0e2), ic(0xf01e), ic(0xf0c7), ic(0xf1de));
+  buf_fmt(&o, "<div id=\"title\" translate=\"no\"></div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-save\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"tb\" id=\"c-panel\" onclick=\"cmd\" title=\"%s\"><span class=\"ic\">%s</span></div><div class=\"exp\" id=\"c-export\" onclick=\"cmd\">Export</div></div><div id=\"mid\"><div id=\"tools\">", _("Undo"), ic(0xf0e2), _("Redo"), ic(0xf01e), _("Save"), ic(0xf0c7), _("Panels"), ic(0xf1de));
   for (i = 0; i < COUNT(tool_order); i++) {
     int t = tool_order[i];
-    buf_fmt(&o, "<div class=\"t%s\" id=\"t-%d\" onclick=\"cmd\" title=\"%s%s%s%s\"><span class=\"ic\">%s</span></div>", t == g_tool ? " on" : "", t, tools[t].name, *tools[t].key ? " (" : "", tools[t].key, *tools[t].key ? ")" : "", ic(tools[t].icon));
+    buf_fmt(&o, "<div class=\"t%s\" id=\"t-%d\" onclick=\"cmd\" title=\"%s%s%s%s\"><span class=\"ic\">%s</span></div>", t == g_tool ? " on" : "", t, _(tools[t].name), *tools[t].key ? " (" : "", tools[t].key, *tools[t].key ? ")" : "", ic(tools[t].icon));
   }
-  buf_str(&o, "</div><div id=\"view\"></div><div id=\"panel\"><div id=\"tabs\"><div class=\"pt on\" id=\"x-tab-0\" onclick=\"cmd\">プロパティ</div><div class=\"pt\" id=\"x-tab-1\" onclick=\"cmd\">レイヤー</div><div class=\"pt\" id=\"x-tab-2\" onclick=\"cmd\">履歴</div></div><div id=\"pbody\"></div></div></div>");
-  buf_fmt(&o, "<div id=\"bottom\"><div class=\"zb\" id=\"p-boards\" onclick=\"cmd\"><span id=\"bname\"></span><span class=\"ic sm\">%s</span></div><div id=\"stat\"></div><div class=\"sp\"></div><div class=\"b nar\" id=\"c-shift\" onclick=\"cmd\">Shift</div><div class=\"b nar\" id=\"c-alt\" onclick=\"cmd\">Alt</div><div class=\"b\" id=\"c-zoomout\" onclick=\"cmd\"><span class=\"ic sm\">%s</span></div><div class=\"zb\" id=\"p-zoom\" onclick=\"cmd\"><span id=\"zoomv\"></span></div><div class=\"b\" id=\"c-zoomin\" onclick=\"cmd\"><span class=\"ic sm\">%s</span></div><div class=\"b\" id=\"c-fit\" onclick=\"cmd\" title=\"合わせる\"><span class=\"ic sm\">%s</span></div></div></div>", ic(0xf0d7), ic(0xf068), ic(0xf067), ic(0xf065));
+  buf_str(&o, "</div><div id=\"view\"></div><div id=\"panel\"><div id=\"tabs\"><div class=\"pt on\" id=\"x-tab-0\" onclick=\"cmd\">Properties</div><div class=\"pt\" id=\"x-tab-1\" onclick=\"cmd\">Layers</div><div class=\"pt\" id=\"x-tab-2\" onclick=\"cmd\">History</div></div><div id=\"pbody\"></div></div></div>");
+  buf_fmt(&o, "<div id=\"bottom\"><div class=\"zb\" id=\"p-boards\" onclick=\"cmd\"><span id=\"bname\" translate=\"no\"></span><span class=\"ic sm\">%s</span></div><div id=\"stat\" translate=\"no\"></div><div class=\"sp\"></div><div class=\"b nar\" id=\"c-shift\" onclick=\"cmd\">Shift</div><div class=\"b nar\" id=\"c-alt\" onclick=\"cmd\">Alt</div><div class=\"b\" id=\"c-zoomout\" onclick=\"cmd\"><span class=\"ic sm\">%s</span></div><div class=\"zb\" id=\"p-zoom\" onclick=\"cmd\"><span id=\"zoomv\"></span></div><div class=\"b\" id=\"c-zoomin\" onclick=\"cmd\"><span class=\"ic sm\">%s</span></div><div class=\"b\" id=\"c-fit\" onclick=\"cmd\" title=\"%s\"><span class=\"ic sm\">%s</span></div></div></div>", ic(0xf0d7), ic(0xf068), ic(0xf067), _("Fit view"), ic(0xf065));
   buf_str(&o, "<div id=\"menu\" class=\"off\"></div><div id=\"back\" class=\"off\"><div id=\"dlg\"></div></div><div id=\"toast\" class=\"off\"></div></body></html>");
   return o.p;
 }
 LunaAppConfig luna_app_config(void) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   static char *h;
   LunaAppConfig c;
   if (!D) {
     D = doc_new(1280, 800);
     D->ih = -1;
-    doc_commit(D, "新規");
+    doc_commit(D, _("New"));
     doc_saved(D);
   }
   if (!h) h = page();
@@ -5222,6 +5232,8 @@ LunaAppConfig luna_app_config(void) {
 }
 #ifndef __ANDROID__
 static int app_main(int argc, char **argv) {
+  lang_start(NULL);
+  text_tr = lang_tr;
   char err[300];
   int i;
   const char *s;
@@ -5238,7 +5250,7 @@ static int app_main(int argc, char **argv) {
     }
     if (!strcmp(argv[i], "--shot") && i + 1 < argc) full_path(argv[++i], g_shot, sizeof g_shot);
     else if (!strcmp(argv[i], "--help")) {
-      puts("billust [絵.svg]\nbillust --convert 入力 出力 [倍率]   (svg svgz png jpg gif bmp → svg pdf png jpg)\nbillust --shot 画面.png [絵.svg]");
+      puts(_("billust [DRAWING.svg]\nbillust --convert IN OUT [SCALE]   (svg svgz png jpg gif bmp → svg pdf png jpg)\nbillust --shot OUT.png [DRAWING.svg]"));
       return 0;
     }
     else if (argv[i][0] != '-') full_path(argv[i], g_arg, sizeof g_arg);

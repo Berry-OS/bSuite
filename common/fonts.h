@@ -281,6 +281,16 @@ static void slot_styles(Fam *m, const char *const f[4], int b, int i) {
   }
   slot(m, face_first(f[0]), b, i);
 }
+/* What a file names as the stand-in for a font; cjk: the font is made for Japanese and the like. */
+static struct {
+  int font, alt, cjk;
+} *g_alt;
+static int g_nalt;
+static int font_alt(int font) {
+  int k;
+  for (k = 0; k < g_nalt; k++) if (g_alt[k].font == font) return k + 1;
+  return 0;
+}
 static Fam *family(int font, int b, int i) {
   static Fam *last;
   int k, g = -1;
@@ -312,6 +322,7 @@ static Fam *family(int font, int b, int i) {
     }
     if (*name && !strpbrk(name, "/\\|#")) slot_styles(m, q, b, i);
     m->own = m->n > 0;
+    if (!m->own && (k = font_alt(font))) g = guess(str_get(g_alt[k - 1].alt));
   }
   slot_styles(m, generic[g], b, i);
   if (g == G_SANS || g == G_MONO) slot_styles(m, generic[G_GOTHIC], b, i);
@@ -419,9 +430,9 @@ static int word_metrics(int font, int b, int i, float *asc, float *pitch) {
     float asc, pitch;
   } M[] = {
     {"游明朝|Yu Mincho|YuMincho|游明朝 Light|游明朝 Demibold", 1.1867f, 1.6728f},
-    {"游ゴシック|Yu Gothic|YuGothic|游ゴシック Light|游ゴシック Medium|Yu Gothic Light|Yu Gothic UI|ヒラギノ角ゴ ProN W3|ヒラギノ角ゴシック|ヒラギノ明朝 ProN W3|ヒラギノ明朝 ProN|UD デジタル 教科書体 NP-R", 1.1772f, 1.6728f},
+    {"游ゴシック|Yu Gothic|YuGothic|游ゴシック Light|游ゴシック Medium|Yu Gothic Light|ヒラギノ角ゴ ProN W3|ヒラギノ角ゴシック|ヒラギノ明朝 ProN W3|ヒラギノ明朝 ProN|UD デジタル 教科書体 NP-R", 1.1772f, 1.6728f},
     {"ＭＳ 明朝|MS Mincho|ＭＳ Ｐ明朝|MS PMincho|ＭＳ ゴシック|MS Gothic|ＭＳ Ｐゴシック|MS PGothic|MS UI Gothic", 1.0078f, 1.2969f},
-    {"メイリオ|Meiryo", 1.2852f, 1.9506f}, {"BIZ UDPゴシック|BIZ UDゴシック|BIZ UDP明朝 Medium|BIZ UD明朝 Medium", 1.0296f, 1.3003f}, {"Meiryo UI", 1.2504f, 1.6512f}, {"HG*|HGMaruGothicMPRO|SimSun|宋体", 1.1604f, 1.4478f},
+    {"メイリオ|Meiryo", 1.2852f, 1.9506f}, {"BIZ UDPゴシック|BIZ UDゴシック|BIZ UDP明朝 Medium|BIZ UD明朝 Medium", 1.0296f, 1.3003f}, {"Meiryo UI", 1.2504f, 1.6512f}, {"Yu Gothic UI", 1.2290f, 1.7300f}, {"HG*|HGMaruGothicMPRO|SimSun|宋体", 1.1604f, 1.4478f},
     {"Arial", .9380f, 1.1499f}, {"Times New Roman", .9336f, 1.1499f}, {"Georgia", .9168f, 1.1362f}, {"Courier New", .8328f, 1.1328f}, {"Courier", .9270f, 1.1640f}, {"Century Gothic", 1.0070f, 1.2240f}, {"Candara|Constantia|Corbel", .9517f, 1.2207f}, {"Cambria Math", .9920f, 1.2010f}, {"Wingdings", .8990f, 1.1100f}, {"Arial Unicode MS", 1.0690f, 1.3070f}, {"Franklin Gothic Medium|Copperplate Gothic Light|Kochi Mincho", .9502f, 1.1724f},
     {"Verdana", 1.0054f, 1.2154f}, {"Calibri|Calibri Light", .9517f, 1.2207f}, {"Cambria", .9502f, 1.1724f}, {"Century", .9864f, 1.2024f},
     {"Tahoma", 1.0005f, 1.2070f}, {"Segoe UI", 1.0791f, 1.3301f}, {"Trebuchet MS", .9390f, 1.1611f}, {"Consolas", .9204f, 1.1712f},
@@ -435,6 +446,7 @@ static int word_metrics(int font, int b, int i, float *asc, float *pitch) {
     const Fam *m = family(font, b, i);
     int g = guess(name);
     const Face *f = m->own ? m->s[0].f : NULL;
+    int known = 0;
     last = font;
     lb = b;
     li = i;
@@ -444,9 +456,15 @@ static int word_metrics(int font, int b, int i, float *asc, float *pitch) {
     for (k = 0; k < sizeof M / sizeof *M; k++) if (in_list(M[k].name, strncmp(name, "HG", 2) || (unsigned char)name[2] == 0 ? name : "HG*")) {
         la = M[k].asc;
         lp = M[k].pitch;
-        le = k < 7;
+        le = k < 8;                                  /* the Japanese and Chinese ones come first */
         f = NULL;
+        known = 1;
       }
+    if (!known && !f && (k = (size_t)font_alt(font))) {        /* a line has the height of an ordinary font then, whatever the other name is */
+      le = g_alt[k - 1].cjk;
+      la = le ? 1.1604f : .9384f;
+      lp = le ? 1.4478f : 1.2210f;
+    }
     if (f) {
       int a, d, gap;
       float s = f->em;

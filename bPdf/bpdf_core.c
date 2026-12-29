@@ -398,20 +398,23 @@ static void bpc_pdf_hash(int rev, const uint8_t *pw, size_t pn, const uint8_t *s
 }
 #include "bpdf_core.h"
 
-int bp_lang = 0;
-#define TR(ja, en) (bp_lang ? (en) : (ja))
+static const char *plain(const char *s) {
+  return s;
+}
+const char *(*bp_tr)(const char *) = plain;
+#define TR(s) bp_tr(s)
 
 /* ================================================================== small helpers */
 
-static int bp_fail(BpJob *j, const char *ja, const char *en)
+static int bp_fail(BpJob *j, const char *s)
 {
-  g_strlcpy(j->err, TR(ja, en), sizeof j->err);
+  g_strlcpy(j->err, TR(s), sizeof j->err);
   return 0;
 }
 static int bp_step(BpJob *j, int i, int n) /* 0 = cancelled */
 {
   j->progress = n > 0 ? (float)i / (float)n : 0;
-  return j->cancel ? bp_fail(j, "中止しました", "Cancelled") : 1;
+  return j->cancel ? bp_fail(j, "Cancelled") : 1;
 }
 static void bp_note(BpJob *j, const char *fmt, ...) G_GNUC_PRINTF(2, 3);
 static void bp_note(BpJob *j, const char *fmt, ...)
@@ -576,13 +579,13 @@ static int *bp_range(BpJob *j, const char *s, int n, int *count)
   *count = (int)a->len;
   if (!a->len) {
     g_array_free(a, TRUE);
-    bp_fail(j, "指定したページは、この PDF にありません", "The PDF has none of the pages you gave");
+    bp_fail(j, "The PDF has none of the pages you gave");
     return NULL;
   }
   return (int *)g_array_free(a, FALSE);
 bad:
   g_array_free(a, TRUE);
-  bp_fail(j, "ページの指定が正しくありません(例: 1-3, 5, 8-)", "Invalid page range (example: 1-3, 5, 8-)");
+  bp_fail(j, "Invalid page range (example: 1-3, 5, 8-)");
   return NULL;
 }
 static guint8 *bp_range_set(BpJob *j, const char *s, int n) /* one flag per page */
@@ -962,18 +965,18 @@ static const char *bp_status_text(BpStatus st)
 {
   switch (st) {
   case BP_NEED_PASSWORD:
-    return TR("パスワードが必要か、入力したパスワードが違います", "This PDF needs a password, or the password is wrong");
+    return TR("This PDF needs a password, or the password is wrong");
   case BP_UNSUPPORTED:
-    return TR("この暗号化方式には対応していません", "This kind of encryption is not supported");
+    return TR("This kind of encryption is not supported");
   default:
-    return TR("PDF として読み込めませんでした", "This file could not be read as a PDF");
+    return TR("This file could not be read as a PDF");
   }
 }
 static CatsPdf *bp_load(BpJob *j, int i)
 {
   BpStatus st;
   if (i >= j->nin) {
-    bp_fail(j, "ファイルが足りません", "Not enough files");
+    bp_fail(j, "Not enough files");
     return NULL;
   }
   CatsPdf *pdf = bp_open(j->in[i].data, j->in[i].size, P(j, "password"), &st, NULL);
@@ -1918,7 +1921,7 @@ static int bp_finish(BpJob *j, CatsPdf *pdf, int from, const BpWOpt *opt, const 
   gsize n;
   guint8 *d = bp_write_all(pdf, from, opt, &n);
   cats_pdf_free(pdf);
-  if (!d) return bp_fail(j, "乱数を取得できないため暗号化できません", "No system randomness: cannot encrypt");
+  if (!d) return bp_fail(j, "No system randomness: cannot encrypt");
   bp_out_suffix(j, suffix, d, n);
   return 1;
 }
@@ -3691,7 +3694,7 @@ static int t_epub2pdf(BpJob *j)
   if (!opf) {
     g_free(ct);
     g_free(path);
-    return bp_fail(j, "EPUB として読み込めませんでした", "This file could not be read as an EPUB");
+    return bp_fail(j, "This file could not be read as an EPUB");
   }
   GHashTable *items = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
   BpFlow f;
@@ -3888,7 +3891,7 @@ static int t_office2pdf(BpJob *j)
   BpUnzip z;
   BpFlow f;
   char *s, name[80];
-  if (!bp_unzip_open(&z, j->in[0].data, j->in[0].size)) return bp_fail(j, "docx / xlsx / pptx として読み込めませんでした(旧形式の doc / xls / ppt には対応していません)", "Not a docx / xlsx / pptx file (the old doc / xls / ppt formats are not supported)");
+  if (!bp_unzip_open(&z, j->in[0].data, j->in[0].size)) return bp_fail(j, "Not a docx / xlsx / pptx file (the old doc / xls / ppt formats are not supported)");
   flow_begin(&f, j);
   if ((s = bp_unzip_get(&z, "word/document.xml", NULL))) {
     flow_office(&f, s, &z, "word/document.xml");
@@ -3951,7 +3954,7 @@ static int t_office2pdf(BpJob *j)
     g_free(st);
   } else {
     cats_pdf_free(f.pdf);
-    return bp_fail(j, "docx / xlsx / pptx ではありません", "Not a docx, xlsx or pptx file");
+    return bp_fail(j, "Not a docx, xlsx or pptx file");
   }
   return flow_end(j, &f);
 }
@@ -4221,7 +4224,7 @@ static int t_pdf2txt(BpJob *j)
   }
   gsize real = 0;
   for (gsize i = 0; i < o->len; i++) if (!g_ascii_isspace(o->str[i])) real++;
-  if (!real) bp_note(j, "%s", TR("文字情報がありません(スキャン画像の PDF と思われます。OCR には対応していません)", "No text found: this looks like a scan (OCR is not supported)"));
+  if (!real) bp_note(j, "%s", TR("No text found: this looks like a scan (OCR is not supported)"));
   g_free(r);
   cats_pdf_free(pdf);
   if (!ok) {
@@ -4495,7 +4498,7 @@ static int t_pdf2img(BpJob *j)
   for (int i = 0; i < n && ok; i++) {
     BpRaster b;
     if (!bp_render(pdf, r[i], dpi, &b)) {
-      ok = bp_fail(j, "ページを画像にできませんでした", "A page could not be rendered");
+      ok = bp_fail(j, "A page could not be rendered");
       break;
     }
     guint8 *px = bp_rgb(&b, ch, NULL), *d = NULL;
@@ -4586,8 +4589,8 @@ static int t_extract_images(BpJob *j)
   g_hash_table_destroy(skip);
   g_free(stem);
   cats_pdf_free(pdf);
-  if (ok && !c) return bp_fail(j, "取り出せる画像がありません", "There are no images to extract");
-  if (bad) bp_note(j, TR("%d 個の画像は対応していない圧縮形式のため取り出せませんでした", "%d images use a compression that is not supported"), bad);
+  if (ok && !c) return bp_fail(j, "There are no images to extract");
+  if (bad) bp_note(j, TR("%d images use a compression that is not supported"), bad);
   return ok;
 }
 
@@ -4676,7 +4679,7 @@ static int t_split(BpJob *j)
       g_free(r);
     }
     g_strfreev(v);
-    if (ok && !c) ok = bp_fail(j, "範囲を入力してください(例: 1-3; 4-6)", "Enter the ranges (example: 1-3; 4-6)");
+    if (ok && !c) ok = bp_fail(j, "Enter the ranges (example: 1-3; 4-6)");
   } else {
     if (PS(j, "mode", "marks")) {
       GArray *m = bp_marks_of(pdf);
@@ -4700,7 +4703,7 @@ static int t_split(BpJob *j)
         g_ptr_array_add(name, t);
       }
       bp_marks_free(m);
-      if (!cut->len) ok = bp_fail(j, "この PDF にはしおりがありません", "This PDF has no bookmarks");
+      if (!cut->len) ok = bp_fail(j, "This PDF has no bookmarks");
     } else {
       int every = MAX(1, PI_(j, "every"));
       for (int i = 0; i < n; i += every) g_array_append_val(cut, i);
@@ -4736,7 +4739,7 @@ static int t_extract(BpJob *j) /* extract, organize, delete, reverse */
     r = g_new0(int, n + 1);
     for (int i = 0; i < n; i++) if (!f[i]) r[m++] = i;
     g_free(f);
-    if (!m) ok = bp_fail(j, "全ページを削除することはできません", "You cannot delete every page");
+    if (!m) ok = bp_fail(j, "You cannot delete every page");
   } else if (!strcmp(id, "reverse")) {
     r = g_new0(int, n + 1);
     for (int i = 0; i < n; i++) r[m++] = n - 1 - i;
@@ -4871,7 +4874,7 @@ static int t_rotate_free(BpJob *j) /* any angle, and deskew */
     g_array_free(al, TRUE);
     return 0;
   }
-  if (desk) bp_note(j, TR("%d ページの傾きを補正しました", "Straightened %d pages"), done);
+  if (desk) bp_note(j, TR("Straightened %d pages"), done);
   return bp_finish_new(j, pdf, n, al, desk ? "_deskewed.pdf" : "_rotated.pdf");
 }
 static int t_blank_add(BpJob *j)
@@ -4925,9 +4928,9 @@ static int t_blank_remove(BpJob *j)
     else g_string_append_printf(gone, "%s%d", gone->len ? ", " : "", i + 1);
     ok = bp_step(j, i + 1, n);
   }
-  if (ok && !m) ok = bp_fail(j, "すべてのページが白紙と判定されました。しきい値を下げてください", "Every page counts as blank: lower the threshold");
+  if (ok && !m) ok = bp_fail(j, "Every page counts as blank: lower the threshold");
   if (ok) {
-    bp_note(j, TR("削除したページ: %s", "Removed pages: %s"), gone->len ? gone->str : TR("なし", "none"));
+    bp_note(j, TR("Removed pages: %s"), gone->len ? gone->str : TR("none"));
     bp_pick(j, pdf, r, m, "_noblank.pdf");
   }
   g_string_free(gone, TRUE);
@@ -5013,7 +5016,7 @@ static int bp_grid_run(BpJob *j, CatsPdf *pdf, const int *pg, int n, const BpGri
   if (cw < 10 || ch < 10) {
     cats_pdf_free(pdf);
     g_array_free(al, TRUE);
-    return bp_fail(j, "余白や分割数が大きすぎます", "The margins or the number of cells are too large");
+    return bp_fail(j, "The margins or the number of cells are too large");
   }
   guint *form = g_new0(guint, first + 1);
   for (int s = 0; s * per < n && ok; s++) {
@@ -5144,7 +5147,7 @@ static int t_single(BpJob *j)
     }
   }
   bp_sheet_end(&s, W * k, H * k);
-  if (k < 1) bp_note(j, "%s", TR("PDF の最大寸法を超えるため縮小しました", "Scaled down to stay within the largest page size of PDF"));
+  if (k < 1) bp_note(j, "%s", TR("Scaled down to stay within the largest page size of PDF"));
   return bp_finish_new(j, pdf, n, al, "_single.pdf");
 }
 static int t_poster(BpJob *j)
@@ -5168,7 +5171,7 @@ static int t_poster(BpJob *j)
     }
     double aw = PW - 2 * m, ah = PH - 2 * m, tw = aw * c - ov * (c - 1), th = ah * r - ov * (r - 1);
     if (aw < 20 || ah < 20 || tw < 20 || th < 20) {
-      ok = bp_fail(j, "余白が大きすぎます", "The margins are too large");
+      ok = bp_fail(j, "The margins are too large");
       break;
     }
     double s = MIN(tw / w, th / h), ox = (tw - w * s) / 2, oy = (th - h * s) / 2;
@@ -5247,14 +5250,14 @@ static int t_attach_get(BpJob *j)
   }
   bp_attachments_free(a);
   cats_pdf_free(pdf);
-  return c ? 1 : bp_fail(j, "添付ファイルはありません", "This PDF has no attachments");
+  return c ? 1 : bp_fail(j, "This PDF has no attachments");
 }
 static int t_attach_del(BpJob *j)
 {
   CatsPdf *pdf = bp_load(j, 0);
   if (!pdf) return 0;
   GArray *a = bp_attachments(pdf);
-  bp_note(j, TR("%u 個の添付ファイルを削除しました", "Removed %u attachments"), a->len);
+  bp_note(j, TR("Removed %u attachments"), a->len);
   bp_attachments_free(a);
   PObj *n = bp_clone(pdf, pdf__dget(pdf, pdf->root, "Names"));
   bp_del(n, "EmbeddedFiles");
@@ -5293,14 +5296,14 @@ static int t_info(BpJob *j)
   gboolean enc;
   CatsPdf *pdf = bp_open(j->in[0].data, j->in[0].size, P(j, "password"), &st, &enc);
   if (!pdf) return bp_load(j, 0) != NULL;
-  static const char *const k[][2] = {{"Title", "タイトル"}, {"Author", "作成者"}, {"Subject", "サブタイトル"}, {"Keywords", "キーワード"}, {"Creator", "作成アプリ"}, {"Producer", "PDF 変換"}, {"CreationDate", "作成日時"}, {"ModDate", "更新日時"}};
+  static const char *const k[] = {"Title", "Author", "Subject", "Keywords", "Creator", "Producer", "CreationDate", "ModDate"};
   GString *o = g_string_new(NULL);
   int n = cats_pdf_page_count(pdf), img = 0, fonts = 0, ann = 0;
-  g_string_append_printf(o, "%s: %s\n%s: %.1f KB\n%s: %d\nPDF: %.8s\n%s: %s\n", TR("ファイル", "File"), bp_basename(j->in[0].name), TR("サイズ", "Size"), (double)j->in[0].size / 1024, TR("ページ数", "Pages"), n,
-                         (const char *)pdf->data + pdf->base, TR("暗号化", "Encrypted"), enc ? TR("あり", "yes") : TR("なし", "no"));
+  g_string_append_printf(o, "%s: %s\n%s: %.1f KB\n%s: %d\nPDF: %.8s\n%s: %s\n", TR("File"), bp_basename(j->in[0].name), TR("Size"), (double)j->in[0].size / 1024, TR("Pages"), n,
+                         (const char *)pdf->data + pdf->base, TR("Encrypted"), enc ? TR("yes") : TR("no"));
   for (guint i = 0; i < G_N_ELEMENTS(k); i++) {
-    char *v = cats_pdf_info(pdf, k[i][0]);
-    if (v && *v) g_string_append_printf(o, "%s: %s\n", TR(k[i][1], k[i][0]), v);
+    char *v = cats_pdf_info(pdf, k[i]);
+    if (v && *v) g_string_append_printf(o, "%s: %s\n", TR(k[i]), v);
     g_free(v);
   }
   for (guint i = 1; i < pdf->nx; i++) {
@@ -5311,8 +5314,8 @@ static int t_info(BpJob *j)
   }
   for (int i = 0; i < n; i++) ann += cats_pdf_annot_count(pdf, i);
   GArray *a = bp_attachments(pdf), *m = bp_marks_of(pdf);
-  g_string_append_printf(o, "%s: %d\n%s: %d\n%s: %d\n%s: %u\n%s: %u\n%s: %u\n", TR("画像", "Images"), img, TR("フォント", "Fonts"), fonts, TR("注釈・リンク", "Annotations and links"), ann, TR("しおり", "Bookmarks"), m->len, TR("添付ファイル", "Attachments"), a->len,
-                         TR("フォーム項目", "Form fields"), pdf__alen(pdf__dget(pdf, pdf__dget(pdf, pdf->root, "AcroForm"), "Fields")));
+  g_string_append_printf(o, "%s: %d\n%s: %d\n%s: %d\n%s: %u\n%s: %u\n%s: %u\n", TR("Images"), img, TR("Fonts"), fonts, TR("Annotations and links"), ann, TR("Bookmarks"), m->len, TR("Attachments"), a->len,
+                         TR("Form fields"), pdf__alen(pdf__dget(pdf, pdf__dget(pdf, pdf->root, "AcroForm"), "Fields")));
   bp_attachments_free(a);
   bp_marks_free(m);
   for (int i = 0; i < n;) { /* page sizes, equal neighbours in one line */
@@ -5320,8 +5323,8 @@ static int t_info(BpJob *j)
     int e = i + 1;
     cats_pdf_page_size(pdf, i, &w, &h);
     while (e < n && cats_pdf_page_size(pdf, e, &w2, &h2) && fabs(w - w2) < 0.5 && fabs(h - h2) < 0.5) e++;
-    g_string_append_printf(o, e - i > 1 ? "%s %d-%d: " : "%s %d: ", TR("ページ", "Page"), i + 1, e);
-    g_string_append_printf(o, "%.1f x %.1f mm (%.0f x %.0f pt)%s\n", w / MM, h / MM, w, h, w > h ? TR(" 横", " landscape") : TR(" 縦", " portrait"));
+    g_string_append_printf(o, e - i > 1 ? "%s %d-%d: " : "%s %d: ", TR("Page"), i + 1, e);
+    g_string_append_printf(o, "%.1f x %.1f mm (%.0f x %.0f pt)%s\n", w / MM, h / MM, w, h, w > h ? TR(" landscape") : TR(" portrait"));
     i = e;
   }
   bp_note(j, "%s", g_strstrip(o->str));
@@ -5401,9 +5404,9 @@ static int t_compare(BpJob *j)
   cats_pdf_free(a);
   cats_pdf_free(b);
   if (ok) {
-    if (na != nb) bp_note(j, TR("ページ数が違います: %d と %d", "Different number of pages: %d and %d"), na, nb);
-    if (diff->len) bp_note(j, TR("違いのあるページ: %s", "Pages with differences: %s"), diff->str);
-    else bp_note(j, "%s", TR("見た目の違いはありません", "No visible differences"));
+    if (na != nb) bp_note(j, TR("Different number of pages: %d and %d"), na, nb);
+    if (diff->len) bp_note(j, TR("Pages with differences: %s"), diff->str);
+    else bp_note(j, "%s", TR("No visible differences"));
   }
   g_string_free(diff, TRUE);
   if (!ok || !o->pages->len) {
@@ -5523,14 +5526,14 @@ static int t_watermark(BpJob *j) /* text or picture; also stamps */
   if (pic && !(img = bp_image_embed(pdf, pic->data, pic->size, &iw, &ih))) {
     g_free(f);
     cats_pdf_free(pdf);
-    return bp_fail(j, "画像を読み込めませんでした", "The picture could not be read");
+    return bp_fail(j, "The picture could not be read");
   }
   const char *txt = P(j, "text");
   if (stamp && !*txt) txt = P(j, "preset");
   if (!img && !*txt) {
     g_free(f);
     cats_pdf_free(pdf);
-    return bp_fail(j, "文字を入力するか画像を選んでください", "Enter a text or choose a picture");
+    return bp_fail(j, "Enter a text or choose a picture");
   }
   double col[3], op = CLAMP(PN(j, "opacity") / 100, 0, 1), rad = PN(j, "angle") * G_PI / 180, size = PN(j, "size");
   BpFonts *fo = bp_fonts_new(pdf);
@@ -5608,12 +5611,12 @@ static int t_sign(BpJob *j)
   int n = cats_pdf_page_count(pdf), iw, ih;
   if (!pic) {
     cats_pdf_free(pdf);
-    return bp_fail(j, "署名の画像を選んでください", "Choose a picture of the signature");
+    return bp_fail(j, "Choose a picture of the signature");
   }
   BpRaster r;
   if (!bp_image_load(pic->data, pic->size, &r)) {
     cats_pdf_free(pdf);
-    return bp_fail(j, "画像を読み込めませんでした", "The picture could not be read");
+    return bp_fail(j, "The picture could not be read");
   }
   if (PB(j, "clear")) for (gsize i = 0; i < (gsize)r.w * r.h; i++) { /* white paper becomes transparent */
       guint8 *p = r.px + i * 4;
@@ -5693,7 +5696,7 @@ static int t_crop(BpJob *j)
       b[3] -= e[3];
     }
     if (b[2] - b[0] < 5 || b[3] - b[1] < 5) {
-      ok = bp_fail(j, "切り取る幅がページより大きくなっています", "The margins are larger than the page");
+      ok = bp_fail(j, "The margins are larger than the page");
       break;
     }
     cairo_matrix_t m;
@@ -5737,7 +5740,7 @@ static GArray *bp_marks_parse(BpJob *j, const char *s, int npages)
       *bar = 0;
     }
     if (!bar || m.page < 0 || m.page >= npages) {
-      snprintf(j->err, sizeof j->err, TR("%d 行目: 「タイトル | ページ番号」の形で書いてください(1〜%d)", "Line %d: write \"title | page\" (1 to %d)"), i + 1, npages);
+      snprintf(j->err, sizeof j->err, TR("Line %d: write \"title | page\" (1 to %d)"), i + 1, npages);
       g_strfreev(l);
       bp_marks_free(a);
       return NULL;
@@ -5791,7 +5794,7 @@ static int t_toc(BpJob *j)
   if (!m->len) {
     bp_marks_free(m);
     cats_pdf_free(pdf);
-    return bp_fail(j, "しおりがありません。目次の内容を入力してください", "There are no bookmarks: enter the contents");
+    return bp_fail(j, "There are no bookmarks: enter the contents");
   }
   double W, H, fs = CLAMP(PN(j, "size"), 5, 40), mg = 20 * MM, lh = fs * 1.9;
   cats_pdf_page_size(pdf, 0, &W, &H);
@@ -6043,7 +6046,7 @@ static int t_annots_del(BpJob *j)
     else bp_del(d, "Annots");
   }
   g_free(f);
-  bp_note(j, TR("%d 個の注釈を削除しました", "Removed %d annotations"), c);
+  bp_note(j, TR("Removed %d annotations"), c);
   return bp_finish(j, pdf, 0, NULL, "_noannots.pdf");
 }
 
@@ -6215,7 +6218,7 @@ static int t_form(BpJob *j)
   if (!a->len) {
     bp_fields_free(a);
     cats_pdf_free(pdf);
-    return bp_fail(j, "この PDF に入力欄はありません", "This PDF has no form fields");
+    return bp_fail(j, "This PDF has no form fields");
   }
   BpFonts *fo = bp_fonts_new(pdf);
   BpFont *ft = bp_font(fo, "sans", FALSE);
@@ -6249,8 +6252,8 @@ static int t_form(BpJob *j)
   g_strfreev(l);
   bp_fonts_finish(fo);
   bp_fields_free(a);
-  bp_note(j, TR("%d 項目を入力しました", "Filled in %d fields"), c);
-  if (unk->len) bp_note(j, TR("見つからない項目: %s", "Unknown fields: %s"), unk->str);
+  bp_note(j, TR("Filled in %d fields"), c);
+  if (unk->len) bp_note(j, TR("Unknown fields: %s"), unk->str);
   g_string_free(unk, TRUE);
   BpWOpt o = {0};
   if (PB(j, "flatten")) {
@@ -6292,7 +6295,7 @@ static int t_layers(BpJob *j)
   PObj *D, *g = bp_ocgs(pdf, &D);
   if (!pdf__alen(g)) {
     cats_pdf_free(pdf);
-    return bp_fail(j, "この PDF にレイヤーはありません", "This PDF has no layers");
+    return bp_fail(j, "This PDF has no layers");
   }
   D = bp_clone(pdf, D);
   PObj *off = bp_arr(pdf), *oc = bp_clone(pdf, pdf__dget(pdf, pdf->root, "OCProperties"));
@@ -6326,7 +6329,7 @@ static int t_img2pdf(BpJob *j)
     int w, h;
     guint img = bp_image_embed(pdf, j->in[i].data, j->in[i].size, &w, &h);
     if (!img) {
-      snprintf(j->err, sizeof j->err, "%s: %s", bp_basename(j->in[i].name), TR("対応していない画像です(JPG / PNG / BMP / GIF / PSD / TGA / PNM / SVG に対応)", "Unsupported picture (JPG, PNG, BMP, GIF, PSD, TGA, PNM and SVG work)"));
+      snprintf(j->err, sizeof j->err, "%s: %s", bp_basename(j->in[i].name), TR("Unsupported picture (JPG, PNG, BMP, GIF, PSD, TGA, PNM and SVG work)"));
       ok = 0;
       break;
     }
@@ -6386,7 +6389,7 @@ static int bp_file_cmp(const void *a, const void *b) /* "page2" before "page10" 
 static int t_cbz2pdf(BpJob *j)
 {
   BpUnzip z;
-  if (!bp_unzip_open(&z, j->in[0].data, j->in[0].size)) return bp_fail(j, "CBZ / ZIP として読み込めませんでした", "This file could not be read as CBZ / ZIP");
+  if (!bp_unzip_open(&z, j->in[0].data, j->in[0].size)) return bp_fail(j, "This file could not be read as CBZ / ZIP");
   gsize pos = z.cd, at, total = 0;
   char *nm;
   GArray *f = g_array_new(FALSE, FALSE, sizeof(BpFile));
@@ -6406,7 +6409,7 @@ static int t_cbz2pdf(BpJob *j)
   }
   if (!f->len) {
     g_array_free(f, TRUE);
-    return bp_fail(j, "画像が入っていません", "It contains no pictures");
+    return bp_fail(j, "It contains no pictures");
   }
   g_array_sort(f, bp_file_cmp);
   const BpFile *old = j->in;
@@ -6505,8 +6508,8 @@ flate:
     g_free(d);
     size = j->in[0].size;
     d = g_memdup2(j->in[0].data, size);
-    bp_note(j, "%s", TR("これ以上小さくできないため、元のファイルのままです", "It cannot be made smaller: this is the original file"));
-  } else bp_note(j, "%.1f KB → %.1f KB (-%.0f%%), %s: %d", (double)j->in[0].size / 1024, (double)size / 1024, 100 - 100.0 * (double)size / (double)j->in[0].size, TR("再圧縮した画像", "recompressed images"), c);
+    bp_note(j, "%s", TR("It cannot be made smaller: this is the original file"));
+  } else bp_note(j, "%.1f KB → %.1f KB (-%.0f%%), %s: %d", (double)j->in[0].size / 1024, (double)size / 1024, 100 - 100.0 * (double)size / (double)j->in[0].size, TR("recompressed images"), c);
   bp_out_suffix(j, "_compressed.pdf", d, size);
   return 1;
 }
@@ -6544,7 +6547,7 @@ static int t_rewrite(BpJob *j) /* repair, unlock / decrypt */
   CatsPdf *pdf = bp_load(j, 0);
   if (!pdf) return 0;
   const char *id = j->tool->id;
-  if (!strcmp(id, "repair")) bp_note(j, TR("%s、%d ページを書き直しました", "%s; wrote %d pages anew"), pdf->rebuilt ? TR("壊れた相互参照表を作り直し", "Rebuilt the damaged cross references") : TR("構造に破損は見つからず", "The structure was intact"), cats_pdf_page_count(pdf));
+  if (!strcmp(id, "repair")) bp_note(j, TR("%s; wrote %d pages anew"), pdf->rebuilt ? TR("Rebuilt the damaged cross references") : TR("The structure was intact"), cats_pdf_page_count(pdf));
   return bp_finish(j, pdf, 0, NULL, !strcmp(id, "repair") ? "_repaired.pdf" : "_unlocked.pdf");
 }
 static int t_rasterize(BpJob *j)
@@ -6558,7 +6561,7 @@ static int t_rasterize(BpJob *j)
     BpRaster r;
     double W, H;
     if (!bp_render(pdf, i, dpi, &r)) {
-      ok = bp_fail(j, "ページを画像にできませんでした", "A page could not be rendered");
+      ok = bp_fail(j, "A page could not be rendered");
       break;
     }
     cats_pdf_page_size(pdf, i, &W, &H);
@@ -6591,9 +6594,9 @@ static int t_encrypt(BpJob *j)
 {
   gboolean perm = !strcmp(j->tool->id, "permissions");
   const char *user = perm ? "" : P(j, "user"), *owner = P(j, "owner");
-  if (!perm && !*user) return bp_fail(j, "開くためのパスワードを入力してください", "Enter the password that opens the file");
-  if (perm && !*owner) return bp_fail(j, "管理者パスワードを入力してください", "Enter the owner password");
-  if (!perm && strcmp(user, P(j, "again"))) return bp_fail(j, "確認のパスワードが一致しません", "The two passwords are different");
+  if (!perm && !*user) return bp_fail(j, "Enter the password that opens the file");
+  if (perm && !*owner) return bp_fail(j, "Enter the owner password");
+  if (!perm && strcmp(user, P(j, "again"))) return bp_fail(j, "The two passwords are different");
   CatsPdf *pdf = bp_load(j, 0);
   if (!pdf) return 0;
   char own[33];
@@ -6601,7 +6604,7 @@ static int t_encrypt(BpJob *j)
     guint8 r[16];
     if (!bpc_random(r, 16)) {
       cats_pdf_free(pdf);
-      return bp_fail(j, "乱数を取得できないため暗号化できません", "No system randomness: cannot encrypt");
+      return bp_fail(j, "No system randomness: cannot encrypt");
     }
     for (int i = 0; i < 16; i++) snprintf(own + i * 2, 3, "%02x", r[i]);
     owner = own;
@@ -6694,9 +6697,9 @@ static int t_sanitize(BpJob *j) /* also: remove metadata */
         if (k->v.a->len) pdf__dset(d, "Annots", k);
         else bp_del(d, "Annots");
       }
-    bp_note(j, TR("スクリプト・自動動作: %d 個を削除", "Scripts and automatic actions removed: %d"), act);
+    bp_note(j, TR("Scripts and automatic actions removed: %d"), act);
   }
-  if (o.strip) bp_note(j, "%s", TR("文書情報とメタデータを削除しました", "Removed the document information and metadata"));
+  if (o.strip) bp_note(j, "%s", TR("Removed the document information and metadata"));
   return bp_finish(j, pdf, 0, &o, all ? "_clean.pdf" : "_nometa.pdf");
 }
 static int t_flatten(BpJob *j)
@@ -6712,89 +6715,89 @@ static int t_flatten(BpJob *j)
 
 /* ================================================================== the table */
 
-#define PW_ {"password", BP_PASS, "PDF のパスワード(必要な場合)", "Password of the PDF (if it has one)", "", NULL}
-#define PG_(d) {"pages", BP_TEXT, "ページ", "Pages", d, "例: 1-3, 5, 8-, odd, even, last|e.g. 1-3, 5, 8-, odd, even, last"}
-#define END_ {NULL, BP_TEXT, NULL, NULL, NULL, NULL}
-#define PAPERS_ "a4=A4|A4;a3=A3|A3;a5=A5|A5;b4=B4|B4 (JIS);b5=B5|B5 (JIS);letter=レター|Letter;legal=リーガル|Legal"
-#define POS_ "tl=左上|Top left;tc=上|Top;tr=右上|Top right;ml=左|Left;mc=中央|Centre;mr=右|Right;bl=左下|Bottom left;bc=下|Bottom;br=右下|Bottom right"
-#define FONT_ {"font", BP_SELECT, "書体", "Typeface", "sans", "sans=ゴシック|Sans serif;serif=明朝|Serif"}
-#define TEXTPAGE_ {"paper", BP_SELECT, "用紙", "Paper", "a4", PAPERS_ ";hagaki=はがき|Postcard"}, {"landscape", BP_CHECK, "横向き", "Landscape", "0", NULL}, \
-  {"size", BP_NUM, "文字の大きさ (pt)", "Font size (pt)", "10.5", NULL}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "20", NULL}
+#define PW_ {"password", BP_PASS, "Password of the PDF (if it has one)", "", NULL}
+#define PG_(d) {"pages", BP_TEXT, "Pages", d, "e.g. 1-3, 5, 8-, odd, even, last"}
+#define END_ {NULL, BP_TEXT, NULL, NULL, NULL}
+#define PAPERS_ "a4=A4;a3=A3;a5=A5;b4=B4 (JIS);b5=B5 (JIS);letter=Letter;legal=Legal"
+#define POS_ "tl=Top left;tc=Top;tr=Top right;ml=Left;mc=Centre;mr=Right;bl=Bottom left;bc=Bottom;br=Bottom right"
+#define FONT_ {"font", BP_SELECT, "Typeface", "sans", "sans=Sans serif;serif=Serif"}
+#define TEXTPAGE_ {"paper", BP_SELECT, "Paper", "a4", PAPERS_ ";hagaki=Postcard"}, {"landscape", BP_CHECK, "Landscape", "0", NULL}, \
+  {"size", BP_NUM, "Font size (pt)", "10.5", NULL}, {"margin", BP_NUM, "Margin (mm)", "20", NULL}
 
 static const BpParam p_pw[] = {PW_, END_};
-static const BpParam p_merge[] = {{"marks", BP_CHECK, "ファイル名をしおりにする", "Bookmark every file by its name", "1", NULL}, PW_, END_};
-static const BpParam p_alt[] = {{"reverse", BP_CHECK, "2 番目のファイルは最後のページから(裏面を逆順にスキャンした場合)", "Take the second file from its last page (back sides scanned in reverse)", "0", NULL}, PW_, END_};
-static const BpParam p_split[] = {{"mode", BP_SELECT, "分け方", "Split by", "every", "every=一定のページ数ごと|Number of pages;ranges=範囲を指定|Page ranges;marks=しおり(第 1 階層)|Top-level bookmarks"},
-  {"every", BP_NUM, "何ページごと", "Pages per file", "1", NULL}, {"ranges", BP_TEXT, "範囲(; で区切る)", "Ranges (separated by ;)", "", "例: 1-3; 4-6; 7-|e.g. 1-3; 4-6; 7-"}, PW_, END_
+static const BpParam p_merge[] = {{"marks", BP_CHECK, "Bookmark every file by its name", "1", NULL}, PW_, END_};
+static const BpParam p_alt[] = {{"reverse", BP_CHECK, "Take the second file from its last page (back sides scanned in reverse)", "0", NULL}, PW_, END_};
+static const BpParam p_split[] = {{"mode", BP_SELECT, "Split by", "every", "every=Number of pages;ranges=Page ranges;marks=Top-level bookmarks"},
+  {"every", BP_NUM, "Pages per file", "1", NULL}, {"ranges", BP_TEXT, "Ranges (separated by ;)", "", "e.g. 1-3; 4-6; 7-"}, PW_, END_
 };
 static const BpParam p_pages[] = {PG_(""), PW_, END_};
-static const BpParam p_order[] = {{"pages", BP_TEXT, "新しい順番", "New order", "", "例: 3, 1, 2, 2, 5-|e.g. 3, 1, 2, 2, 5-"}, PW_, END_};
-static const BpParam p_rotate[] = {{"angle", BP_SELECT, "角度", "Angle", "90", "90=右へ 90°|90° right;180=180°|180°;270=左へ 90°|90° left"}, PG_("all"), PW_, END_};
-static const BpParam p_rotfree[] = {{"angle", BP_NUM, "角度(時計回り)", "Angle (clockwise)", "2", NULL}, {"expand", BP_CHECK, "はみ出さないように用紙を広げる", "Enlarge the page so that nothing is cut off", "1", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_order[] = {{"pages", BP_TEXT, "New order", "", "e.g. 3, 1, 2, 2, 5-"}, PW_, END_};
+static const BpParam p_rotate[] = {{"angle", BP_SELECT, "Angle", "90", "90=90° right;180=180°;270=90° left"}, PG_("all"), PW_, END_};
+static const BpParam p_rotfree[] = {{"angle", BP_NUM, "Angle (clockwise)", "2", NULL}, {"expand", BP_CHECK, "Enlarge the page so that nothing is cut off", "1", NULL}, PG_("all"), PW_, END_};
 static const BpParam p_allpages[] = {PG_("all"), PW_, END_};
-static const BpParam p_blank[] = {{"after", BP_TEXT, "何ページの後ろ(0 = 先頭、last = 最後)", "After page (0 = start, last = end)", "last", NULL}, {"count", BP_NUM, "枚数", "How many", "1", NULL}, PW_, END_};
-static const BpParam p_noblank[] = {{"ink", BP_NUM, "白紙とみなす印字量 (%)", "Counts as blank up to this much ink (%)", "0.1", NULL}, PW_, END_};
-static const BpParam p_divide[] = {{"dir", BP_SELECT, "分割", "Split", "v", "v=左右に分ける|Left and right;h=上下に分ける|Top and bottom"}, {"wide", BP_CHECK, "見開きのページだけ分割する", "Only split double pages", "1", NULL}, {"rtl", BP_CHECK, "右のページを先にする(縦書きの本)", "Right half first (right-to-left books)", "0", NULL}, PW_, END_};
-#define GRID_ "2x1=2 面|2 up;2x2=4 面|4 up;3x2=6 面|6 up;4x2=8 面|8 up;3x3=9 面|9 up;4x4=16 面|16 up;1x2=2 面(上下)|2 up, stacked"
-static const BpParam p_nup[] = {{"grid", BP_SELECT, "1 枚に並べる数", "Pages per sheet", "2x1", GRID_}, {"paper", BP_SELECT, "用紙", "Paper", "a4", PAPERS_}, {"order", BP_SELECT, "並べる向き", "Order", "h", "h=横へ|Across;v=縦へ|Down"}, {"rtl", BP_CHECK, "右から左へ並べる", "Right to left", "0", NULL},
-  {"gap", BP_NUM, "間隔 (mm)", "Gap (mm)", "3", NULL}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "5", NULL}, {"border", BP_CHECK, "枠線を付ける", "Draw borders", "0", NULL}, PW_, END_
+static const BpParam p_blank[] = {{"after", BP_TEXT, "After page (0 = start, last = end)", "last", NULL}, {"count", BP_NUM, "How many", "1", NULL}, PW_, END_};
+static const BpParam p_noblank[] = {{"ink", BP_NUM, "Counts as blank up to this much ink (%)", "0.1", NULL}, PW_, END_};
+static const BpParam p_divide[] = {{"dir", BP_SELECT, "Split", "v", "v=Left and right;h=Top and bottom"}, {"wide", BP_CHECK, "Only split double pages", "1", NULL}, {"rtl", BP_CHECK, "Right half first (right-to-left books)", "0", NULL}, PW_, END_};
+#define GRID_ "2x1=2 up;2x2=4 up;3x2=6 up;4x2=8 up;3x3=9 up;4x4=16 up;1x2=2 up, stacked"
+static const BpParam p_nup[] = {{"grid", BP_SELECT, "Pages per sheet", "2x1", GRID_}, {"paper", BP_SELECT, "Paper", "a4", PAPERS_}, {"order", BP_SELECT, "Order", "h", "h=Across;v=Down"}, {"rtl", BP_CHECK, "Right to left", "0", NULL},
+  {"gap", BP_NUM, "Gap (mm)", "3", NULL}, {"margin", BP_NUM, "Margin (mm)", "5", NULL}, {"border", BP_CHECK, "Draw borders", "0", NULL}, PW_, END_
 };
-static const BpParam p_booklet[] = {{"paper", BP_SELECT, "用紙(横置き)", "Paper (landscape)", "a4", "auto=元の 2 ページ分|Two original pages;" PAPERS_}, {"rtl", BP_CHECK, "右とじ(縦書き)", "Bound on the right", "0", NULL}, {"gap", BP_NUM, "とじ代 (mm)", "Gutter (mm)", "0", NULL}, PW_, END_};
-static const BpParam p_single[] = {{"dir", BP_SELECT, "つなぐ向き", "Direction", "v", "v=縦|Vertical;h=横|Horizontal"}, {"gap", BP_NUM, "間隔 (mm)", "Gap (mm)", "0", NULL}, PW_, END_};
-static const BpParam p_poster[] = {{"grid", BP_SELECT, "貼り合わせる枚数", "Sheets", "2x2", "2x1=2 枚 (2x1)|2 (2x1);1x2=2 枚 (1x2)|2 (1x2);2x2=4 枚 (2x2)|4 (2x2);3x2=6 枚 (3x2)|6 (3x2);3x3=9 枚 (3x3)|9 (3x3);4x4=16 枚 (4x4)|16 (4x4)"}, {"paper", BP_SELECT, "用紙", "Paper", "a4", PAPERS_},
-  {"overlap", BP_NUM, "のりしろ (mm)", "Overlap (mm)", "10", NULL}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "5", NULL}, {"marks", BP_CHECK, "切り取り線", "Cutting lines", "1", NULL}, PW_, END_
+static const BpParam p_booklet[] = {{"paper", BP_SELECT, "Paper (landscape)", "a4", "auto=Two original pages;" PAPERS_}, {"rtl", BP_CHECK, "Bound on the right", "0", NULL}, {"gap", BP_NUM, "Gutter (mm)", "0", NULL}, PW_, END_};
+static const BpParam p_single[] = {{"dir", BP_SELECT, "Joining direction", "v", "v=Vertical;h=Horizontal"}, {"gap", BP_NUM, "Gap (mm)", "0", NULL}, PW_, END_};
+static const BpParam p_poster[] = {{"grid", BP_SELECT, "Sheets", "2x2", "2x1=2 (2x1);1x2=2 (1x2);2x2=4 (2x2);3x2=6 (3x2);3x3=9 (3x3);4x4=16 (4x4)"}, {"paper", BP_SELECT, "Paper", "a4", PAPERS_},
+  {"overlap", BP_NUM, "Overlap (mm)", "10", NULL}, {"margin", BP_NUM, "Margin (mm)", "5", NULL}, {"marks", BP_CHECK, "Cutting lines", "1", NULL}, PW_, END_
 };
-static const BpParam p_meta[] = {{"Title", BP_TEXT, "タイトル", "Title", "", NULL}, {"Author", BP_TEXT, "作成者", "Author", "", NULL}, {"Subject", BP_TEXT, "サブタイトル", "Subject", "", NULL}, {"Keywords", BP_TEXT, "キーワード", "Keywords", "", NULL}, {"Creator", BP_TEXT, "作成アプリ", "Creator", "", NULL}, PW_, END_};
-static const BpParam p_compare[] = {{"dpi", BP_NUM, "解像度 (dpi)", "Resolution (dpi)", "100", NULL}, {"tolerance", BP_NUM, "無視する色の差 (%)", "Ignore colour differences up to (%)", "12", NULL}, {"only", BP_CHECK, "違いのあるページだけ出力する", "Only output pages that differ", "0", NULL}, PW_, END_};
-static const BpParam p_numbers[] = {{"format", BP_TEXT, "書式", "Format", "{n}", "例: {n} / {total}、- {n} -|e.g. {n} / {total}, - {n} -"}, {"pos", BP_SELECT, "位置", "Position", "bc", "bl=左下|Bottom left;bc=下中央|Bottom centre;br=右下|Bottom right;tl=左上|Top left;tc=上中央|Top centre;tr=右上|Top right"},
-  {"mirror", BP_CHECK, "偶数ページは左右を入れ替える", "Swap sides on even pages", "0", NULL}, {"start", BP_NUM, "最初の番号", "First number", "1", NULL}, {"digits", BP_NUM, "桁数(0 で埋める)", "Digits (padded with 0)", "1", NULL}, {"size", BP_NUM, "文字の大きさ (pt)", "Font size (pt)", "10", NULL}, FONT_,
-  {"color", BP_COLOR, "色", "Colour", "#222222", NULL}, {"margin", BP_NUM, "端からの距離 (mm)", "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
+static const BpParam p_meta[] = {{"Title", BP_TEXT, "Title", "", NULL}, {"Author", BP_TEXT, "Author", "", NULL}, {"Subject", BP_TEXT, "Subject", "", NULL}, {"Keywords", BP_TEXT, "Keywords", "", NULL}, {"Creator", BP_TEXT, "Creator", "", NULL}, PW_, END_};
+static const BpParam p_compare[] = {{"dpi", BP_NUM, "Resolution (dpi)", "100", NULL}, {"tolerance", BP_NUM, "Ignore colour differences up to (%)", "12", NULL}, {"only", BP_CHECK, "Only output pages that differ", "0", NULL}, PW_, END_};
+static const BpParam p_numbers[] = {{"format", BP_TEXT, "Page number format", "{n}", "e.g. {n} / {total}, - {n} -"}, {"pos", BP_SELECT, "Position", "bc", "bl=Bottom left;bc=Bottom centre;br=Bottom right;tl=Top left;tc=Top centre;tr=Top right"},
+  {"mirror", BP_CHECK, "Swap sides on even pages", "0", NULL}, {"start", BP_NUM, "First number", "1", NULL}, {"digits", BP_NUM, "Digits (padded with 0)", "1", NULL}, {"size", BP_NUM, "Font size (pt)", "10", NULL}, FONT_,
+  {"color", BP_COLOR, "Colour", "#222222", NULL}, {"margin", BP_NUM, "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
 };
-#define HFH_ "{n} {total} {date} {file} が使えます|You can use {n} {total} {date} {file}"
-static const BpParam p_hf[] = {{"tl", BP_TEXT, "左上", "Top left", "", HFH_}, {"tc", BP_TEXT, "上中央", "Top centre", "{file}", NULL}, {"tr", BP_TEXT, "右上", "Top right", "", NULL}, {"bl", BP_TEXT, "左下", "Bottom left", "{date}", NULL}, {"bc", BP_TEXT, "下中央", "Bottom centre", "", NULL}, {"br", BP_TEXT, "右下", "Bottom right", "{n} / {total}", NULL},
-  {"size", BP_NUM, "文字の大きさ (pt)", "Font size (pt)", "9", NULL}, FONT_, {"color", BP_COLOR, "色", "Colour", "#555555", NULL}, {"margin", BP_NUM, "端からの距離 (mm)", "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
+#define HFH_ "You can use {n} {total} {date} {file}"
+static const BpParam p_hf[] = {{"tl", BP_TEXT, "Top left", "", HFH_}, {"tc", BP_TEXT, "Top centre", "{file}", NULL}, {"tr", BP_TEXT, "Top right", "", NULL}, {"bl", BP_TEXT, "Bottom left", "{date}", NULL}, {"bc", BP_TEXT, "Bottom centre", "", NULL}, {"br", BP_TEXT, "Bottom right", "{n} / {total}", NULL},
+  {"size", BP_NUM, "Font size (pt)", "9", NULL}, FONT_, {"color", BP_COLOR, "Colour", "#555555", NULL}, {"margin", BP_NUM, "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
 };
-static const BpParam p_wm[] = {{"text", BP_TEXT, "文字", "Text", "CONFIDENTIAL", NULL}, {"image", BP_FILE, "または画像", "or a picture", "", NULL}, {"size", BP_NUM, "大きさ (文字: pt、画像: 幅の %、0 = 自動)", "Size (text: pt, picture: % of the width, 0 = automatic)", "0", NULL}, {"angle", BP_NUM, "角度", "Angle", "45", NULL}, {"opacity", BP_NUM, "濃さ (%)", "Opacity (%)", "18", NULL},
-  {"color", BP_COLOR, "色", "Colour", "#d02020", NULL}, {"pos", BP_SELECT, "位置", "Position", "mc", POS_}, {"tile", BP_CHECK, "全面に繰り返す", "Repeat over the whole page", "0", NULL}, {"under", BP_CHECK, "本文の下に置く", "Behind the contents", "0", NULL}, {"margin", BP_NUM, "端からの距離 (mm)", "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
+static const BpParam p_wm[] = {{"text", BP_TEXT, "Text", "CONFIDENTIAL", NULL}, {"image", BP_FILE, "or a picture", "", NULL}, {"size", BP_NUM, "Size (text: pt, picture: % of the width, 0 = automatic)", "0", NULL}, {"angle", BP_NUM, "Angle", "45", NULL}, {"opacity", BP_NUM, "Opacity (%)", "18", NULL},
+  {"color", BP_COLOR, "Colour", "#d02020", NULL}, {"pos", BP_SELECT, "Position", "mc", POS_}, {"tile", BP_CHECK, "Repeat over the whole page", "0", NULL}, {"under", BP_CHECK, "Behind the contents", "0", NULL}, {"margin", BP_NUM, "Distance from the edge (mm)", "10", NULL}, PG_("all"), PW_, END_
 };
-static const BpParam p_stamp[] = {{"preset", BP_SELECT, "スタンプ", "Stamp", "承認済", "承認済=承認済|承認済 (approved);却下=却下|却下 (rejected);社外秘=社外秘|社外秘 (internal);下書き=下書き|下書き (draft);写し=写し|写し (copy);APPROVED=APPROVED|Approved;REJECTED=REJECTED|Rejected;CONFIDENTIAL=CONFIDENTIAL|Confidential;DRAFT=DRAFT|Draft;PAID=PAID|Paid"},
-  {"text", BP_TEXT, "自由な文字(優先)", "Own text (instead)", "", NULL}, {"date", BP_CHECK, "日付を入れる", "With the date", "1", NULL}, {"pos", BP_SELECT, "位置", "Position", "tr", POS_}, {"size", BP_NUM, "文字の大きさ (pt)", "Font size (pt)", "24", NULL}, {"angle", BP_NUM, "角度", "Angle", "0", NULL}, {"opacity", BP_NUM, "濃さ (%)", "Opacity (%)", "85", NULL},
-  {"color", BP_COLOR, "色", "Colour", "#d02020", NULL}, {"margin", BP_NUM, "端からの距離 (mm)", "Distance from the edge (mm)", "12", NULL}, PG_("1"), PW_, END_
+static const BpParam p_stamp[] = {{"preset", BP_SELECT, "Stamp", "承認済", "承認済=承認済 (approved);却下=却下 (rejected);社外秘=社外秘 (internal);下書き=下書き (draft);写し=写し (copy);APPROVED=Approved;REJECTED=Rejected;CONFIDENTIAL=Confidential;DRAFT=Draft;PAID=Paid"},
+  {"text", BP_TEXT, "Own text (instead)", "", NULL}, {"date", BP_CHECK, "With the date", "1", NULL}, {"pos", BP_SELECT, "Position", "tr", POS_}, {"size", BP_NUM, "Font size (pt)", "24", NULL}, {"angle", BP_NUM, "Angle", "0", NULL}, {"opacity", BP_NUM, "Opacity (%)", "85", NULL},
+  {"color", BP_COLOR, "Colour", "#d02020", NULL}, {"margin", BP_NUM, "Distance from the edge (mm)", "12", NULL}, PG_("1"), PW_, END_
 };
-static const BpParam p_sign[] = {{"image", BP_FILE, "署名・印影の画像", "Picture of the signature", "", NULL}, {"clear", BP_CHECK, "白い背景を透明にする", "Make the white background transparent", "1", NULL}, {"width", BP_NUM, "幅 (mm)", "Width (mm)", "40", NULL}, {"pos", BP_SELECT, "位置", "Position", "br", POS_}, {"x", BP_NUM, "左右の端からの距離 (mm)", "Distance from the side (mm)", "20", NULL}, {"y", BP_NUM, "上下の端からの距離 (mm)", "Distance from top or bottom (mm)", "25", NULL}, PG_("last"), PW_, END_};
-static const BpParam p_crop[] = {{"auto", BP_CHECK, "余白を自動で検出する(下の値は残す余白)", "Find the margins automatically (the values are what stays)", "0", NULL}, {"left", BP_NUM, "左 (mm)", "Left (mm)", "10", NULL}, {"top", BP_NUM, "上 (mm)", "Top (mm)", "10", NULL}, {"right", BP_NUM, "右 (mm)", "Right (mm)", "10", NULL}, {"bottom", BP_NUM, "下 (mm)", "Bottom (mm)", "10", NULL}, PG_("all"), PW_, END_};
-static const BpParam p_marks[] = {{"marks", BP_AREA, "しおり(字下げで階層)", "Bookmarks (indent for levels)", "", "第 1 章 | 1|Chapter 1 | 1"}, PW_, END_};
-static const BpParam p_toc[] = {{"title", BP_TEXT, "見出し", "Heading", "目次", NULL}, {"size", BP_NUM, "文字の大きさ (pt)", "Font size (pt)", "11", NULL}, {"shift", BP_CHECK, "目次のページ数を番号に加える", "Count the contents pages", "1", NULL}, {"marks", BP_AREA, "内容(空欄 = しおりから作る)", "Entries (empty = from the bookmarks)", "", "第 1 章 | 1|Chapter 1 | 1"}, PW_, END_};
-static const BpParam p_color[] = {{"color", BP_COLOR, "色", "Colour", "#fff8e1", NULL}, PG_("all"), PW_, END_};
-static const BpParam p_tcolor[] = {{"color", BP_COLOR, "文字の色", "Text colour", "#1a237e", NULL}, PG_("all"), PW_, END_};
-static const BpParam p_noann[] = {{"links", BP_CHECK, "リンクも削除する", "Links too", "0", NULL}, {"forms", BP_CHECK, "入力欄も削除する", "Form fields too", "0", NULL}, PG_("all"), PW_, END_};
-static const BpParam p_form[] = {{"fields", BP_AREA, "項目名 = 値(チェック欄は on / off)", "name = value (check boxes: on / off)", "", NULL}, {"flatten", BP_CHECK, "入力後に編集できなくする", "Make it uneditable afterwards", "0", NULL}, PW_, END_};
-static const BpParam p_layers[] = {{"layers", BP_AREA, "レイヤー = on / off", "layer = on / off", "", NULL}, PW_, END_};
-static const BpParam p_img[] = {{"paper", BP_SELECT, "用紙", "Paper", "a4", "fit=画像に合わせる|Fit the picture;" PAPERS_}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "0", NULL}, {"dpi", BP_NUM, "解像度 (dpi、画像に合わせる場合)", "Resolution (dpi, when fitting the picture)", "150", NULL}, END_};
-static const BpParam p_cbz[] = {{"paper", BP_SELECT, "用紙", "Paper", "fit", "fit=画像に合わせる|Fit the picture;" PAPERS_}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "0", NULL}, {"dpi", BP_NUM, "解像度 (dpi)", "Resolution (dpi)", "150", NULL}, END_};
-static const BpParam p_text[] = {TEXTPAGE_, {"font", BP_SELECT, "書体", "Typeface", "sans", "sans=ゴシック|Sans serif;serif=明朝|Serif;mono=等幅|Monospace"}, END_};
-static const BpParam p_json[] = {TEXTPAGE_, {"font", BP_SELECT, "書体", "Typeface", "mono", "mono=等幅|Monospace;sans=ゴシック|Sans serif"}, END_};
+static const BpParam p_sign[] = {{"image", BP_FILE, "Picture of the signature", "", NULL}, {"clear", BP_CHECK, "Make the white background transparent", "1", NULL}, {"width", BP_NUM, "Width (mm)", "40", NULL}, {"pos", BP_SELECT, "Position", "br", POS_}, {"x", BP_NUM, "Distance from the side (mm)", "20", NULL}, {"y", BP_NUM, "Distance from top or bottom (mm)", "25", NULL}, PG_("last"), PW_, END_};
+static const BpParam p_crop[] = {{"auto", BP_CHECK, "Find the margins automatically (the values are what stays)", "0", NULL}, {"left", BP_NUM, "Left (mm)", "10", NULL}, {"top", BP_NUM, "Top (mm)", "10", NULL}, {"right", BP_NUM, "Right (mm)", "10", NULL}, {"bottom", BP_NUM, "Bottom (mm)", "10", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_marks[] = {{"marks", BP_AREA, "Bookmarks (indent for levels)", "", "Chapter 1 | 1"}, PW_, END_};
+static const BpParam p_toc[] = {{"title", BP_TEXT, "Heading", "目次", NULL}, {"size", BP_NUM, "Font size (pt)", "11", NULL}, {"shift", BP_CHECK, "Count the contents pages", "1", NULL}, {"marks", BP_AREA, "Entries (empty = from the bookmarks)", "", "Chapter 1 | 1"}, PW_, END_};
+static const BpParam p_color[] = {{"color", BP_COLOR, "Colour", "#fff8e1", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_tcolor[] = {{"color", BP_COLOR, "Text colour", "#1a237e", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_noann[] = {{"links", BP_CHECK, "Links too", "0", NULL}, {"forms", BP_CHECK, "Form fields too", "0", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_form[] = {{"fields", BP_AREA, "name = value (check boxes: on / off)", "", NULL}, {"flatten", BP_CHECK, "Make it uneditable afterwards", "0", NULL}, PW_, END_};
+static const BpParam p_layers[] = {{"layers", BP_AREA, "layer = on / off", "", NULL}, PW_, END_};
+static const BpParam p_img[] = {{"paper", BP_SELECT, "Paper", "a4", "fit=Fit the picture;" PAPERS_}, {"margin", BP_NUM, "Margin (mm)", "0", NULL}, {"dpi", BP_NUM, "Resolution (dpi, when fitting the picture)", "150", NULL}, END_};
+static const BpParam p_cbz[] = {{"paper", BP_SELECT, "Paper", "fit", "fit=Fit the picture;" PAPERS_}, {"margin", BP_NUM, "Margin (mm)", "0", NULL}, {"dpi", BP_NUM, "Resolution (dpi)", "150", NULL}, END_};
+static const BpParam p_text[] = {TEXTPAGE_, {"font", BP_SELECT, "Typeface", "sans", "sans=Sans serif;serif=Serif;mono=Monospace"}, END_};
+static const BpParam p_json[] = {TEXTPAGE_, {"font", BP_SELECT, "Typeface", "mono", "mono=Monospace;sans=Sans serif"}, END_};
 static const BpParam p_doc[] = {TEXTPAGE_, FONT_, END_};
-static const BpParam p_csv[] = {TEXTPAGE_, {"header", BP_CHECK, "1 行目は見出し", "The first row is a header", "1", NULL}, FONT_, END_};
-#define DPI_ {"dpi", BP_NUM, "解像度 (dpi)", "Resolution (dpi)", "150", NULL}
-#define GRAY_ {"gray", BP_CHECK, "グレースケール", "Greyscale", "0", NULL}
-static const BpParam p_tojpg[] = {DPI_, {"quality", BP_NUM, "画質 (1-100)", "Quality (1-100)", "88", NULL}, GRAY_, PG_("all"), PW_, END_};
+static const BpParam p_csv[] = {TEXTPAGE_, {"header", BP_CHECK, "The first row is a header", "1", NULL}, FONT_, END_};
+#define DPI_ {"dpi", BP_NUM, "Resolution (dpi)", "150", NULL}
+#define GRAY_ {"gray", BP_CHECK, "Greyscale", "0", NULL}
+static const BpParam p_tojpg[] = {DPI_, {"quality", BP_NUM, "Quality (1-100)", "88", NULL}, GRAY_, PG_("all"), PW_, END_};
 static const BpParam p_topng[] = {DPI_, GRAY_, PG_("all"), PW_, END_};
-static const BpParam p_totxt[] = {{"mark", BP_CHECK, "ページの区切りを入れる", "Mark the pages", "0", NULL}, PG_("all"), PW_, END_};
-static const BpParam p_table[] = {{"format", BP_SELECT, "形式", "Format", "xlsx", "xlsx=Excel (.xlsx)|Excel (.xlsx);csv=CSV|CSV"}, PG_("all"), PW_, END_};
-static const BpParam p_images[] = {{"min", BP_NUM, "これより小さい画像は除く (px)", "Skip pictures smaller than (px)", "16", NULL}, PW_, END_};
-static const BpParam p_compress[] = {{"level", BP_SELECT, "圧縮", "Compression", "mid", "low=弱(高画質)|Light (best quality);mid=標準|Standard;high=強(最小)|Strong (smallest);none=画像は変えない|Leave the images alone"}, {"maxpx", BP_NUM, "画像の長辺の上限 (px、0 = 自動)", "Longest side of images (px, 0 = automatic)", "0", NULL}, {"quality", BP_NUM, "JPEG 画質 (0 = 自動)", "JPEG quality (0 = automatic)", "0", NULL}, {"strip", BP_CHECK, "文書情報を削除する", "Remove the document information", "0", NULL}, PW_, END_};
-static const BpParam p_size[] = {{"paper", BP_SELECT, "用紙", "Paper", "a4", PAPERS_ ";hagaki=はがき|Postcard"}, {"orient", BP_SELECT, "向き", "Orientation", "auto", "auto=ページごとに自動|As each page is;portrait=縦|Portrait;landscape=横|Landscape"}, {"scale", BP_CHECK, "用紙に合わせて拡大・縮小する", "Scale to fit", "1", NULL}, {"margin", BP_NUM, "余白 (mm)", "Margin (mm)", "0", NULL}, PW_, END_};
-static const BpParam p_raster[] = {DPI_, {"quality", BP_NUM, "画質 (1-100)", "Quality (1-100)", "80", NULL}, GRAY_, PW_, END_};
-#define PERMS_ {"print", BP_CHECK, "印刷を許可", "Allow printing", "1", NULL}, {"copy", BP_CHECK, "文字のコピーを許可", "Allow copying text", "1", NULL}, {"modify", BP_CHECK, "編集を許可", "Allow changes", "0", NULL}, {"annotate", BP_CHECK, "注釈と入力を許可", "Allow comments and filling in forms", "1", NULL}
-static const BpParam p_enc[] = {{"user", BP_PASS, "開くパスワード", "Password to open", "", NULL}, {"again", BP_PASS, "もう一度入力", "Repeat it", "", NULL}, {"owner", BP_PASS, "管理者パスワード(任意)", "Owner password (optional)", "", NULL}, PERMS_, {"password", BP_PASS, "いまのパスワード(必要な場合)", "Current password (if it has one)", "", NULL}, END_};
-static const BpParam p_perm[] = {{"owner", BP_PASS, "管理者パスワード", "Owner password", "", NULL}, PERMS_, {"password", BP_PASS, "いまのパスワード(必要な場合)", "Current password (if it has one)", "", NULL}, END_};
-static const BpParam p_dec[] = {{"password", BP_PASS, "パスワード", "Password", "", NULL}, END_};
-static const BpParam p_clean[] = {{"scripts", BP_CHECK, "JavaScript と自動動作", "JavaScript and automatic actions", "1", NULL}, {"files", BP_CHECK, "添付ファイル", "Attachments", "1", NULL}, {"meta", BP_CHECK, "文書情報とメタデータ", "Document information and metadata", "1", NULL}, {"annots", BP_CHECK, "コメントなどの注釈", "Comments and other annotations", "0", NULL}, PW_, END_};
-static const BpParam p_flat[] = {{"what", BP_SELECT, "対象", "What", "0", "0=すべて|Everything;1=入力欄だけ|Form fields only;2=注釈だけ|Annotations only"}, PW_, END_};
+static const BpParam p_totxt[] = {{"mark", BP_CHECK, "Mark the pages", "0", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_table[] = {{"format", BP_SELECT, "File format", "xlsx", "xlsx=Excel (.xlsx);csv=CSV"}, PG_("all"), PW_, END_};
+static const BpParam p_images[] = {{"min", BP_NUM, "Skip pictures smaller than (px)", "16", NULL}, PW_, END_};
+static const BpParam p_compress[] = {{"level", BP_SELECT, "Compression", "mid", "low=Light (best quality);mid=Standard;high=Strong (smallest);none=Leave the images alone"}, {"maxpx", BP_NUM, "Longest side of images (px, 0 = automatic)", "0", NULL}, {"quality", BP_NUM, "JPEG quality (0 = automatic)", "0", NULL}, {"strip", BP_CHECK, "Remove the document information", "0", NULL}, PW_, END_};
+static const BpParam p_size[] = {{"paper", BP_SELECT, "Paper", "a4", PAPERS_ ";hagaki=Postcard"}, {"orient", BP_SELECT, "Orientation", "auto", "auto=As each page is;portrait=Portrait;landscape=Landscape"}, {"scale", BP_CHECK, "Scale to fit", "1", NULL}, {"margin", BP_NUM, "Margin (mm)", "0", NULL}, PW_, END_};
+static const BpParam p_raster[] = {DPI_, {"quality", BP_NUM, "Quality (1-100)", "80", NULL}, GRAY_, PW_, END_};
+#define PERMS_ {"print", BP_CHECK, "Allow printing", "1", NULL}, {"copy", BP_CHECK, "Allow copying text", "1", NULL}, {"modify", BP_CHECK, "Allow changes", "0", NULL}, {"annotate", BP_CHECK, "Allow comments and filling in forms", "1", NULL}
+static const BpParam p_enc[] = {{"user", BP_PASS, "Password to open", "", NULL}, {"again", BP_PASS, "Repeat it", "", NULL}, {"owner", BP_PASS, "Owner password (optional)", "", NULL}, PERMS_, {"password", BP_PASS, "Current password (if it has one)", "", NULL}, END_};
+static const BpParam p_perm[] = {{"owner", BP_PASS, "Owner password", "", NULL}, PERMS_, {"password", BP_PASS, "Current password (if it has one)", "", NULL}, END_};
+static const BpParam p_dec[] = {{"password", BP_PASS, "Password", "", NULL}, END_};
+static const BpParam p_clean[] = {{"scripts", BP_CHECK, "JavaScript and automatic actions", "1", NULL}, {"files", BP_CHECK, "Attachments", "1", NULL}, {"meta", BP_CHECK, "Document information and metadata", "1", NULL}, {"annots", BP_CHECK, "Comments and other annotations", "0", NULL}, PW_, END_};
+static const BpParam p_flat[] = {{"what", BP_SELECT, "What", "0", "0=Everything;1=Form fields only;2=Annotations only"}, PW_, END_};
 static const BpParam p_none[] = {END_};
 
-const char *const bp_cat_names[BP_CAT_N][2] = {{"整理する", "Organize"}, {"編集する", "Edit"}, {"PDF に変換", "To PDF"}, {"PDF から変換", "From PDF"}, {"最適化・修復", "Optimize"}, {"保護する", "Secure"}};
+const char *const bp_cat_names[BP_CAT_N] = {"Organize", "Edit", "To PDF", "From PDF", "Optimize", "Secure"};
 
 #define O_ BP_CAT_ORGANIZE
 #define E_ BP_CAT_EDIT
@@ -6804,78 +6807,78 @@ const char *const bp_cat_names[BP_CAT_N][2] = {{"整理する", "Organize"}, {"�
 #define S_ BP_CAT_SECURE
 #define I(c) c
 const BpTool bp_tools[] = {
-  {"merge", O_, I("\uf5fd"), "結合", "Merge", "複数の PDF を 1 つにまとめる", "Combine several PDFs into one", BP_IN_PDF, 2, p_merge, t_merge, NULL},
-  {"split", O_, I("\uf0c4"), "分割", "Split", "ページ数・範囲・しおりで分ける", "Split by page count, ranges or bookmarks", BP_IN_PDF, 1, p_split, t_split, NULL},
-  {"extract", O_, I("\uf56e"), "ページを抜き出す", "Extract pages", "必要なページだけの PDF を作る", "Make a PDF of the pages you need", BP_IN_PDF, 1, p_pages, t_extract, NULL},
-  {"delete", O_, I("\uf2ed"), "ページを削除", "Delete pages", "いらないページを取り除く", "Remove pages you do not need", BP_IN_PDF, 1, p_pages, t_extract, NULL},
-  {"organize", O_, I("\uf0dc"), "並べ替え・複製", "Reorder", "ページの順番を変える、複製する", "Change the order of pages, repeat pages", BP_IN_PDF, 1, p_order, t_extract, NULL},
-  {"rotate", O_, I("\uf2f9"), "回転", "Rotate", "90° 単位で回転する", "Rotate pages in steps of 90°", BP_IN_PDF, 1, p_rotate, t_rotate, NULL},
-  {"rotate-free", O_, I("\uf021"), "自由な角度で回転", "Rotate freely", "好きな角度で回転する", "Rotate by any angle", BP_IN_PDF, 1, p_rotfree, t_rotate_free, NULL},
-  {"reverse", O_, I("\uf885"), "逆順", "Reverse", "ページを最後から並べる", "Put the last page first", BP_IN_PDF, 1, p_pw, t_extract, NULL},
-  {"blank-add", O_, I("\uf15b"), "白紙を挿入", "Add blank pages", "好きな位置に白紙を入れる", "Insert blank pages anywhere", BP_IN_PDF, 1, p_blank, t_blank_add, NULL},
-  {"blank-remove", O_, I("\uf12d"), "白紙を削除", "Remove blank pages", "何も印字のないページを取り除く", "Find and remove empty pages", BP_IN_PDF, 1, p_noblank, t_blank_remove, NULL},
-  {"divide", O_, I("\uf0db"), "見開きを分割", "Divide pages", "1 ページを左右・上下に分ける", "Cut each page into two halves", BP_IN_PDF, 1, p_divide, t_divide, NULL},
-  {"nup", O_, I("\uf00a"), "割り付け (N-up)", "N-up", "1 枚に複数のページを並べる", "Several pages on one sheet", BP_IN_PDF, 1, p_nup, t_nup, NULL},
-  {"booklet", O_, I("\uf518"), "小冊子", "Booklet", "中とじ冊子の順に面付けする", "Impose pages for a folded booklet", BP_IN_PDF, 1, p_booklet, t_booklet, NULL},
-  {"single", O_, I("\uf338"), "1 ページにつなげる", "One long page", "全ページを長い 1 ページにする", "Join all pages into a single one", BP_IN_PDF, 1, p_single, t_single, NULL},
-  {"poster", O_, I("\uf5a0"), "ポスター印刷", "Poster", "1 ページを複数の用紙に分けて拡大する", "Enlarge a page over several sheets", BP_IN_PDF, 1, p_poster, t_poster, NULL},
-  {"alternate", O_, I("\uf074"), "交互に結合", "Alternate merge", "表面と裏面のスキャンを 1 枚ずつ交互に", "Interleave pages, e.g. scanned fronts and backs", BP_IN_PDF, 2, p_alt, t_merge, NULL},
-  {"attach", O_, I("\uf0c6"), "ファイルを添付", "Add attachments", "最初の PDF に残りのファイルを添付する", "Attach the other files to the first PDF", BP_IN_PDF | BP_IN_ANY, 2, p_pw, t_attach, NULL},
-  {"attach-get", O_, I("\uf019"), "添付を取り出す", "Extract attachments", "添付ファイルを保存する", "Save the files inside a PDF", BP_IN_PDF, 1, p_pw, t_attach_get, NULL},
-  {"attach-del", O_, I("\uf127"), "添付を削除", "Remove attachments", "添付ファイルをすべて取り除く", "Delete all files inside a PDF", BP_IN_PDF, 1, p_pw, t_attach_del, NULL},
-  {"info", O_, I("\uf05a"), "PDF の情報", "Information", "ページ寸法・文書情報などを調べる", "Page sizes, properties and contents", BP_IN_PDF, 1, p_pw, t_info, NULL},
-  {"metadata", O_, I("\uf02b"), "文書情報を編集", "Edit metadata", "タイトルや作成者を変える", "Change title, author and keywords", BP_IN_PDF, 1, p_meta, t_meta, pf_meta},
-  {"compare", O_, I("\uf24e"), "2 つを比較", "Compare", "見た目の違いに色を付けて並べる", "Show two PDFs side by side with the differences", BP_IN_PDF, 2, p_compare, t_compare, NULL},
-  {"zip", O_, I("\uf1c6"), "ZIP にまとめる", "To ZIP", "複数のファイルを 1 つの ZIP に", "Put several files into one ZIP", BP_IN_ANY, 0, p_none, t_zip, NULL},
+  {"merge", O_, I("\uf5fd"), "Merge", "Combine several PDFs into one", BP_IN_PDF, 2, p_merge, t_merge, NULL},
+  {"split", O_, I("\uf0c4"), "Split", "Split by page count, ranges or bookmarks", BP_IN_PDF, 1, p_split, t_split, NULL},
+  {"extract", O_, I("\uf56e"), "Extract pages", "Make a PDF of the pages you need", BP_IN_PDF, 1, p_pages, t_extract, NULL},
+  {"delete", O_, I("\uf2ed"), "Delete pages", "Remove pages you do not need", BP_IN_PDF, 1, p_pages, t_extract, NULL},
+  {"organize", O_, I("\uf0dc"), "Reorder", "Change the order of pages, repeat pages", BP_IN_PDF, 1, p_order, t_extract, NULL},
+  {"rotate", O_, I("\uf2f9"), "Rotate", "Rotate pages in steps of 90°", BP_IN_PDF, 1, p_rotate, t_rotate, NULL},
+  {"rotate-free", O_, I("\uf021"), "Rotate freely", "Rotate by any angle", BP_IN_PDF, 1, p_rotfree, t_rotate_free, NULL},
+  {"reverse", O_, I("\uf885"), "Reverse", "Put the last page first", BP_IN_PDF, 1, p_pw, t_extract, NULL},
+  {"blank-add", O_, I("\uf15b"), "Add blank pages", "Insert blank pages anywhere", BP_IN_PDF, 1, p_blank, t_blank_add, NULL},
+  {"blank-remove", O_, I("\uf12d"), "Remove blank pages", "Find and remove empty pages", BP_IN_PDF, 1, p_noblank, t_blank_remove, NULL},
+  {"divide", O_, I("\uf0db"), "Divide pages", "Cut each page into two halves", BP_IN_PDF, 1, p_divide, t_divide, NULL},
+  {"nup", O_, I("\uf00a"), "N-up", "Several pages on one sheet", BP_IN_PDF, 1, p_nup, t_nup, NULL},
+  {"booklet", O_, I("\uf518"), "Booklet", "Impose pages for a folded booklet", BP_IN_PDF, 1, p_booklet, t_booklet, NULL},
+  {"single", O_, I("\uf338"), "One long page", "Join all pages into a single one", BP_IN_PDF, 1, p_single, t_single, NULL},
+  {"poster", O_, I("\uf5a0"), "Poster", "Enlarge a page over several sheets", BP_IN_PDF, 1, p_poster, t_poster, NULL},
+  {"alternate", O_, I("\uf074"), "Alternate merge", "Interleave pages, e.g. scanned fronts and backs", BP_IN_PDF, 2, p_alt, t_merge, NULL},
+  {"attach", O_, I("\uf0c6"), "Add attachments", "Attach the other files to the first PDF", BP_IN_PDF | BP_IN_ANY, 2, p_pw, t_attach, NULL},
+  {"attach-get", O_, I("\uf019"), "Extract attachments", "Save the files inside a PDF", BP_IN_PDF, 1, p_pw, t_attach_get, NULL},
+  {"attach-del", O_, I("\uf127"), "Remove attachments", "Delete all files inside a PDF", BP_IN_PDF, 1, p_pw, t_attach_del, NULL},
+  {"info", O_, I("\uf05a"), "PDF information", "Page sizes, properties and contents", BP_IN_PDF, 1, p_pw, t_info, NULL},
+  {"metadata", O_, I("\uf02b"), "Edit metadata", "Change title, author and keywords", BP_IN_PDF, 1, p_meta, t_meta, pf_meta},
+  {"compare", O_, I("\uf24e"), "Compare", "Show two PDFs side by side with the differences", BP_IN_PDF, 2, p_compare, t_compare, NULL},
+  {"zip", O_, I("\uf1c6"), "To ZIP", "Put several files into one ZIP", BP_IN_ANY, 0, p_none, t_zip, NULL},
 
-  {"page-numbers", E_, I("\uf292"), "ページ番号", "Page numbers", "番号を好きな位置と書式で入れる", "Number the pages", BP_IN_PDF, 1, p_numbers, t_numbers, NULL},
-  {"header-footer", E_, I("\uf0c9"), "ヘッダー・フッター", "Header and footer", "日付・ファイル名・ページ番号を入れる", "Date, file name and page numbers", BP_IN_PDF, 1, p_hf, t_numbers, NULL},
-  {"watermark", E_, I("\uf043"), "透かし", "Watermark", "文字か画像を薄く重ねる", "Put a faint text or picture on the pages", BP_IN_PDF, 1, p_wm, t_watermark, NULL},
-  {"stamp", E_, I("\uf5bf"), "スタンプ", "Stamp", "承認済・社外秘などの印を押す", "Approved, draft, confidential ...", BP_IN_PDF, 1, p_stamp, t_watermark, NULL},
-  {"sign", E_, I("\uf5b7"), "署名・印影", "Sign", "署名や印鑑の画像を置く", "Place a picture of your signature", BP_IN_PDF, 1, p_sign, t_sign, NULL},
-  {"crop", E_, I("\uf125"), "トリミング", "Crop", "余白を切り取る(自動検出つき)", "Trim margins, also automatically", BP_IN_PDF, 1, p_crop, t_crop, NULL},
-  {"bookmarks", E_, I("\uf02e"), "しおりを編集", "Edit bookmarks", "しおりを追加・変更・削除する", "Add, change and delete bookmarks", BP_IN_PDF, 1, p_marks, t_marks, pf_marks},
-  {"toc", E_, I("\uf03a"), "目次を作る", "Table of contents", "しおりからリンク付きの目次を作る", "A linked contents page from the bookmarks", BP_IN_PDF, 1, p_toc, t_toc, NULL},
-  {"form-fill", E_, I("\uf14a"), "フォームに入力", "Fill in forms", "入力欄にまとめて値を入れる", "Fill in the fields of a form", BP_IN_PDF, 1, p_form, t_form, pf_form},
-  {"invert", E_, I("\uf042"), "色を反転", "Invert colours", "暗い背景で読みやすくする", "A dark version of the document", BP_IN_PDF, 1, p_allpages, t_blend, NULL},
-  {"background", E_, I("\uf576"), "背景色", "Background colour", "ページの背景に色を付ける", "Give the pages a colour", BP_IN_PDF, 1, p_color, t_blend, NULL},
-  {"text-color", E_, I("\uf031"), "文字の色", "Text colour", "すべての文字の色を変える", "Change the colour of all text", BP_IN_PDF, 1, p_tcolor, t_textcolor, NULL},
-  {"deskew", E_, I("\uf0d0"), "傾きを補正", "Deskew", "斜めにスキャンしたページをまっすぐに", "Straighten crooked scans", BP_IN_PDF, 1, p_allpages, t_rotate_free, NULL},
-  {"annots-remove", E_, I("\uf4b3"), "注釈を削除", "Remove annotations", "コメント・マーカーなどを取り除く", "Delete comments and highlights", BP_IN_PDF, 1, p_noann, t_annots_del, NULL},
-  {"layers", E_, I("\uf0c5"), "レイヤー", "Layers", "レイヤーの表示を切り替える", "Show or hide layers", BP_IN_PDF, 1, p_layers, t_layers, pf_layers},
+  {"page-numbers", E_, I("\uf292"), "Page numbers", "Number the pages", BP_IN_PDF, 1, p_numbers, t_numbers, NULL},
+  {"header-footer", E_, I("\uf0c9"), "Header and footer", "Date, file name and page numbers", BP_IN_PDF, 1, p_hf, t_numbers, NULL},
+  {"watermark", E_, I("\uf043"), "Watermark", "Put a faint text or picture on the pages", BP_IN_PDF, 1, p_wm, t_watermark, NULL},
+  {"stamp", E_, I("\uf5bf"), "Stamp", "Approved, draft, confidential ...", BP_IN_PDF, 1, p_stamp, t_watermark, NULL},
+  {"sign", E_, I("\uf5b7"), "Sign", "Place a picture of your signature", BP_IN_PDF, 1, p_sign, t_sign, NULL},
+  {"crop", E_, I("\uf125"), "Crop", "Trim margins, also automatically", BP_IN_PDF, 1, p_crop, t_crop, NULL},
+  {"bookmarks", E_, I("\uf02e"), "Edit bookmarks", "Add, change and delete bookmarks", BP_IN_PDF, 1, p_marks, t_marks, pf_marks},
+  {"toc", E_, I("\uf03a"), "Table of contents", "A linked contents page from the bookmarks", BP_IN_PDF, 1, p_toc, t_toc, NULL},
+  {"form-fill", E_, I("\uf14a"), "Fill in forms", "Fill in the fields of a form", BP_IN_PDF, 1, p_form, t_form, pf_form},
+  {"invert", E_, I("\uf042"), "Invert colours", "A dark version of the document", BP_IN_PDF, 1, p_allpages, t_blend, NULL},
+  {"background", E_, I("\uf576"), "Background colour", "Give the pages a colour", BP_IN_PDF, 1, p_color, t_blend, NULL},
+  {"text-color", E_, I("\uf031"), "Text colour", "Change the colour of all text", BP_IN_PDF, 1, p_tcolor, t_textcolor, NULL},
+  {"deskew", E_, I("\uf0d0"), "Deskew", "Straighten crooked scans", BP_IN_PDF, 1, p_allpages, t_rotate_free, NULL},
+  {"annots-remove", E_, I("\uf4b3"), "Remove annotations", "Delete comments and highlights", BP_IN_PDF, 1, p_noann, t_annots_del, NULL},
+  {"layers", E_, I("\uf0c5"), "Layers", "Show or hide layers", BP_IN_PDF, 1, p_layers, t_layers, pf_layers},
 
-  {"img2pdf", T_, I("\uf03e"), "画像 → PDF", "Images to PDF", "JPG・PNG・BMP・GIF・PSD・SVG から", "From JPG, PNG, BMP, GIF, PSD and SVG", BP_IN_IMAGE, 0, p_img, t_img2pdf, NULL},
-  {"txt2pdf", T_, I("\uf15c"), "テキスト → PDF", "Text to PDF", "UTF-8 / Shift_JIS のテキストから", "From plain text", BP_IN_TEXT, 1, p_text, t_txt2pdf, NULL},
-  {"md2pdf", T_, I("\uf1dd"), "Markdown → PDF", "Markdown to PDF", "見出し・表・リストを整形する", "With headings, tables and lists", BP_IN_TEXT, 1, p_doc, t_md2pdf, NULL},
-  {"html2pdf", T_, I("\uf121"), "HTML → PDF", "HTML to PDF", "本文を PDF にする(CSS は反映しない)", "The text of a page (without its CSS)", BP_IN_TEXT, 1, p_doc, t_html2pdf, NULL},
-  {"office2pdf", T_, I("\uf1c2"), "Word / Excel / PowerPoint → PDF", "Office to PDF", "docx・xlsx・pptx の本文と画像(簡易変換)", "Text, tables and pictures of docx, xlsx, pptx (simplified)", BP_IN_ANY, 1, p_doc, t_office2pdf, NULL},
-  {"epub2pdf", T_, I("\uf02d"), "EPUB → PDF", "EPUB to PDF", "電子書籍を PDF にする", "Turn an e-book into a PDF", BP_IN_ANY, 1, p_doc, t_epub2pdf, NULL},
-  {"cbz2pdf", T_, I("\uf302"), "CBZ / ZIP → PDF", "CBZ / ZIP to PDF", "画像の入った書庫をまとめる", "An archive of pictures as one PDF", BP_IN_ANY, 1, p_cbz, t_cbz2pdf, NULL},
-  {"csv2pdf", T_, I("\uf0ce"), "CSV → PDF", "CSV to PDF", "表として整形する", "Laid out as a table", BP_IN_TEXT, 1, p_csv, t_csv2pdf, NULL},
-  {"json2pdf", T_, I("\uf1c9"), "JSON → PDF", "JSON to PDF", "字下げして読みやすくする", "Indented and readable", BP_IN_TEXT, 1, p_json, t_json2pdf, NULL},
+  {"img2pdf", T_, I("\uf03e"), "Images to PDF", "From JPG, PNG, BMP, GIF, PSD and SVG", BP_IN_IMAGE, 0, p_img, t_img2pdf, NULL},
+  {"txt2pdf", T_, I("\uf15c"), "Text to PDF", "From plain text", BP_IN_TEXT, 1, p_text, t_txt2pdf, NULL},
+  {"md2pdf", T_, I("\uf1dd"), "Markdown to PDF", "With headings, tables and lists", BP_IN_TEXT, 1, p_doc, t_md2pdf, NULL},
+  {"html2pdf", T_, I("\uf121"), "HTML to PDF", "The text of a page (without its CSS)", BP_IN_TEXT, 1, p_doc, t_html2pdf, NULL},
+  {"office2pdf", T_, I("\uf1c2"), "Office to PDF", "Text, tables and pictures of docx, xlsx, pptx (simplified)", BP_IN_ANY, 1, p_doc, t_office2pdf, NULL},
+  {"epub2pdf", T_, I("\uf02d"), "EPUB to PDF", "Turn an e-book into a PDF", BP_IN_ANY, 1, p_doc, t_epub2pdf, NULL},
+  {"cbz2pdf", T_, I("\uf302"), "CBZ / ZIP to PDF", "An archive of pictures as one PDF", BP_IN_ANY, 1, p_cbz, t_cbz2pdf, NULL},
+  {"csv2pdf", T_, I("\uf0ce"), "CSV to PDF", "Laid out as a table", BP_IN_TEXT, 1, p_csv, t_csv2pdf, NULL},
+  {"json2pdf", T_, I("\uf1c9"), "JSON to PDF", "Indented and readable", BP_IN_TEXT, 1, p_json, t_json2pdf, NULL},
 
-  {"pdf2jpg", F_, I("\uf1c5"), "PDF → JPG", "PDF to JPG", "ページを JPEG 画像にする", "Every page as a JPEG picture", BP_IN_PDF, 1, p_tojpg, t_pdf2img, NULL},
-  {"pdf2png", F_, I("\uf1c5"), "PDF → PNG", "PDF to PNG", "ページを PNG 画像にする", "Every page as a PNG picture", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
-  {"pdf2tiff", F_, I("\uf1c5"), "PDF → TIFF", "PDF to TIFF", "全ページを 1 つの TIFF にする", "All pages in one TIFF file", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
-  {"pdf2bmp", F_, I("\uf1c5"), "PDF → BMP", "PDF to BMP", "ページを BMP 画像にする", "Every page as a BMP picture", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
-  {"pdf2txt", F_, I("\uf15c"), "PDF → テキスト", "PDF to text", "文字を取り出す", "Extract the text", BP_IN_PDF, 1, p_totxt, t_pdf2txt, NULL},
-  {"pdf2docx", F_, I("\uf1c2"), "PDF → Word", "PDF to Word", "本文を編集できる docx にする(簡易変換)", "The text as an editable docx (simplified)", BP_IN_PDF, 1, p_pw, t_pdf2docx, NULL},
-  {"pdf2xlsx", F_, I("\uf1c3"), "PDF → Excel / CSV", "PDF to Excel / CSV", "表を行と列に並べて取り出す", "Tables as rows and columns", BP_IN_PDF, 1, p_table, t_pdf2table, NULL},
-  {"pdf2json", F_, I("\uf1c9"), "PDF → JSON", "PDF to JSON", "文字と位置・文書情報を書き出す", "Text with positions, and properties", BP_IN_PDF, 1, p_pw, t_pdf2json, NULL},
-  {"images", F_, I("\uf302"), "画像を取り出す", "Extract images", "中の画像を元の画質で保存する", "Save the pictures inside a PDF", BP_IN_PDF, 1, p_images, t_extract_images, NULL},
-  {"greyscale", F_, I("\uf53f"), "グレースケール", "Greyscale", "見た目を白黒の濃淡にする", "Turn the pages grey", BP_IN_PDF, 1, p_allpages, t_blend, NULL},
+  {"pdf2jpg", F_, I("\uf1c5"), "PDF to JPG", "Every page as a JPEG picture", BP_IN_PDF, 1, p_tojpg, t_pdf2img, NULL},
+  {"pdf2png", F_, I("\uf1c5"), "PDF to PNG", "Every page as a PNG picture", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
+  {"pdf2tiff", F_, I("\uf1c5"), "PDF to TIFF", "All pages in one TIFF file", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
+  {"pdf2bmp", F_, I("\uf1c5"), "PDF to BMP", "Every page as a BMP picture", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
+  {"pdf2txt", F_, I("\uf15c"), "PDF to text", "Extract the text", BP_IN_PDF, 1, p_totxt, t_pdf2txt, NULL},
+  {"pdf2docx", F_, I("\uf1c2"), "PDF to Word", "The text as an editable docx (simplified)", BP_IN_PDF, 1, p_pw, t_pdf2docx, NULL},
+  {"pdf2xlsx", F_, I("\uf1c3"), "PDF to Excel / CSV", "Tables as rows and columns", BP_IN_PDF, 1, p_table, t_pdf2table, NULL},
+  {"pdf2json", F_, I("\uf1c9"), "PDF to JSON", "Text with positions, and properties", BP_IN_PDF, 1, p_pw, t_pdf2json, NULL},
+  {"images", F_, I("\uf302"), "Extract images", "Save the pictures inside a PDF", BP_IN_PDF, 1, p_images, t_extract_images, NULL},
+  {"greyscale", F_, I("\uf53f"), "Greyscale", "Turn the pages grey", BP_IN_PDF, 1, p_allpages, t_blend, NULL},
 
-  {"compress", Z_, I("\uf066"), "圧縮", "Compress", "ファイルを小さくする", "Make the file smaller", BP_IN_PDF, 1, p_compress, t_compress, NULL},
-  {"page-size", Z_, I("\uf31e"), "用紙サイズを統一", "Page size", "A4 などにそろえる", "Give all pages the same size", BP_IN_PDF, 1, p_size, t_pagesize, NULL},
-  {"repair", Z_, I("\uf0ad"), "修復", "Repair", "壊れた PDF を作り直す", "Rebuild a damaged PDF", BP_IN_PDF, 1, p_pw, t_rewrite, NULL},
-  {"rasterize", Z_, I("\uf5fc"), "画像化", "Rasterize", "ページ全体を画像にする", "Turn the pages into pictures", BP_IN_PDF, 1, p_raster, t_rasterize, NULL},
+  {"compress", Z_, I("\uf066"), "Compress", "Make the file smaller", BP_IN_PDF, 1, p_compress, t_compress, NULL},
+  {"page-size", Z_, I("\uf31e"), "Page size", "Give all pages the same size", BP_IN_PDF, 1, p_size, t_pagesize, NULL},
+  {"repair", Z_, I("\uf0ad"), "Repair", "Rebuild a damaged PDF", BP_IN_PDF, 1, p_pw, t_rewrite, NULL},
+  {"rasterize", Z_, I("\uf5fc"), "Rasterize", "Turn the pages into pictures", BP_IN_PDF, 1, p_raster, t_rasterize, NULL},
 
-  {"encrypt", S_, I("\uf023"), "パスワードを付ける", "Encrypt", "AES-256 で暗号化する", "Protect a PDF with AES-256", BP_IN_PDF, 1, p_enc, t_encrypt, NULL},
-  {"decrypt", S_, I("\uf13e"), "パスワードを外す", "Decrypt", "パスワードを知っている PDF の保護を解く", "Remove a password you know", BP_IN_PDF, 1, p_dec, t_rewrite, NULL},
-  {"permissions", S_, I("\uf502"), "権限を設定", "Permissions", "印刷・コピー・編集を制限する", "Restrict printing, copying and changes", BP_IN_PDF, 1, p_perm, t_encrypt, NULL},
-  {"sanitize", S_, I("\uf51a"), "無害化", "Sanitize", "スクリプト・添付・隠れた情報を消す", "Remove scripts, attachments and hidden data", BP_IN_PDF, 1, p_clean, t_sanitize, NULL},
-  {"metadata-remove", S_, I("\uf070"), "文書情報を削除", "Remove metadata", "作成者や日時などを消す", "Delete author, dates and the like", BP_IN_PDF, 1, p_pw, t_sanitize, NULL},
-  {"flatten", S_, I("\uf5ee"), "フラット化", "Flatten", "注釈と入力欄を本文に固定する", "Make annotations and fields part of the page", BP_IN_PDF, 1, p_flat, t_flatten, NULL},
+  {"encrypt", S_, I("\uf023"), "Encrypt", "Protect a PDF with AES-256", BP_IN_PDF, 1, p_enc, t_encrypt, NULL},
+  {"decrypt", S_, I("\uf13e"), "Decrypt", "Remove a password you know", BP_IN_PDF, 1, p_dec, t_rewrite, NULL},
+  {"permissions", S_, I("\uf502"), "Permissions", "Restrict printing, copying and changes", BP_IN_PDF, 1, p_perm, t_encrypt, NULL},
+  {"sanitize", S_, I("\uf51a"), "Sanitize", "Remove scripts, attachments and hidden data", BP_IN_PDF, 1, p_clean, t_sanitize, NULL},
+  {"metadata-remove", S_, I("\uf070"), "Remove metadata", "Delete author, dates and the like", BP_IN_PDF, 1, p_pw, t_sanitize, NULL},
+  {"flatten", S_, I("\uf5ee"), "Flatten", "Make annotations and fields part of the page", BP_IN_PDF, 1, p_flat, t_flatten, NULL},
 };
 const int bp_tool_count = (int)G_N_ELEMENTS(bp_tools);
 
@@ -6949,9 +6952,9 @@ int bp_job_run(BpJob *j)
   j->err[0] = 0;
   j->need_password = 0;
   j->progress = 0;
-  if (!j->tool) return bp_fail(j, "ツールがありません", "No such tool");
+  if (!j->tool) return bp_fail(j, "No such tool");
   int need = MAX(j->tool->min_files, 1);
-  if (j->nin < need) return need == 2 ? bp_fail(j, "ファイルを 2 つ以上追加してください", "Add at least two files") : bp_fail(j, "ファイルを追加してください", "Add a file");
+  if (j->nin < need) return need == 2 ? bp_fail(j, "Add at least two files") : bp_fail(j, "Add a file");
   int ok = 1;
   if (j->tool->min_files == 1) {
     const BpFile *in = j->in;
@@ -6974,7 +6977,7 @@ int bp_job_run(BpJob *j)
     bp_files_free(j->out, j->nout);
     j->out = NULL;
     j->nout = 0;
-    if (!j->err[0]) bp_fail(j, "処理できませんでした", "The tool failed");
+    if (!j->err[0]) bp_fail(j, "The tool failed");
   }
   return ok;
 }
@@ -6995,7 +6998,7 @@ int bp_workflow_run(BpJob *j, const char *spec)
     BpJob s;
     const BpTool *t = bp_tool_find(id);
     if (!t) {
-      snprintf(j->err, sizeof j->err, TR("不明なツール: %s", "Unknown tool: %s"), id);
+      snprintf(j->err, sizeof j->err, TR("Unknown tool: %s"), id);
       ok = 0;
       break;
     }
@@ -7027,11 +7030,11 @@ int bp_workflow_run(BpJob *j, const char *spec)
     ok = bp_job_run(&s);
 
     if (!ok) {
-      snprintf(j->err, sizeof j->err, "%s: %.300s", TR(t->ja, t->en), s.err);
+      snprintf(j->err, sizeof j->err, "%s: %.300s", TR(t->en), s.err);
       j->need_password = s.need_password;
     }
     else {
-      if (s.note) bp_note(j, "%s: %s", TR(t->ja, t->en), s.note);
+      if (s.note) bp_note(j, "%s: %s", TR(t->en), s.note);
       bp_files_free(cur, n);
       cur = s.out;
       n = s.nout;
@@ -7042,7 +7045,7 @@ int bp_workflow_run(BpJob *j, const char *spec)
     j->progress = MIN(0.95f, j->progress + 0.2f);
   }
   g_strfreev(l);
-  if (ok && !cur) ok = bp_fail(j, "手順がありません", "There are no steps");
+  if (ok && !cur) ok = bp_fail(j, "There are no steps");
   if (ok) {
     j->out = cur;
     j->nout = n;

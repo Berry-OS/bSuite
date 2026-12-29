@@ -6,6 +6,11 @@
  * selection, history, commands).
  */
 #include "il.h"
+#include "../common/tr.h"
+static const char *as_written(const char *s) {
+  return s;
+}
+const char *(*text_tr)(const char *) = as_written;
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -1509,9 +1514,9 @@ char *xstrdup(const char *s) {
 }
 
 /* ── objects ───────────────────────────────────────────────────────── */
-const struct Blend blend_info[BM_COUNT] = { {"通常", "normal", "Normal"}, {"乗算", "multiply", "Multiply"}, {"スクリーン", "screen", "Screen"}, {"オーバーレイ", "overlay", "Overlay"}, {"比較 (暗)", "darken", "Darken"}, {"比較 (明)", "lighten", "Lighten"},
-  {"覆い焼き", "color-dodge", "ColorDodge"}, {"焼き込み", "color-burn", "ColorBurn"}, {"ハードライト", "hard-light", "HardLight"}, {"ソフトライト", "soft-light", "SoftLight"}, {"差の絶対値", "difference", "Difference"}, {"除外", "exclusion", "Exclusion"},
-  {"色相", "hue", "Hue"}, {"彩度", "saturation", "Saturation"}, {"カラー", "color", "Color"}, {"輝度", "luminosity", "Luminosity"}
+const struct Blend blend_info[BM_COUNT] = { {"Normal blend", "normal", "Normal"}, {"Multiply", "multiply", "Multiply"}, {"Screen blend", "screen", "Screen"}, {"Overlay", "overlay", "Overlay"}, {"Darken", "darken", "Darken"}, {"Lighten", "lighten", "Lighten"},
+  {"Colour dodge", "color-dodge", "ColorDodge"}, {"Colour burn", "color-burn", "ColorBurn"}, {"Hard light", "hard-light", "HardLight"}, {"Soft light", "soft-light", "SoftLight"}, {"Difference", "difference", "Difference"}, {"Exclusion", "exclusion", "Exclusion"},
+  {"Hue", "hue", "Hue"}, {"Saturation", "saturation", "Saturation"}, {"Colour", "color", "Color"}, {"Luminosity", "luminosity", "Luminosity"}
 };
 void paint_solid(Paint *p, uint32_t c) {
   memset(p, 0, sizeof *p);
@@ -1800,7 +1805,7 @@ int layer_add(Doc *d, const char *name) {
   Obj *o = obj_new(d, O_LAYER);
   for (i = 0; i < d->s.n; i++) n += d->s.v[i].o->kind == O_LAYER;
   if (name) snprintf(o->name, sizeof o->name, "%s", name);
-  else snprintf(o->name, sizeof o->name, "レイヤー %d", n);
+  else snprintf(o->name, sizeof o->name, _("Layer %d"), n);
   i = node_insert(d, at >= 0 ? node_end(d, at) : d->s.n, 0, o);
   d->s.v[i].open = 1;
   d->s.layer = o->id;
@@ -1879,9 +1884,9 @@ Doc *doc_new(double w, double h) {
   d->s.b[0].r = (Rc) {
     0, 0, w, h
   };
-  strcpy(d->s.b[0].name, "アートボード 1");
+  strcpy(d->s.b[0].name, _("Artboard 1"));
   layer_add(d, NULL);
-  doc_commit(d, "新規");
+  doc_commit(d, _("New"));
   doc_saved(d);
   return d;
 }
@@ -2133,7 +2138,7 @@ int sel_group(Doc *d, int clip) {
   }
   g = obj_new(d, O_GROUP);
   g->clip = clip;
-  strcpy(g->name, clip ? "クリップグループ" : "グループ");
+  strcpy(g->name, clip ? _("Clip group") : _("Layer group"));
   node_insert(d, i, dep, g);
   d->s.v[i].sel = 1;
   prune(d);
@@ -2403,7 +2408,7 @@ int sel_pathfinder(Doc *d, int op) {
       if (op == PF_TRIM) o[i]->st.p.kind = PT_NONE;
       o[i]->path = f[i];
     }
-    if (m) ok = sel_replace(d, o, m, "グループ");
+    if (m) ok = sel_replace(d, o, m, _("Layer group"));
     free(o);
     free(f);
     free(st);
@@ -2461,7 +2466,7 @@ int sel_outline_text(Doc *d) {
       Path p = path_dup(obj_outline(o));
       obj_path_set(o, p);
       o->kind = O_PATH;
-      if (!*o->name) snprintf(o->name, sizeof o->name, "アウトライン");
+      if (!*o->name) snprintf(o->name, sizeof o->name, _("Outlines"));
       free(o->t.s);
       o->t.s = NULL;
       m++;
@@ -2516,7 +2521,7 @@ int sel_compound(Doc *d) {
   r = obj_new(d, O_PATH);
   look(r, d->s.v[l[0]].o);
   r->evenodd = 1;
-  strcpy(r->name, "複合パス");
+  strcpy(r->name, _("Compound path"));
   for (i = 0; i < n; i++) path_join(&r->path, obj_outline(d->s.v[l[i]].o));
   free(l);
   return sel_replace(d, &r, 1, NULL);
@@ -2919,7 +2924,7 @@ int sel_blend(Doc *d, int steps) {
   }
   d->s.v[l[n - 1]].o->ref++;
   o[m++] = d->s.v[l[n - 1]].o;
-  k = sel_replace(d, o, m, "ブレンド");
+  k = sel_replace(d, o, m, _("Blend"));
   free(o);
   free(l);
   return k;
@@ -2976,7 +2981,7 @@ int sel_repeat(Doc *d, int kind, int n, int m, double a, double b) {
   dep = d->s.v[top].d;
   g = obj_new(d, O_GROUP);
   id = g->id;
-  strcpy(g->name, kind == 0 ? "グリッドリピート" : kind == 1 ? "ラジアルリピート" : "ミラーリピート");
+  strcpy(g->name, kind == 0 ? _("Grid repeat") : kind == 1 ? _("Circular repeat") : _("Mirror repeat"));
   at = node_insert(d, node_end(d, top), dep, g);
   for (y = 0; y < (kind ? 1 : m); y++) for (x = 0; x < (kind == 2 ? 2 : n); x++) {
       int s = node_end(d, at), e = clip_put(d, &c, s, dep + 1);

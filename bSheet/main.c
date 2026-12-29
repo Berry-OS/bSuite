@@ -11,6 +11,7 @@
 #endif
 #define LUNA_UI_IMPLEMENTATION
 #include "luna-ui.h"
+#include "../common/lang.h"
 #define Style SheetStyle                 /* the macOS headers have a Style of their own */
 #include "sheet.h"
 #include <ctype.h>
@@ -55,7 +56,7 @@
 static Doc D;
 #define BK (D.b)
 static char g_path[1024], g_shot[1024], g_open_arg[1024], g_sample[32], g_ui_script[1024];
-static int g_dark, g_ja, g_rev = 1, g_dirty = 1, g_ui_dirty = 1, g_quit_ok, g_mods;
+static int g_dark, g_rev = 1, g_dirty = 1, g_ui_dirty = 1, g_quit_ok, g_mods;
 static float g_zoom = 1;
 static double g_now;
 static int g_frames, g_script_end;
@@ -76,6 +77,7 @@ static void mark(void) {
 typedef struct {
   uint32_t bg, fg, line, head, head_fg, head_sel, accent, panel, dim;
 } Theme;
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
 static const Theme g_themes[2] = {
   { 0xFFFFFF, 0x1B1F1D, 0xE1E5E3, 0xF3F5F4, 0x5C6662, 0xD3E8DB, 0x1F7A43, 0xFFFFFF, 0x8A9490 },
   { 0x1B1E1D, 0xE6EAE8, 0x2F3533, 0x252A28, 0x9BA6A1, 0x2B4A37, 0x4CB377, 0x232826, 0x7D8883 }
@@ -83,39 +85,7 @@ static const Theme g_themes[2] = {
 #define TH (&g_themes[g_dark])
 
 /* ── texts ───────────────────────────────────────────────────────────── */
-static const char *const g_tr[][2] = {
-  { "Export as Markdown...", "Markdown で書き出し..." }, { "Export as Marp slides...", "Marp スライドで書き出し..." }, { "Marp slides saved", "Marp スライドを保存しました" }, { "Marp slides", "Marp スライド" }, { "Saved as Markdown, without charts and pictures", "Markdown で保存しました（グラフと画像は含みません）" }, { "Saved as Markdown", "Markdown で保存しました" }, { "That is too much for one table.", "1 つの表にするには多すぎます。" }, { "Copied as Markdown", "Markdown でコピーしました" }, { "Copy as Markdown", "Markdown でコピー" }, { "This sheet is protected. Data > Protect sheet removes the protection.", "このシートは保護されています。「データ」の「シートの保護」で解除できます。" }, { "Locked when protected", "保護時にロック" }, { "Unprotect sheet...", "シート保護を解除..." }, { "Protect sheet...", "シートの保護..." }, { "Protect sheet", "シートの保護" }, { "Unprotect sheet", "シート保護の解除" }, { "Format cells", "セルの書式" }, { "Row and column size", "行と列のサイズ" }, { "Insert rows and columns", "行と列の挿入" }, { "Delete rows and columns", "行と列の削除" }, { "Sort and filter", "並べ替えとフィルター" }, { "Charts, pictures, comments", "グラフ・画像・コメント" }, { "Still allowed on the protected sheet", "保護中も許可する操作" }, { "Password (may stay empty)", "パスワード（空でも可）" }, { "Password again", "パスワード（確認）" }, { "Password", "パスワード" }, { "This guards against mistakes. It does not encrypt the file.", "誤操作を防ぐためのもので、ファイルは暗号化されません。" }, { "The sheet is no longer protected", "シートの保護を解除しました" }, { "The sheet is protected", "シートを保護しました" }, { "The password is wrong.", "パスワードが違います。" }, { "The two passwords differ.", "2 つのパスワードが一致しません。" }, { "This password was set by a program in a way bSheet cannot check.", "このパスワードは bSheet で確認できない方式で設定されています。" },
-  { "File", "ファイル" }, { "Home", "ホーム" }, { "Insert", "挿入" }, { "Formulas", "数式" }, { "Data", "データ" }, { "View", "表示" },
-  { "New", "新規" }, { "Open...", "開く..." }, { "Save", "保存" }, { "Save as...", "名前を付けて保存..." }, { "Export sheet as CSV...", "シートを CSV に書き出す..." }, { "Sample: sales dashboard", "サンプル: 売上ダッシュボード" }, { "Sample: budget", "サンプル: 家計簿" }, { "Keyboard shortcuts", "キーボードショートカット" }, { "Quit", "終了" },
-  { "Undo", "元に戻す" }, { "Redo", "やり直し" }, { "Cut", "切り取り" }, { "Copy", "コピー" }, { "Paste", "貼り付け" }, { "Paste special", "形式を選択して貼り付け" }, { "Paste values", "値の貼り付け" }, { "Paste formulas", "数式の貼り付け" }, { "Paste formats", "書式の貼り付け" }, { "Paste transposed", "行/列を入れ替えて貼り付け" }, { "Format painter", "書式のコピー" },
-  { "Clipboard", "クリップボード" }, { "Font", "フォント" }, { "Alignment", "配置" }, { "Number", "数値" }, { "Styles", "スタイル" }, { "Cells", "セル" }, { "Editing", "編集" }, { "Charts", "グラフ" }, { "Tables", "テーブル" }, { "Function library", "関数ライブラリ" }, { "Names", "名前" }, { "Calculation", "計算" }, { "Sort & filter", "並べ替えとフィルター" }, { "Tools", "ツール" }, { "Window", "ウィンドウ" }, { "Zoom", "ズーム" },
-  { "Bold", "太字" }, { "Italic", "斜体" }, { "Underline", "下線" }, { "Strikethrough", "取り消し線" }, { "Font size", "フォントサイズ" }, { "Larger", "大きく" }, { "Smaller", "小さく" }, { "Text colour", "文字の色" }, { "Fill colour", "塗りつぶしの色" }, { "Borders", "罫線" }, { "Automatic", "自動" }, { "No fill", "塗りつぶしなし" },
-  { "Align left", "左揃え" }, { "Centre", "中央揃え" }, { "Align right", "右揃え" }, { "Align top", "上揃え" }, { "Align middle", "上下中央揃え" }, { "Align bottom", "下揃え" }, { "Wrap text", "折り返して全体を表示" }, { "Merge cells", "セルを結合" }, { "Indent more", "インデントを増やす" }, { "Indent less", "インデントを減らす" },
-  { "Number format", "表示形式" }, { "Currency", "通貨" }, { "Percent", "パーセント" }, { "Thousands separator", "桁区切り" }, { "More decimals", "小数点以下を増やす" }, { "Fewer decimals", "小数点以下を減らす" }, { "General", "標準" }, { "Accounting", "会計" }, { "Short date", "短い日付" }, { "Long date", "長い日付" }, { "Time", "時刻" }, { "Fraction", "分数" }, { "Scientific", "指数" }, { "Text", "文字列" }, { "Custom...", "ユーザー定義..." },
-  { "Conditional formatting", "条件付き書式" }, { "Format as table", "テーブル書式" }, { "Greater than...", "指定の値より大きい..." }, { "Less than...", "指定の値より小さい..." }, { "Between...", "指定の範囲内..." }, { "Equal to...", "指定の値に等しい..." }, { "Text contains...", "文字列を含む..." }, { "Duplicate values", "重複する値" }, { "Unique values", "一意の値" }, { "Top 10", "上位 10 項目" }, { "Bottom 10", "下位 10 項目" }, { "Above average", "平均より上" }, { "Below average", "平均より下" }, { "Formula...", "数式を使用..." }, { "Data bars", "データバー" }, { "Colour scale: green", "カラースケール: 緑" }, { "Colour scale: red to green", "カラースケール: 赤から緑" }, { "Icons", "アイコンセット" }, { "Clear rules from selection", "選択範囲のルールをクリア" }, { "Clear rules from sheet", "シート全体のルールをクリア" },
-  { "Insert rows above", "上に行を挿入" }, { "Insert columns left", "左に列を挿入" }, { "Insert sheet", "シートを挿入" }, { "Delete rows", "行を削除" }, { "Delete columns", "列を削除" }, { "Delete sheet", "シートを削除" }, { "Row height...", "行の高さ..." }, { "Column width...", "列の幅..." }, { "Autofit columns", "列の幅を自動調整" }, { "Autofit rows", "行の高さを自動調整" }, { "Hide rows", "行を非表示" }, { "Unhide rows", "行を再表示" }, { "Hide columns", "列を非表示" }, { "Unhide columns", "列を再表示" }, { "Format", "書式" }, { "Delete", "削除" },
-  { "AutoSum", "オート SUM" }, { "Average", "平均" }, { "Count", "個数" }, { "Max", "最大" }, { "Min", "最小" }, { "Sum", "合計" }, { "Clear", "クリア" }, { "Clear all", "すべてクリア" }, { "Clear contents", "値と数式をクリア" }, { "Clear formats", "書式をクリア" }, { "Find and replace", "検索と置換" }, { "Fill down", "下方向へコピー" }, { "Fill right", "右方向へコピー" },
-  { "Column", "縦棒" }, { "Stacked", "積み上げ" }, { "Bar", "横棒" }, { "Line", "折れ線" }, { "Area", "面" }, { "Pie", "円" }, { "Doughnut", "ドーナツ" }, { "Scatter", "散布図" }, { "Chart...", "グラフの設定..." }, { "Chart", "グラフ" }, { "Delete chart", "グラフを削除" }, { "Today's date", "今日の日付" },
-  { "Insert function", "関数の挿入" }, { "Math", "数学" }, { "Logic", "論理" }, { "Lookup", "検索" }, { "Date", "日付" }, { "Statistics", "統計" }, { "Finance", "財務" }, { "Arrays", "配列" }, { "Define name...", "名前の定義..." }, { "Define name", "名前の定義" }, { "Recalculate", "再計算" }, { "Name", "名前" }, { "Refers to", "参照範囲" },
-  { "Sort A to Z", "昇順" }, { "Sort Z to A", "降順" }, { "Filter", "フィルター" }, { "Clear filter", "フィルターをクリア" }, { "Remove duplicates", "重複の削除" }, { "Freeze panes", "ウィンドウ枠の固定" }, { "Freeze at selection", "選択位置で固定" }, { "Freeze top row", "先頭行の固定" }, { "Freeze first column", "先頭列の固定" }, { "Unfreeze", "固定の解除" }, { "Gridlines", "目盛線" }, { "Zoom in", "拡大" }, { "Zoom out", "縮小" }, { "Dark mode", "ダークモード" },
-  { "No border", "枠なし" }, { "All borders", "格子" }, { "Outside borders", "外枠" }, { "Thick outside borders", "太い外枠" }, { "Bottom border", "下罫線" }, { "Top border", "上罫線" }, { "Double bottom border", "下二重罫線" },
-  { "Rename...", "名前の変更..." }, { "Rename sheet", "シート名の変更" }, { "Duplicate", "複製" }, { "Move left", "左へ移動" }, { "Move right", "右へ移動" }, { "Hide", "非表示" }, { "Unhide", "再表示" }, { "Tab colour", "見出しの色" },
-  { "OK", "OK" }, { "Cancel", "キャンセル" }, { "Don't save", "保存しない" }, { "Apply", "適用" }, { "Close", "閉じる" }, { "Select all", "すべて選択" }, { "(blank)", "(空白)" }, { "Find", "検索" }, { "Replace", "置換" }, { "Replace all", "すべて置換" }, { "Find next", "次を検索" }, { "Title", "タイトル" }, { "Data range", "データ範囲" }, { "Legend", "凡例" }, { "Value", "値" }, { "and", "から" }, { "Up", "上へ" },
-  { "Save changes?", "変更を保存しますか?" }, { "Your changes will be lost if you do not save them.", "保存しないと変更内容は失われます。" }, { "This file has parts this app cannot keep: ", "このファイルには、このアプリで保持できない要素があります: " }, { "They will be missing from the saved file.", "保存すると、これらは失われます。" }, { "Saved", "保存しました" }, { "Only the values of this sheet are stored in a CSV file.", "CSV にはこのシートの値だけが保存されます。" }, { "Nothing found", "見つかりませんでした" }, { "%d replaced", "%d 件を置換しました" }, { "%d rows removed", "%d 行を削除しました" },
-  { "The formula has an error: ", "数式に誤りがあります: " }, { "This name cannot be used.", "この名前は使えません。" }, { "Select cells with data first.", "先にデータのあるセルを選択してください。" }, { "A workbook needs one visible sheet.", "表示されたシートが 1 つ必要です。" }, { "This reference is not valid.", "参照が正しくありません。" }, { "Delete this sheet?", "このシートを削除しますか?" }, { "Ready", "準備完了" }, { "Edit", "編集" }, { "Point", "参照" }, { "Pick the cells to format", "書式を適用するセルを選択してください" }, { "Untitled", "無題" }, { "Rows", "行" }, { "Colour", "色" }, { "Columns", "列" },
-  { "Page layout", "ページ" }, { "Objects", "オブジェクト" }, { "Picture", "画像" }, { "Link", "リンク" }, { "Comment", "コメント" }, { "Pivot table", "ピボットテーブル" }, { "Pivot tables", "ピボットテーブル" }, { "Pivot", "ピボット" }, { "Refresh all", "すべて更新" }, { "Data validation", "入力規則" }, { "Data validation...", "入力規則..." }, { "Page setup", "ページ設定" }, { "Page setup...", "ページ設定..." }, { "Set print area", "印刷範囲の設定" }, { "Clear print area", "印刷範囲のクリア" }, { "Print area set", "印刷範囲を設定しました" }, { "Print", "印刷" }, { "Print...", "印刷..." }, { "Export PDF", "PDF に書き出す" }, { "Export PDF...", "PDF に書き出す..." },
-  { "Delete picture", "画像を削除" }, { "Add comment...", "コメントを追加..." }, { "Edit comment...", "コメントを編集..." }, { "Delete comment", "コメントを削除" }, { "Open link", "リンクを開く" }, { "Link...", "リンク..." }, { "Table...", "テーブルの設定..." }, { "Table", "テーブル" }, { "Totals row", "集計行" }, { "Banded rows", "縞模様" }, { "Convert to range", "範囲に変換" }, { "Change pivot table...", "ピボットテーブルを変更..." }, { "Delete pivot table", "ピボットテーブルを削除" },
-  { "Web address, mail address or #Sheet1!A1", "Web アドレス、メールアドレス、または #Sheet1!A1" }, { "Only web and mail addresses are opened.", "開けるのは Web アドレスとメールアドレスだけです。" }, { "Copied", "コピーしました" }, { "This works on one selection only.", "この操作は 1 つの選択範囲だけに使えます。" }, { "This would overlap another table.", "ほかのテーブルと重なります。" },
-  { "Any value", "すべての値" }, { "Whole number", "整数" }, { "Decimal", "小数点数" }, { "List", "リスト" }, { "Text length", "文字数" }, { "Not between", "範囲外" }, { "Stop", "停止" }, { "Warning", "注意" }, { "Information", "情報" }, { "Message", "メッセージ" }, { "When the value is not allowed", "許可されない値が入力されたとき" }, { "Hint shown at the cell", "セルに表示するヒント" }, { "Values separated by commas, or =range", "カンマ区切りの値、または =範囲" }, { "A value is missing.", "値が入力されていません。" }, { "This is not a number or a date.", "数値または日付ではありません。" }, { "This value is not allowed in this cell.", "この値はこのセルに入力できません。" }, { "Keep this value?", "この値のままにしますか?" },
-  { "Portrait", "縦" }, { "Landscape", "横" }, { "Headings", "行列番号" }, { "Centre on page", "中央に配置" }, { "Margins", "余白" }, { "Narrow", "狭い" }, { "Normal", "標準" }, { "Wide", "広い" }, { "Size", "大きさ" }, { "Scale (%)", "倍率 (%)" }, { "Fit to page width", "幅を 1 ページに収める" }, { "Fit to one page", "全体を 1 ページに収める" }, { "Rows repeated on every page, such as 1:2", "各ページに繰り返す行 (例 1:2)" }, { "The scale goes from 10 to 400 %.", "倍率は 10 から 400 % です。" },
-  { "There is nothing to print.", "印刷する内容がありません。" }, { "That would be too many pages.", "ページ数が多すぎます。" }, { "The file could not be written.", "ファイルに書き込めませんでした。" }, { "PDF with %d pages saved", "%d ページの PDF を保存しました" }, { "%d pages: print them from the window that opens.", "%d ページ: 開いた画面から印刷してください。" }, { "The pages are in this PDF file:", "ページは次の PDF にあります:" }, { "Pictures can be PNG, JPEG, GIF or BMP files.", "画像は PNG、JPEG、GIF、BMP に対応しています。" }, { "The macros of this file are kept, but not run.", "このファイルのマクロは保持されますが、実行はされません。" }, { "Saved without the macros: an .xlsx file cannot hold them.", "マクロを除いて保存しました (.xlsx には含められません)。" },
-  { "Totals of rows", "行の総計" }, { "Totals of columns", "列の総計" }, { "Subtotals", "小計" }, { "Product", "積" }, { "Too many fields.", "フィールドが多すぎます。" }, { "Choose a field for the values.", "値にするフィールドを選んでください。" }, { "%d pivot tables refreshed", "%d 件のピボットテーブルを更新しました" },
-  { "The source range of the report is not valid.", "元データの範囲が正しくありません。" }, { "The report must not cover its source.", "元データに重なる場所には作れません。" }, { "A field of the report is missing in its source.", "元データにないフィールドがあります。" }, { "Choose at least one field.", "フィールドを 1 つ以上選んでください。" }, { "The filters leave no rows.", "フィルターの結果、対象の行がありません。" }, { "The report would be too large.", "結果が大きすぎます。" }, { "The report would cover another report.", "ほかのピボットテーブルに重なります。" }, { "There is other data where the report would go.", "結果を置く場所にほかのデータがあります。" }
-};
-static const char *tr(const char *s) {
-  if (g_ja) for (int i = 0; i < COUNT(g_tr); i++) if (!strcmp(g_tr[i][0], s)) return g_tr[i][1];
-  return s;
-}
+#define tr(s) lang_tr(s)                 /* English here, the others in lang.csv */
 
 #define RGB3(c) (float)(((c) >> 16) & 255) / 255, (float)(((c) >> 8) & 255) / 255, (float)((c) & 255) / 255
 /* ── drawing: triangles with feathered edges, text, clipping ─────────── */
@@ -229,7 +199,7 @@ static struct {
     int obj;
   } im[256];
   uint32_t col;
-  int gs;
+  int gs, ink;                         /* ink: the page shows something */
   Box box;                             /* the cells being drawn, instead of the window's */
 } F;
 static void pdf_look(uint32_t c, float a) {
@@ -911,7 +881,53 @@ static void autofit_row(int r) {
   }
   g_font = 0;
   row_info(s, r, 1)->h = h > (float)def_height(s) + 0.5f ? (int)ceilf(fminf(h, 400)) : 0;
+  s->rows[r].fixed = 0;
   rows_changed(s);
+}
+/* Rows of an .xlsx whose height was not set by hand are as high as their text needs. */
+static void open_rows(Book *b, const char *path) {
+  const char *dot = strrchr(path, '.');
+  if (!b || !dot || strncasecmp(dot, ".xls", 4) || !dot[4]) return;
+  for (int k = 0; k < b->nsheet; k++) {
+    Sheet *s = b->sheets[k];
+    int any = 0;
+    for (int r = 0; r <= s->maxr; r++) {
+      const RowInfo *i = r < s->nrows ? &s->rows[r] : NULL;
+      if (i && (i->fixed || i->hidden)) continue;
+      int h = def_height(s), was = row_height(s, r), given = i && i->h;
+      for (int c = 0; c <= s->maxc; c++) {
+        Cell *x = cell_get(s, r, c);
+        if (!x || !x->st || merge_at(s, r, c)) continue;
+        const Style *st = &b->styles[x->st];
+        int one = font_row(font_name(st->font), st->size), lines = 1;
+        const Rich *k_ = x->v.t == T_STR ? rich_text(st, x->v.u.s) : NULL;
+        for (int q = 0; k_ && q < k_->n; q++) if (k_->run[q].size > 0) one = MAX(one, font_row(font_name(k_->run[q].font), k_->run[q].size));
+        if (st->rot && x->v.t != T_EMPTY && was > h) h = was;                /* turned text: as the file says */
+        if (!one) continue;
+        if (st->wrap && x->v.t == T_STR) {
+          int show_;
+          lines = 0;
+          g_font = font_code(st->font, st->bold, st->italic);
+          for (const char *p = x->v.u.s; *p; lines++) p += wrap_line(p, cell_px(st), st->bold, (float)col_width(s, c) - 6, &show_);
+        }
+        if (one * lines > h) h = one * lines;
+      }
+      if (h > 546) h = 546;
+      if (h == was || (given && abs(h - was) < 3)) continue;               /* the file knows better */
+      row_info(s, r, 1)->h = h == def_height(s) ? 0 : h;
+      s->rows[r].exact = 0;
+      any = 1;
+    }
+    if (any) rows_changed(s);
+  }
+  g_font = 0;
+}
+static char g_loaded[1024];                                        /* the last workbook that was opened */
+static Book *load_book(const char *path, char *err, size_t cap) {
+  snprintf(g_loaded, sizeof g_loaded, "%s", path);
+  Book *b = book_load(path, err, cap);
+  open_rows(b, path);
+  return b;
 }
 static void autofit_col(int c) {
   Sheet *s = cur();
@@ -1304,6 +1320,8 @@ typedef struct {
   Look k;
   uint32_t color, fill, edge;
   int bold;
+  uint8_t wide;                /* merged cells */
+  const Rich *rich;
 } Item;
 static Item *g_it;
 static int g_nit, g_cit;
@@ -1319,16 +1337,54 @@ static int lum(uint32_t c) {
   return (int)(((c >> 16) & 255) * 30 + ((c >> 8) & 255) * 59 + (c & 255) * 11) / 100;
 }
 
+/* The part from..to of a text whose letters have several looks; returns its width. z: pixels on the screen to a pixel at 100 %. */
+static float rich_line(const Rich *k, const Style *st, int from, int to, float x, float y, float lh, float z, uint32_t c, int draw) {
+  float x0 = x, base = g_base;
+  int len = (int)strlen(k->text);
+  if (to > len) to = len;
+  for (int i = -1; i < k->n; i++) {
+    const Run *r = i < 0 ? NULL : &k->run[i];
+    int a = r ? r->at : 0, e = i + 1 < k->n ? k->run[i + 1].at : len;
+    char q[4096];
+    if (a < from) a = from;
+    if (e > to) e = to;
+    if (e <= a) continue;
+    Style p = *st;
+    if (r && r->size > 0) {
+      p.size = r->raise ? r->size * .67f : r->size;
+      p.bold = r->bold;
+      p.italic = r->italic;
+      p.font = r->font;
+    }
+    float px = cell_px(&p) * z, w;
+    snprintf(q, sizeof q, "%.*s", e - a, k->text + a);
+    g_font = font_code(p.font, p.bold, p.italic);
+    w = text_w(q, px, p.bold);
+    if (draw) {
+      uint32_t u = r && r->color != NO_COLOR ? r->color : c;
+      g_italic = p.italic;
+      g_base = base - (r && r->raise ? (r->raise == 1 ? .4f : -.15f) * px : 0);
+      text(q, x, y, lh, u, px, p.bold);
+      if (r && r->underline) rect_s(x, g_base + 2 * z * g_dev, w, fmaxf(1, px / 14), u, 1);
+      if (r && r->strike) rect_s(x, g_base - px * .3f, w, fmaxf(1, px / 14), u, 1);
+    }
+    x += w;
+  }
+  g_base = base;
+  g_italic = 0;
+  g_font = 0;
+  return x - x0;
+}
 static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h, int merged, float lim0, float lim1) {
   const Cell *cl = cell_get(s, r, c);
   int id = cl ? cl->st : cell_style_id(s, r, c);
   uint32_t tf = NO_COLOR, tc = NO_COLOR;
   int tb = 0, te = 0, tab = s->ntable ? table_look(s, r, c, &tf, &tc, &tb, &te) : 0;
-  if (!cl && !id && !s->ncond && !tab) return;
+  if (!cl && !id && !s->ncond && !tab && !merged) return;
   Look k = { NO_COLOR, NO_COLOR, NO_COLOR, 0, 0 };
   if (s->ncond) cond_look(s, r, c, cl, &k);
   int has = cl && cl->v.t != T_EMPTY;
-  if (!has && !id && k.fill == NO_COLOR && !tab) return;
+  if (!has && !id && k.fill == NO_COLOR && !tab && !merged) return;
   if (g_nit == g_cit) g_it = xrealloc(g_it, sizeof(Item) * (size_t)(g_cit = g_cit ? g_cit * 2 : 1024));
   Item *t = &g_it[g_nit++];
   memset(t, 0, sizeof *t);
@@ -1339,6 +1395,7 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
   t->w = w;
   t->h = h;
   t->st = &BK->styles[id];
+  t->wide = (uint8_t)merged;
   t->k = k;
   if (g_dark && tf != NO_COLOR && tc == NO_COLOR) tf = mix(tf, TH->bg, 0.82);
   t->fill = k.fill != NO_COLOR ? k.fill : t->st->fill != NO_COLOR ? t->st->fill : tf;
@@ -1350,16 +1407,18 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
   cell_display(s, r, c, b, sizeof b, &col);
   const Style *st = t->st;
   float one = g_zoom * g_dev, px = cell_px(st) * g_zoom, pad = 3 * one, ind = (float)st->indent * 12 * one;
-  int num = cl->v.t == T_NUM, wrap = st->wrap || (cl->v.t == T_STR && strchr(b, '\n'));
+  int num = cl->v.t == T_NUM, wrap = st->wrap || st->halign == HA_SPREAD || (cl->v.t == T_STR && strchr(b, '\n'));
   int al = st->halign ? st->halign : num ? HA_RIGHT : cl->v.t == T_BOOL || cl->v.t == T_ERR ? HA_CENTER : HA_LEFT;
   g_font = font_code(st->font, t->bold, st->italic);
   float tw = wrap ? w : text_w(b, px, t->bold);
+  t->rich = st->rich && cl->v.t == T_STR ? rich_text(st, b) : NULL;
+  if (t->rich && !wrap) tw = rich_line(t->rich, st, 0, 1 << 30, 0, 0, 0, g_zoom, 0, 0);
   if (st->shrink && !wrap && tw > w - 2 * pad && w > 2 * pad) {     /* made smaller until it fits */
     px *= (w - 2 * pad) / tw;
     tw = w - 2 * pad;
   }
   t->px = px;
-  if (num && !wrap && tw > w - pad) {                            /* does not fit: fewer digits or #### */
+  if (num && !wrap && !st->rot && tw > w - pad) {                            /* does not fit: fewer digits or #### */
     if (!*st->fmt) for (int d = 9; d >= 0 && tw > w - pad; d--) {
         snprintf(b, sizeof b, "%.*g", d + 1, cl->v.u.n);
         if (fabs(cl->v.u.n) < 1e10 && strchr(b, 'e')) break;
@@ -1383,7 +1442,7 @@ static void add_item(Sheet *s, int r, int c, float x, float y, float w, float h,
   t->tx = al == HA_RIGHT ? x + w - pad - tw - ind : al == HA_CENTER ? x + (w - tw) / 2 : x + pad + ind;
   t->cx0 = x;
   t->cx1 = x + w;
-  if (!num && !wrap && !merged && cl->v.t == T_STR) {            /* text runs over empty neighbours */
+  if (!num && !wrap && !merged && !st->rot && cl->v.t == T_STR) {            /* text runs over empty neighbours */
     for (int q = c + 1; t->cx1 < t->tx + tw && t->cx1 < lim1 && q < MAX_COLS && !filled(s, r, q) && !merge_at(s, r, q); q++) t->cx1 += (float)col_width(s, q) * g_zoom;
     for (int q = c - 1; t->cx0 > t->tx && t->cx0 > lim0 && q >= 0 && !filled(s, r, q) && !merge_at(s, r, q); q--) t->cx0 -= (float)col_width(s, q) * g_zoom;
   }
@@ -1447,33 +1506,56 @@ static void paper_line(int hz, float x0, float y0, float x1, float y1, float t, 
   if (hz) rect(x0, y0, x1 - x0 + t, t, c, 1);
   else rect(x0, y0, t, y1 - y0 + t, c, 1);
 }
+/* Broken lines: the strokes and gaps in points, as printed. */
+static const float g_dash[BS_COUNT][6] = {
+  [BS_DOTTED] = { .48f, .48f }, [BS_DASHED] = { 3, 1 }, [BS_MDASHED] = { 9, 3 }, [BS_DASHDOT] = { 9, 3, 3, 3 }, [BS_MDASHDOT] = { 9, 3, 3, 3 }, [BS_SLANT] = { 9, 3, 3, 3 },
+  [BS_DASHDOTDOT] = { 9, 3, 3, 3, 3, 3 }, [BS_MDASHDOTDOT] = { 9, 3, 3, 3, 3, 3 }
+};
+static int border_eighths(int st) {                                /* the width of a line; 8 = thin */
+  return st == BS_HAIR ? 2 : st == BS_THICK ? 24 : st == BS_MEDIUM || st == BS_MDASHED || st == BS_MDASHDOT || st == BS_MDASHDOTDOT || st == BS_SLANT ? 16 : 8;
+}
 static void border(float x0, float y0, float x1, float y1, int st, uint32_t c) {
   int hz = y0 == y1;
+  const float *dash = g_dash[st % BS_COUNT];
   if (F.on) {                                                    /* whole dots, from the edge of the cell on */
     float one = g_zoom * g_dev / DEV, d = 1 / DEV;
     float thin = fmaxf(floorf(8 * one * DEV + .5f), 1) * d;
-    float t = fmaxf(floorf((st == BS_HAIR ? 2 : st == BS_MEDIUM ? 16 : st == BS_THICK ? 24 : 8) * one * DEV + .5f), 1) * d;
+    float t = fmaxf(floorf((float)border_eighths(st) * one * DEV + .5f), 1) * d;
+    if (*dash) {                                                 /* a stroke along the middle; the pattern counts from the edge of the page */
+      float k = g_zoom * g_dev / .75f, all = 0, h = thin / 2, a = hz ? x0 + h : y0 + h, e = hz ? x1 + h : y1 + h, q = hz ? y0 + h : x0 + h;
+      pdf_look(c, 1);
+      buf_fmt(&F.c, "%.3f w [", t);
+      for (int i = 0; i < 6 && dash[i] > 0; i++) {
+        buf_fmt(&F.c, "%.3f ", dash[i] * k);
+        all += dash[i] * k;
+      }
+      buf_fmt(&F.c, "] %.3f d ", fmodf(a + (hz ? .16f : -.64f) + all, all));
+      if (hz) buf_fmt(&F.c, "%.2f %.2f m %.2f %.2f l S [] 0 d\n", a, q, e, q);
+      else buf_fmt(&F.c, "%.2f %.2f m %.2f %.2f l S [] 0 d\n", q, a, q, e);
+      return;
+    }
     if (hz) y0 = y1 = y0 + (thin - t) / 2;                       /* wider lines grow to both sides */
     else x0 = x1 = x0 + (thin - t) / 2;
     if (st == BS_DOUBLE) {
       paper_line(hz, x0, y0 - t, x1, y1 - t, t, c);
       paper_line(hz, x0, y0 + t, x1, y1 + t, t, c);
-    } else if (st == BS_DASHED) for (float q = hz ? x0 : y0, e = hz ? x1 : y1; q < e; q += t * 4) {
-        float l = fminf(t * 3, e - q);
-        if (hz) rect(q, y0, l, t, c, 1);
-        else rect(x0, q, t, l, c, 1);
-      }
+    }
     else paper_line(hz, x0, y0, x1, y1, t, c);
     return;
   }
-  float p = 1 / g_px, w = st == BS_MEDIUM ? 2 : st == BS_THICK ? 3 : st == BS_HAIR ? p : 1;
+  float p = 1 / g_px, w = st == BS_HAIR ? p : (float)border_eighths(st) / 8;
   if (w < p) w = p;
   float a = hz ? snap(y0 - w / 2) : snap(x0 - w / 2);
-  if (st == BS_DASHED) for (float q = hz ? x0 : y0, e = hz ? x1 : y1; q < e; q += 5) {
-      float l = fminf(3, e - q);
-      if (hz) rect(q, a, l, w, c, 1);
-      else rect(a, q, w, l, c, 1);
+  if (*dash) {
+    int i = 0;
+    for (float q = hz ? x0 : y0, e = hz ? x1 : y1; q < e; i = i < 5 && dash[i + 1] > 0 ? i + 1 : 0) {
+      float l = st == BS_DOTTED ? fmaxf(p, 1) : dash[i] == 1 ? 2 : dash[i], n = fminf(l, e - q);
+      if (i & 1) ;
+      else if (hz) rect(q, a, n, w, c, 1);
+      else rect(a, q, w, n, c, 1);
+      q += l;
     }
+  }
   else if (st == BS_DOUBLE) for (int k = -1; k <= 1; k += 2) {
       if (hz) rect_s(x0, y0 + (float)k * 1.2f - p / 2, x1 - x0, p, c, 1);
       else rect_s(x0 + (float)k * 1.2f - p / 2, y0, p, y1 - y0, c, 1);
@@ -1481,9 +1563,150 @@ static void border(float x0, float y0, float x1, float y1, int st, uint32_t c) {
   else if (hz) rect(x0 - w / 2, a, x1 - x0 + w, w, c, 1);
   else rect(a, y0 - w / 2, w, y1 - y0 + w, c, 1);
 }
+/* Everything drawn between turn() and turned() is turned to the left around x, y. */
+static struct {
+  float x, y, a;
+  int nv, gs, clip;
+  uint32_t col;
+} g_turn;
+static void turn(float x, float y, float a) {
+  g_turn.x = x;
+  g_turn.y = y;
+  g_turn.a = a;
+  g_turn.nv = g_nv;
+  g_turn.clip = g_clip_on;
+  if (!F.on) {
+    g_clip_on = 0;                                                /* text() would stop at its right edge */
+    return;
+  }
+  float c = cosf(a), s = sinf(a);
+  g_turn.col = F.col;
+  g_turn.gs = F.gs;
+  buf_fmt(&F.c, "q %.5f %.5f %.5f %.5f %.3f %.3f cm\n", c, -s, s, c, x - c * x - s * y, y + s * x - c * y);
+}
+static void turned(void) {
+  float c = cosf(g_turn.a), s = sinf(g_turn.a);
+  g_clip_on = g_turn.clip;
+  if (F.on) {
+    buf_str(&F.c, "Q\n");
+    F.col = g_turn.col;
+    F.gs = g_turn.gs;
+    return;
+  }
+  for (int i = g_turn.nv; i < g_nv; i++) {
+    float x = g_v[i].x - g_turn.x, y = g_v[i].y - g_turn.y;
+    g_v[i].x = g_turn.x + c * x + s * y;
+    g_v[i].y = g_turn.y - s * x + c * y;
+  }
+}
+/* Cells with turned text and borders lean with it: how far the top is moved to the right. */
+static float lean(const Style *st, float h) {
+  if (!st->rot || st->rot % 90 == 0 || st->rot > 180 || !(st->border[0] | st->border[1] | st->border[2] | st->border[3])) return 0;
+  return h / tanf((float)(st->rot < 90 ? st->rot : 90 - st->rot) * .0174533f);
+}
+/* Text spread over the whole width; one letter goes into the middle. */
+/* Between Japanese letters Latin words and numbers stay together; bytes of the next part. */
+static int spread_part(const char *s) {
+  const char *p = s, *q = s;
+  int c = utf8_next(&p);
+  if (c >= 0x2E80 || c == ' ') return (int)(p - s);
+  for (q = p; *q; p = q) if ((c = utf8_next(&q)) >= 0x2E80 || c == ' ') break;
+  return (int)(p - s);
+}
+static void spread(const char *s, float x, float y, float w, float h, uint32_t c, float px, int bold) {
+  int n = 0, wide = 0, cjk = 0;
+  float tw = text_w(s, px, bold);
+  for (const char *p = s; *p;) wide |= utf8_next(&p) >= 0x2E80;
+  if ((cjk = wide)) for (const char *p = s; *p; n++) p += spread_part(p);
+  else for (n = 1, wide = 0; s[wide]; wide++) n += s[wide] == ' ' && s[wide + 1] && s[wide + 1] != ' ';
+  if (n < 2 || tw >= w) {
+    text(s, tw >= w ? x : x + (w - tw) / 2, y, h, c, px, bold);
+    return;
+  }
+  float gap = (w - tw) / (float)(n - 1);
+  for (const char *p = s; *p;) {
+    const char *q = p;
+    char u[512];
+    if (cjk) q += spread_part(p);
+    else while (*q && (q == p || *q == ' ' || q[-1] != ' ')) q++;
+    snprintf(u, sizeof u, "%.*s", (int)(q - p), p);
+    text(u, x, y, h, c, px, bold);
+    x += text_w(u, px, bold) + gap;
+    p = q;
+  }
+}
 static const uint32_t g_pal[8] = { 0x1F7A43, 0xE08A2C, 0x3B7DD8, 0xC2473F, 0x8A5FBF, 0x2AA5A0, 0xD9B32E, 0x7A8794 };
 static const uint32_t g_refcol[6] = { 0x3B7DD8, 0xC2473F, 0x8A5FBF, 0x2AA5A0, 0xE08A2C, 0xB0407F };
 
+static void turned_text(const Item *t, uint32_t c, float px, float lh) {
+  const Style *st = t->st;
+  float pad = 3 * g_zoom * g_dev, w = 0;
+  int n = 0, show_;
+  if (st->rot == 255) {                                          /* letters below each other, columns from the right */
+    int cols = 1, most = 0, k = 0;
+    for (const char *p = t->t; *p;) {
+      if (utf8_next(&p) == '\n') {
+        cols++;
+        k = 0;
+      } else if (++k > most) most = k;
+    }
+    float all = (float)most * lh, x = (st->halign == HA_LEFT ? t->x + pad : st->halign == HA_RIGHT ? t->x + t->w - pad - (float)cols * lh : t->x + (t->w - (float)cols * lh) / 2) + (float)(cols - 1) * lh;
+    float top = st->valign == VA_TOP || all > t->h ? t->y : st->valign == VA_MIDDLE ? t->y + (t->h - all) / 2 : t->y + t->h - all, y = top;
+    for (const char *p = t->t; *p;) {
+      const char *q = p;
+      char u[8];
+      if (utf8_next(&q) == '\n') {
+        x -= lh;
+        y = top;
+      } else {
+        snprintf(u, sizeof u, "%.*s", (int)(q - p), p);
+        text(u, x + (lh - text_w(u, px, t->bold)) / 2, y, lh, c, px, t->bold);
+        y += lh;
+      }
+      p = q;
+    }
+    return;
+  }
+  float a = (float)(st->rot <= 90 ? st->rot : 90 - st->rot) * .0174533f, co = cosf(a), si = fabsf(sinf(a)), ln = lean(st, t->h);
+  float room = st->wrap ? st->rot % 90 == 0 && st->rot != 180 ? t->h - 2 * pad : t->h / fmaxf(si, .1f) : 1e9f;
+  for (int at = 0; t->t[at]; n++) {
+    char q[1024];
+    int e = wrap_line(t->t + at, px, t->bold, room, &show_);
+    snprintf(q, sizeof q, "%.*s", show_, t->t + at);
+    w = fmaxf(w, text_w(q, px, t->bold));
+    at += e;
+  }
+  float h = (float)n * lh, bw = w * co + h * si, bh = w * si + h * co;
+  float cy = st->valign == VA_TOP ? t->y + bh / 2 + pad / 2 : st->valign == VA_MIDDLE ? t->y + t->h / 2 : t->y + t->h - bh / 2 - pad / 2;
+  float cx = ln != 0 ? t->x + t->w / 2 + (t->y + t->h - cy) * ln / t->h : st->halign == HA_CENTER || st->halign == HA_SPREAD ? t->x + t->w / 2 : st->halign == HA_RIGHT ? t->x + t->w - pad - bw / 2 : t->x + pad + bw / 2;
+  float y = cy - h / 2;
+  turn(cx, cy, a);
+  for (int at = 0; t->t[at]; y += lh) {
+    char q[1024];
+    int e = wrap_line(t->t + at, px, t->bold, room, &show_);
+    snprintf(q, sizeof q, "%.*s", show_, t->t + at);
+    text(q, cx - (st->valign == VA_MIDDLE ? text_w(q, px, t->bold) / 2 : w / 2), y, lh, c, px, t->bold);
+    at += e;
+  }
+  turned();
+}
+/* Merged cells show the outer borders of the cells they cover, too. */
+static void merged_edges(Sheet *s, const Item *t) {
+  const Range *m = merge_at(s, t->r, t->c);
+  if (!m) return;
+  int r1 = m->r1 < s->maxr ? m->r1 : s->maxr, c1 = m->c1 < s->maxc ? m->c1 : s->maxc;
+  for (int r = m->r0; r <= r1; r++) for (int c = m->c0; c <= c1; c++) {
+      if ((r == m->r0 && c == m->c0) || (r > m->r0 && r < m->r1 && c > m->c0 && c < m->c1)) continue;
+      const Style *q = cell_style(s, r, c);
+      if (!q->border[0] && !q->border[1] && !q->border[2] && !q->border[3]) continue;
+      Box b = range_box(s, mk_range(r, c, r, c));
+      float x = b.x + b.w, y = b.y + b.h;
+      if (r == m->r0 && q->border[SIDE_T]) border(b.x, b.y, x, b.y, q->border[SIDE_T], q->bcolor[SIDE_T]);
+      if (r == m->r1 && q->border[SIDE_B]) border(b.x, y, x, y, q->border[SIDE_B], q->bcolor[SIDE_B]);
+      if (c == m->c0 && q->border[SIDE_L]) border(b.x, b.y, b.x, y, q->border[SIDE_L], q->bcolor[SIDE_L]);
+      if (c == m->c1 && q->border[SIDE_R]) border(x, b.y, x, y, q->border[SIDE_R], q->bcolor[SIDE_R]);
+    }
+}
 static void draw_cells(Sheet *s) {
   Box b = cells_box();
   float p = 1 / g_px;
@@ -1497,11 +1720,17 @@ static void draw_cells(Sheet *s) {
     if ((fr && !s->frozen_r) || (fc && !s->frozen_c)) continue;
     Box pb = isect(b, pane_box(s, fr ? 0 : s->frozen_r, fc ? 0 : s->frozen_c));
     if (pb.w <= 0 || pb.h <= 0) continue;
+    if (F.on) {                                                  /* the lines at the end of a page stand outside the last cell */
+      pb.w += 1.5f * g_zoom * g_dev;
+      pb.h += 1.5f * g_zoom * g_dev;
+    }
     clip(pb);
 #define EACH for (int i = 0; i < g_nit; i++) { Item *t = &g_it[i]; if ((t->r < s->frozen_r) != !!fr || (t->c < s->frozen_c) != !!fc) continue;
     EACH
     uint32_t f = t->fill;
-    if (f != NO_COLOR) rect_s(t->x - p, t->y - p, t->w + p, t->h + p, f, 1);
+    float ln = lean(t->st, t->h);
+    if (f != NO_COLOR && ln != 0) quad(t->x + ln, t->y, 1, t->x + t->w + ln, t->y, 1, t->x + t->w, t->y + t->h, 1, t->x, t->y + t->h, 1, f);
+    else if (f != NO_COLOR) rect_s(t->x - p, t->y - p, t->w + p, t->h + p, f, 1);
     else if (t->t && (t->cx1 > t->x + t->w + 1 || t->cx0 < t->x - 1) && s->gridlines) rect_s(fmaxf(t->tx - 1, t->cx0), t->y, fminf(t->tx + t->tw + 1, t->cx1 - p) - fmaxf(t->tx - 1, t->cx0), t->h - p, TH->bg, 1);
     if (t->k.bar != NO_COLOR && t->k.frac > 0) rect_s(t->x + 2, t->y + 2, (t->w - 5) * t->k.frac, t->h - 5, t->k.bar, g_dark ? 0.55f : 0.85f);
     if (t->k.icon) {
@@ -1527,11 +1756,24 @@ static void draw_cells(Sheet *s) {
   EACH
   const Style *st = t->st;
   float x1 = t->x + t->w, y1 = t->y + t->h;
+  float ln = lean(st, t->h);
   if (t->edge != NO_COLOR) border(t->x, y1, x1, y1, BS_THIN, t->edge);
+  if (st->diag) {
+    float w = (st->diag >> 2 == BS_HAIR ? .67f : (float)border_eighths(st->diag >> 2) / 6) * g_zoom * g_dev;
+    if (st->diag & 1) line(t->x, y1, x1, t->y, w, st->dcolor, 1);
+    if (st->diag & 2) line(t->x, t->y, x1, y1, w, st->dcolor, 1);
+  }
+  if (ln != 0) {
+    if (st->border[SIDE_T]) border(t->x + ln, t->y, x1 + ln, t->y, st->border[SIDE_T], st->bcolor[SIDE_T]);
+    if (st->border[SIDE_B]) border(t->x, y1, x1, y1, st->border[SIDE_B], st->bcolor[SIDE_B]);
+    for (int k = SIDE_L; k <= SIDE_R; k++) if (st->border[k]) line((k == SIDE_L ? t->x : x1) + ln, t->y, k == SIDE_L ? t->x : x1, y1, (float)border_eighths(st->border[k]) / 6 * g_zoom * g_dev, st->bcolor[k], 1);
+    continue;
+  }
   if (st->border[SIDE_T]) border(t->x, t->y, x1, t->y, st->border[SIDE_T], st->bcolor[SIDE_T]);
   if (st->border[SIDE_B]) border(t->x, y1, x1, y1, st->border[SIDE_B], st->bcolor[SIDE_B]);
   if (st->border[SIDE_L]) border(t->x, t->y, t->x, y1, st->border[SIDE_L], st->bcolor[SIDE_L]);
   if (st->border[SIDE_R]) border(x1, t->y, x1, y1, st->border[SIDE_R], st->bcolor[SIDE_R]);
+  if (t->wide) merged_edges(s, t);
 }
 EACH
 if (!t->t || !*t->t) continue;
@@ -1544,7 +1786,13 @@ float one = g_zoom * g_dev, px = t->px, pad = 3 * one;
 const Lines *fl = st->font ? font_lines(st->font) : NULL;
 float lh = px * (fl ? fl->pitch : 1.3f);
 g_font = font_code(st->font, t->bold, st->italic);
-int wrap = st->wrap || strchr(t->t, '\n');
+if (st->rot) {
+  clip(lean(st, t->h) != 0 ? pb : isect(pb, box(t->x, t->y, t->w, t->h)));
+  turned_text(t, c, px, lh);
+  clip(pb);
+  continue;
+}
+int wrap = st->wrap || st->halign == HA_SPREAD || strchr(t->t, '\n');
 float ty = st->valign == VA_TOP ? t->y + 1 : st->valign == VA_MIDDLE ? t->y + (t->h - lh) / 2 : t->y + t->h - lh - fmaxf(fminf(.1f * px, (t->h - lh) / 2), 0.5f * one);
 /* the baseline of a line of the height q at y */
 #define BASE(y, q) (st->valign == VA_TOP ? (y) + fl->asc * px + 2 * one : st->valign == VA_MIDDLE ? (y) + (q) / 2 + .36f * px + fl->mid * one : (y) + (q) - fl->desc * px)
@@ -1559,7 +1807,7 @@ if (need) {
   }
 }
 g_italic = st->italic;
-if (fl) g_base = bl;
+if (fl || t->rich) g_base = bl;
 if (wrap) {
   int n = 0, show_, at = 0;
   float w = st->wrap ? t->w - 2 * pad : 1e9f;
@@ -1569,18 +1817,26 @@ if (wrap) {
   for (at = 0; t->t[at]; y += lh) {
     int e = wrap_line(t->t + at, px, t->bold, w, &show_);
     snprintf(q, sizeof q, "%.*s", show_, t->t + at);
-    float tw = text_w(q, px, t->bold);
+    float z = px / cell_px(st), tw = t->rich ? rich_line(t->rich, st, at, at + show_, 0, 0, 0, z, 0, 0) : text_w(q, px, t->bold);
     if (fl) g_base = BASE(y, lh);
-    text(q, st->halign == HA_CENTER ? t->x + (t->w - tw) / 2 : st->halign == HA_RIGHT ? t->x + t->w - pad - tw : t->x + pad, y, lh, c, px, t->bold);
+    else if (t->rich) g_base = y + lh / 2 + .36f * px;
+    if (t->rich) {
+      rich_line(t->rich, st, at, at + show_, st->halign == HA_CENTER || st->halign == HA_SPREAD ? t->x + (t->w - tw) / 2 : st->halign == HA_RIGHT ? t->x + t->w - pad - tw : t->x + pad, y, lh, z, c, 1);
+      g_italic = st->italic;
+      g_font = font_code(st->font, t->bold, st->italic);
+    }
+    else if (st->halign == HA_SPREAD) spread(q, t->x + pad + (float)st->indent * 12 * one, y, t->w - 2 * pad - (float)st->indent * 24 * one, lh, c, px, t->bold);
+    else text(q, st->halign == HA_CENTER ? t->x + (t->w - tw) / 2 : st->halign == HA_RIGHT ? t->x + t->w - pad - tw : t->x + pad, y, lh, c, px, t->bold);
     at += e;
   }
-} else text(t->t, t->tx, ty, lh, c, px, t->bold);
+} else if (t->rich) rich_line(t->rich, st, 0, 1 << 30, t->tx, ty, lh, px / cell_px(st), c, 1);
+else text(t->t, t->tx, ty, lh, c, px, t->bold);
 g_italic = 0;
 g_font = 0;
 g_base = -1e9f;
 float dw = fmaxf(1, px / 14);
-if (!wrap && st->underline) rect_s(t->tx, bl + 2 * one, t->tw, dw, c, 1);
-if (!wrap && st->strike) rect_s(t->tx, bl - px * 0.3f, t->tw, dw, c, 1);
+if (!wrap && !t->rich && st->underline) rect_s(t->tx, bl + 2 * one, t->tw, dw, c, 1);
+if (!wrap && !t->rich && st->strike) rect_s(t->tx, bl - px * 0.3f, t->tw, dw, c, 1);
 if (need) {
   g_soft_on = 0;
   if (F.on) clip(pb);
@@ -2556,25 +2812,37 @@ static void page_pane(Sheet *s, Box b, int r, int c) {
   s->left = colx(s, c);
   build_items(s);
   draw_cells(s);
+  for (int i = 0; i < g_nit; i++) {
+    const Style *k = g_it[i].st;
+    if (g_it[i].fill != NO_COLOR || k->border[0] || k->border[1] || k->border[2] || k->border[3] || k->diag || (g_it[i].t && *g_it[i].t)) F.ink = 1;
+  }
   for (int i = 0; i < s->nchart; i++) {
     Box q = isect(b, obj_box(s, &s->charts[i].x));
     if (q.w > 0 && q.h > 0) {
       clip(b);
+      F.ink = 1;
       draw_chart(s, &s->charts[i], 0);
     }
   }
   for (int i = 0; i < s->npic; i++) {
     Box q = isect(b, obj_box(s, &s->pics[i].x));
     if (q.w > 0 && q.h > 0) {
+      F.ink = 1;
       clip(b);
       draw_pic(s, &s->pics[i]);
     }
   }
   unclip();
 }
-/* Columns and rows on paper: whole dots of a 600 dpi printer, each rounded for itself. */
-static int on_paper(float size, float k) {
-  return size > 0 ? (int)fmaxf(floorf(size * k * DEV + .5f), 1) : 0;
+/* Columns and rows on paper: whole dots of a 600 dpi printer, each rounded for itself; a row counts in quarters of a
+ * pixel and is rounded down. A new workbook has the sizes of Calibri 11. */
+#define PRX(s) ((s)->prx > 0 ? (s)->prx : 47 / (7 * 6.25f))
+#define PRY(s) ((s)->pry > 0 ? (s)->pry : 121 / (20 * 6.25f))
+static int col_paper(float w, float k) {
+  return w > 0 ? (int)fmaxf(rintf(w * k * DEV), 1) : 0;
+}
+static int row_paper(float h, float k) {
+  return h > 0 ? (int)fmaxf(floorf(floorf(h * 4 + .5f) / 4 * k * DEV + .1251f), 1) : 0;
 }
 static void paper_size(Sheet *s, int r1, int c1) {
   int nr = r1 + 1 > s->nrows ? r1 + 1 : s->nrows, nc = c1 + 1 > s->ncols ? c1 + 1 : s->ncols;
@@ -2582,8 +2850,8 @@ static void paper_size(Sheet *s, int r1, int c1) {
   ColInfo *c = xcalloc((size_t)nc, sizeof *c);
   if (s->nrows) memcpy(r, s->rows, sizeof *r * (size_t)s->nrows);
   if (s->ncols) memcpy(c, s->cols, sizeof *c * (size_t)s->ncols);
-  for (int i = 0; i < nr; i++) r[i].h = on_paper(row_height(s, i) ? exact_size(row_height(s, i), r[i].exact) : 0, s->pry > 0 ? s->pry : 1);
-  for (int i = 0; i < nc; i++) c[i].w = on_paper((float)col_width(s, i), s->prx > 0 ? s->prx : 1);
+  for (int i = 0; i < nr; i++) r[i].h = row_paper(row_height(s, i) ? exact_size(row_height(s, i), r[i].exact) : 0, PRY(s));
+  for (int i = 0; i < nc; i++) c[i].w = col_paper((float)col_width(s, i), PRX(s));
   s->rows = r;
   s->cols = c;
   s->nrows = nr;
@@ -2602,7 +2870,7 @@ static void obj_scale(Sheet *s, double kx, double ky) {
 static int pdf_paper(Sheet *s, const char **err);
 /* Adds the pages of a sheet to the PDF; returns their number, 0 with a message in err. */
 static int pdf_pages(Sheet *s, const char **err) {
-  double kx = (s->prx > 0 ? s->prx : 1) * DEV, ky = (s->pry > 0 ? s->pry : 1) * DEV;
+  double kx = PRX(s) * DEV, ky = PRY(s) * DEV;
   RowInfo *r = s->rows;
   ColInfo *c = s->cols;
   double *ry = s->ry;
@@ -2655,6 +2923,150 @@ static int spill_col(Sheet *s, Range g) {
   }
   return c1;
 }
+/* Header and footer of a printed page. top: 0 header, 1 footer. */
+static void page_edge(const Sheet *s, int foot, double pw, double ph, int page, int pages) {
+  typedef struct {
+    int sec, line;
+    char t[512];
+    Style st;
+  } Seg;
+  const PageSetup *p = &s->page;
+  const char *q = p->hf[foot];
+  if (!q || !*q) return;
+  Seg *g = xcalloc(64, sizeof *g);
+  int n = 0, sec = 1, line[3] = { 0 };
+  Style base = BK->styles[BK->normal < BK->nstyle ? BK->normal : 0], st;
+  if (!base.font) base.font = BK->font0;
+  base.bold = base.italic = base.underline = base.strike = 0;
+  base.color = NO_COLOR;
+  st = base;
+  time_t now = time(NULL);
+  struct tm *tm = localtime(&now);
+  while (*q && n < 64) {
+    char u[512] = "";
+    if (*q == '&' && q[1]) {
+      char k = q[1];
+      q += 2;
+      if (k == 'L' || k == 'C' || k == 'R') {
+        sec = k == 'L' ? 0 : k == 'C' ? 1 : 2;
+        st = base;
+        continue;
+      }
+      if (k == 'P' || k == 'N') {
+        int v = k == 'P' ? page : pages;
+        if ((*q == '+' || *q == '-') && isdigit((unsigned char)q[1])) {
+          v += *q == '+' ? atoi(q + 1) : -atoi(q + 1);
+          for (q++; isdigit((unsigned char)*q); q++) ;
+        }
+        snprintf(u, sizeof u, "%d", v);
+      }
+      else if (k == 'D') snprintf(u, sizeof u, "%d/%02d/%02d", tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday);
+      else if (k == 'T') snprintf(u, sizeof u, "%d:%02d", tm->tm_hour, tm->tm_min);
+      else if (k == 'A') snprintf(u, sizeof u, "%s", s->name);
+      else if (k == 'F') {
+        const char *f = g_loaded, *e;
+        for (e = f; *e; e++) if (*e == '/' || *e == '\\') f = e + 1;
+        snprintf(u, sizeof u, "%.500s", f);
+      }
+      else if (k == '&') strcpy(u, "&");
+      else if (k == '"') {                                      /* "font,style" */
+        char f[128];
+        size_t l = strcspn(q, "\"");
+        snprintf(f, sizeof f, "%.*s", (int)l, q);
+        q += l + (q[l] == '"');
+        char *e = strchr(f, ',');
+        if (e) *e++ = 0;
+        if (*f && strcmp(f, "-")) st.font = (uint16_t)font_id(f);
+        st.bold = e && (strstr(e, "Bold") || strstr(e, "太字"));
+        st.italic = e && (strstr(e, "Italic") || strstr(e, "斜体"));
+        continue;
+      }
+      else if (isdigit((unsigned char)k)) {
+        int v = k - '0';
+        while (isdigit((unsigned char)*q) && v < 100) v = v * 10 + *q++ - '0';
+        if (v) st.size = (float)v;
+        continue;
+      }
+      else {
+        if (k == 'B') st.bold ^= 1;
+        else if (k == 'I') st.italic ^= 1;
+        else if (k == 'U' || k == 'E') st.underline ^= 1;
+        else if (k == 'S') st.strike ^= 1;
+        else if (k == 'K') {
+          char hex[7] = "";
+          int l = 0;
+          while (l < 6 && q[l]) l++;
+          memcpy(hex, q, (size_t)l);
+          if (strspn(hex, "0123456789abcdefABCDEF") == 6) st.color = (uint32_t)strtoul(hex, NULL, 16);
+          q += l;
+        }
+        continue;
+      }
+    }
+    else if (*q == '\r') {
+      q++;
+      continue;
+    }
+    else if (*q == '\n') {
+      q++;
+      line[sec]++;
+      continue;
+    }
+    else {
+      size_t l = strcspn(q, "&\r\n");
+      if (!l) l = 1;
+      if (l > sizeof u - 1) l = sizeof u - 1;
+      memcpy(u, q, l);
+      u[l] = 0;
+      q += l;
+    }
+    g[n].sec = sec;
+    g[n].line = line[sec];
+    g[n].st = st;
+    strcpy(g[n++].t, u);
+  }
+  int lines = MAX(line[0], MAX(line[1], line[2])) + 1;
+  double at = foot ? floor(ph * .75 - p->edge[1] * 72) + .48 : floor(p->edge[0] * 72) + 1.48, scale = g_zoom * g_dev;
+  for (int i = 0; i < lines; i++) {
+    double up = 0, down = 0;
+    int k = foot ? lines - 1 - i : i;                             /* a footer grows from the bottom */
+#define ON(j, c) (g[j].sec == (c) && g[j].line == (foot ? line[c] - i : k))
+    for (int j = 0; j < n; j++) if (ON(j, g[j].sec)) {
+        const char *f = font_name(g[j].st.font);
+        int cjk = (unsigned char)*f >= 0x80 || !strncmp(f, "MS ", 3) || !strncmp(f, "HG", 2) || !strncmp(f, "Yu ", 3) || !strncmp(f, "Meiryo", 6) || !strncmp(f, "BIZ", 3);
+        up = fmax(up, round((cjk ? 1.16 : .928) * g[j].st.size * scale));
+        down = fmax(down, round((cjk ? .288 : .236) * g[j].st.size * scale));
+      }
+    if (up == 0) up = round(1.16 * base.size * scale), down = round(.288 * base.size * scale);
+    double y = foot ? at - down : at + up;
+    at = foot ? at - up - down : at + up + down;
+    for (int c = 0; c < 3; c++) {
+      double w = 0, l = p->margin[0] * 72, r = pw * .75 - p->margin[1] * 72;
+      for (int j = 0; j < n; j++) if (ON(j, c)) {
+          g_font = font_code(g[j].st.font, g[j].st.bold, g[j].st.italic);
+          w += text_w(g[j].t, cell_px(&g[j].st) * g_zoom, g[j].st.bold) * .75;
+        }
+      double x = c == 0 ? floor(l) + 1.48 : c == 1 ? round((l + r - w) / 2) + .48 : round(r - w) + .48;
+      for (int j = 0; j < n; j++) if (ON(j, c)) {
+          const Style *z = &g[j].st;
+          float px = cell_px(z) * g_zoom, X = (float)(x / .75), tw;
+          uint32_t col = z->color == NO_COLOR ? 0 : z->color;
+          g_font = font_code(z->font, z->bold, z->italic);
+          g_italic = z->italic;
+          g_base = (float)(y / .75);
+          tw = text_w(g[j].t, px, z->bold);
+          text(g[j].t, X, 0, 0, col, px, z->bold);
+          if (z->underline) rect(X, g_base + px * .1f, tw, px / 14, col, 1);
+          if (z->strike) rect(X, g_base - px * .3f, tw, px / 14, col, 1);
+          x += tw * .75;
+        }
+      g_font = g_italic = 0;
+      g_base = -1e9f;
+    }
+  }
+#undef ON
+  free(g);
+}
 static int pdf_paper(Sheet *s, const char **err) {
   PageSetup *p = &s->page;
   Range g = print_range(s);
@@ -2665,10 +3077,13 @@ static int pdf_paper(Sheet *s, const char **err) {
     if (r > g.r1) g.r1 = r;
     if (c > g.c1) g.c1 = c;
   }
+  int last = g.r1, lastc = g.c1;                                               /* no page only for the empty rows below, but they count for the size */
+  for (int r = s->nrows - 1; r > g.r1 && g.r1 >= 0; r--) if (s->rows[r].used) g.r1 = r;
   if (!p->has_area) g.c1 = spill_col(s, g);
   if (p->has_area) {
     Range a = p->area;
     g = mk_range(a.r0, a.c0, a.r1 == MAX_ROWS - 1 ? g.r1 : a.r1, a.c1 == MAX_COLS - 1 ? g.c1 : a.c1);
+    last = g.r1;
   }
   if (g.r1 < g.r0 || g.c1 < g.c0) {
     *err = "There is nothing to print.";
@@ -2694,6 +3109,7 @@ static int pdf_paper(Sheet *s, const char **err) {
     nc = page_breaks(s, 0, g.c0, g.c1, W / z - hw, 0, MAX_COLS, &cb);
     if (!p->fit || z < 0.105 / DEV || ((p->fit_w <= 0 || nc <= p->fit_w) && (p->fit_h <= 0 || nr <= p->fit_h))) break;
   }
+  while (nr > 1 && rb[nr - 1] > last) nr--;
   if (!nr || !nc || (double)nr * nc > 20000) {
     free(rb);
     free(cb);
@@ -2715,6 +3131,7 @@ static int pdf_paper(Sheet *s, const char **err) {
       double w = fmin((colx(s, cb[j + 1]) - colx(s, c0)) * z, W - hw * z), h = fmin((rowy(s, rb[i + 1]) - rowy(s, r0)) * z, HH - (hh + (two ? rh : 0)) * z), th = two ? rh * z : 0;
       double x = p->margin[0] * 96 + (p->center ? fmax((W - w - hw * z) / 2 - 1.25, 0) : 0), y = p->margin[2] * 96 + (p->middle ? fmax((HH - h - (hh + (two ? rh : 0)) * z) / 2 - 1.25, 0) : 0);
       F.c.n = 0;
+      F.ink = 0;
       F.col = 0xFFFFFFFFu;
       F.gs = 100;
       buf_fmt(&F.c, "0.75 0 0 -0.75 0 %.2f cm q\n", ph * 0.75);
@@ -2738,6 +3155,10 @@ static int pdf_paper(Sheet *s, const char **err) {
           frame(g_cols[q].p, (float)y, g_cols[q].s, hq, 0.4f, 0x9AA39F, 1);
           text(t, g_cols[q].p + (g_cols[q].s - text_w(t, fs, 0)) / 2, (float)y, hq, 0x5C6662, fs, 0);
         }
+      if (!F.ink && !p->has_area && c0 > lastc) continue;       /* long text was expected here, but its cell cuts it off */
+      unclip();
+      page_edge(s, 0, pw, ph, j * nr + i + 1, nr * nc);
+      page_edge(s, 1, pw, ph, j * nr + i + 1, nr * nc);
       pdf_page_end(pw * 0.75, ph * 0.75);
     }
   F.on = 0;
@@ -3084,7 +3505,7 @@ static const Cmd g_cmd[] = {
   { "sum", "AutoSum", -3, "" }, { "clear", "Clear", 0xf12d, "" }, { "sort", "Sort & filter", 0xf0dc, "" }, { "find", "Find and replace", 0xf002, "F" },
   { "picture", "Picture", 0xf03e, "" }, { "link", "Link", 0xf0c1, "K" }, { "note", "Comment", 0xf075, "" }, { "pivot", "Pivot table", 0xf1b3, "" }, { "refresh", "Refresh all", 0xf021, "" }, { "valid", "Data validation", 0xf0ae, "" }, { "protect", "Protect sheet", 0xf023, "" }, { "marp", "Marp slides", 0xf1c4, "" },
   { "pagesetup", "Page setup", 0xf15c, "" }, { "areaset", "Set print area", 0xf125, "" }, { "areaclear", "Clear print area", 0xf05e, "" }, { "print", "Print", 0xf02f, "P" }, { "pdf", "Export PDF", 0xf1c1, "" },
-  { "chart:0", "Column", 0xe0e3, "" }, { "chart:7", "Stacked", 0xf5fd, "" }, { "chart:1", "Bar", 0xf080, "" }, { "chart:2", "Line", 0xf201, "" }, { "chart:3", "Area", 0xf1fe, "" }, { "chart:4", "Pie", 0xf200, "" }, { "chart:5", "Doughnut", 0xf1ce, "" }, { "chart:6", "Scatter", 0xf2a1, "" }, { "today", "Today's date", 0xf133, "" },
+  { "chart:0", "Column", 0xe0e3, "" }, { "chart:7", "Stacked", 0xf5fd, "" }, { "chart:1", "Bar", 0xf080, "" }, { "chart:2", "Line chart", 0xf201, "" }, { "chart:3", "Area", 0xf1fe, "" }, { "chart:4", "Pie", 0xf200, "" }, { "chart:5", "Doughnut", 0xf1ce, "" }, { "chart:6", "Scatter", 0xf2a1, "" }, { "today", "Today's date", 0xf133, "" },
   { "fx", "Insert function", -4, "" }, { "fn:math", "Math", 0xf1ec, "" }, { "fn:logic", "Logic", 0xf126, "" }, { "fn:text", "Text", 0xf031, "" }, { "fn:lookup", "Lookup", 0xf002, "" }, { "fn:date", "Date", 0xf133, "" }, { "fn:stats", "Statistics", 0xf080, "" }, { "fn:money", "Finance", 0xf51e, "" }, { "fn:array", "Arrays", 0xf00a, "" }, { "names", "Names", 0xf02b, "" }, { "recalc", "Recalculate", 0xf021, "" },
   { "sortaz", "Sort A to Z", 0xf15d, "" }, { "sortza", "Sort Z to A", 0xf881, "" }, { "filter", "Filter", 0xf0b0, "" }, { "clearfilter", "Clear filter", 0xf05e, "" }, { "dedupe", "Remove duplicates", 0xf24d, "" },
   { "freeze", "Freeze panes", 0xf2dc, "" }, { "gridlines", "Gridlines", 0xf84c, "" }, { "zoomin", "Zoom in", 0xf00e, "" }, { "zoomout", "Zoom out", 0xf010, "" }, { "zoom100", "100%", 0xf002, "" }
@@ -3111,7 +3532,7 @@ static void cmd_icon(Buf *o, const Cmd *c) {
   else if (c->icon == -2) buf_str(o, "<span class=\"tx\">.0</span>");
   else if (c->icon == -3) buf_str(o, "<span class=\"tx big\">Σ</span>");
   else if (c->icon == -4) buf_str(o, "<span class=\"tx big\">fx</span>");
-  else if (c->icon < 0) buf_fmt(o, "<span class=\"tx big\">%s</span>", c->icon == -'$' ? g_ja ? "¥" : "$" : ",");
+  else if (c->icon < 0) buf_fmt(o, "<span class=\"tx big\">%s</span>", c->icon == -'$' ? lang_is_ja() ? "¥" : "$" : ",");
   else icon(o, c->icon);
 }
 static void ribbon_html(Buf *o) {
@@ -3205,7 +3626,7 @@ static void theme_apply(void) {
 }
 static char *page_html(void) {
   Buf o = { 0 };
-  buf_str(&o, "<!DOCTYPE html><html><head><title>" APP "</title></head><body><div id=\"app\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">\xEF\x83\x87</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">\xEF\x83\xA2</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">\xEF\x80\x9E</div>");
+  buf_str(&o, "<!DOCTYPE html><html><head><title>" APP "</title></head><body><div id=\"app\" translate=\"no\"><div id=\"top\"><div class=\"tb\" id=\"c-save\" onclick=\"cmd\">\xEF\x83\x87</div><div class=\"tb\" id=\"c-undo\" onclick=\"cmd\">\xEF\x83\xA2</div><div class=\"tb\" id=\"c-redo\" onclick=\"cmd\">\xEF\x80\x9E</div>");
   buf_fmt(&o, "<div class=\"tab\" id=\"c-file\" onclick=\"cmd\">%s</div>", tr("File"));
   for (int i = 0; i < COUNT(g_tabs); i++) buf_fmt(&o, "<div class=\"tab%s\" id=\"r-%s\" onclick=\"cmd\">%s</div>", i == g_tab ? " on" : "", g_tabs[i][0], tr(g_tabs[i][1]));
   buf_str(&o, "<div id=\"title\"></div></div><div id=\"ribbon\">");
@@ -3287,7 +3708,7 @@ static void doc_replace(Book *b, const char *path) {
 }
 static void open_file(const char *path) {
   char err[400] = "";
-  Book *b = book_load(path, err, sizeof err);
+  Book *b = load_book(path, err, sizeof err);
   if (!b) {
     dlg_message(DL_INFO, "File", err, NULL);
     return;
@@ -5075,7 +5496,7 @@ static void dlg_done(int mid) {
       else {
         RowInfo *q = row_info(s, i, 1);
         q->hidden = v == 0;
-        if (v > 0) q->h = (int)v;
+        if (v > 0) q->h = (int)v, q->fixed = 1;
       }
     rows_changed(s);
     changed();
@@ -5486,8 +5907,8 @@ static void run(const char *cmd) {
     changed();
   }
   else if (is(c, "format")) {
-    const char *cu = g_ja ? "\"¥\"#,##0" : "\"$\"#,##0.00";
-    const char *const f[][2] = { { "General", "" }, { "Number", "#,##0.00" }, { "Currency", cu }, { "Accounting", "#,##0;(#,##0);\"-\"" }, { "Short date", "yyyy/m/d" }, { "Long date", g_ja ? "yyyy\"年\"m\"月\"d\"日\"" : "mmmm d, yyyy" }, { "Time", "h:mm:ss" }, { "Percent", "0.00%" }, { "Fraction", "# ?/?" }, { "Scientific", "0.00E+00" }, { "Text", "@" } };
+    const char *cu = lang_is_ja() ? "\"¥\"#,##0" : "\"$\"#,##0.00";
+    const char *const f[][2] = { { "General", "" }, { "Number", "#,##0.00" }, { "Currency", cu }, { "Accounting", "#,##0;(#,##0);\"-\"" }, { "Short date", "yyyy/m/d" }, { "Long date", lang_is_ja() ? "yyyy\"年\"m\"月\"d\"日\"" : "mmmm d, yyyy" }, { "Time", "h:mm:ss" }, { "Percent", "0.00%" }, { "Fraction", "# ?/?" }, { "Scientific", "0.00E+00" }, { "Text", "@" } };
     menu_begin();
     for (int q = 0; q < COUNT(f); q++) {
       char a[96];
@@ -5503,7 +5924,7 @@ static void run(const char *cmd) {
   });
   else if (is(c, "custom")) dlg_simple(DL_FORMAT, "Number format", NULL, st->fmt);
   else if (is(c, "currency")) restyle((SArg) {
-    .what = S_FMT, .s = g_ja ? "\"¥\"#,##0" : "\"$\"#,##0.00"
+    .what = S_FMT, .s = lang_is_ja() ? "\"¥\"#,##0" : "\"$\"#,##0.00"
   });
   else if (is(c, "percent")) restyle((SArg) {
     .what = S_FMT, .s = "0%"
@@ -6445,6 +6866,7 @@ static void grid_drag(double x, double y) {
     else if (M.kind == M_ROWH) {
       RowInfo *q = row_info(s, M.i, 1);
       q->h = (int)CLAMP(M.base + dy, 6, 400);
+      q->fixed = 1;
       q->hidden = 0;
       rows_changed(s);
     }
@@ -6503,6 +6925,7 @@ static void grid_release(void) {
       if (k == M_ROWH && !g.c0 && g.c1 == MAX_COLS - 1 && M.i >= g.r0 && M.i <= g.r1 && g.r1 - g.r0 < 10000) for (int i = g.r0; i <= g.r1; i++) {
           int h = s->rows[M.i].h;
           row_info(s, i, 1)->h = h;
+          s->rows[i].fixed = 1;
           rows_changed(s);
         }
     }
@@ -7648,25 +8071,12 @@ static void ui_script(void) {
     on_button((int)m[2], LUNA_RELEASE, 0, m[0], m[1], NULL);
   } else post(t);
 }
-static void lang_detect(void) {
-  const char *l = getenv("LC_ALL");
-  if (!l || !*l) l = getenv("LC_MESSAGES");
-  if (!l || !*l) l = getenv("LANG");
-  g_ja = l && !strncmp(l, "ja", 2);
-#if defined(__APPLE__)
-  NSString *p = [NSLocale preferredLanguages].firstObject;
-  if (p) g_ja = [p hasPrefix:@"ja"];
-#elif defined(_WIN32)
-  g_ja = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_JAPANESE;
-#endif
-}
 LunaAppConfig luna_app_config(void) {
   static char *page;
   LunaAppConfig c;
-  sheet_ja = g_ja;
   if (!D.b) {
-    lang_detect();
-    sheet_ja = g_ja;
+    lang_start(NULL);
+    sheet_ja = lang_is_ja();
     doc_init(&D, *g_sample ? sample_book(g_sample) : book_new(1));
     D.saved = D.serial;
     book_recalc(BK);
@@ -7746,7 +8156,7 @@ static int usage(void) {
 }
 static int cli_eval(const char *f, const char *file) {
   char err[400], t[4096];
-  Book *b = file ? book_load(file, err, sizeof err) : book_new(1);
+  Book *b = file ? load_book(file, err, sizeof err) : book_new(1);
   if (!b) {
     fprintf(stderr, "%s\n", err);
     return 1;
@@ -7766,7 +8176,7 @@ static int cli_eval(const char *f, const char *file) {
 }
 static int app_main(int argc, char **argv) {
   char err[400];
-  int ja = -1;
+  const char *lang = NULL;
 #ifdef _WIN32
   if (argc > 1 && AttachConsole(ATTACH_PARENT_PROCESS)) {
     if (!_isatty(_fileno(stdout)) && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_CHAR) {} else {
@@ -7785,7 +8195,7 @@ static int app_main(int argc, char **argv) {
     }
     if (is(a, "--eval") && n) return cli_eval(n, i + 2 < argc ? argv[i + 2] : NULL);
     if (is(a, "--cat") && n) {
-      Book *b = book_load(n, err, sizeof err);
+      Book *b = load_book(n, err, sizeof err);
       if (!b) {
         fprintf(stderr, "%s\n", err);
         return 1;
@@ -7800,7 +8210,7 @@ static int app_main(int argc, char **argv) {
       return 0;
     }
     if (is(a, "--convert") && i + 2 < argc) {
-      Book *b = book_load(n, err, sizeof err);
+      Book *b = load_book(n, err, sizeof err);
       if (b && has_ext(argv[i + 2], ".pdf")) {                            /* every sheet as it prints */
         const char *e = "";
         char out[1100];
@@ -7829,7 +8239,7 @@ static int app_main(int argc, char **argv) {
       i++;
     }
     else if (is(a, "--lang") && n) {
-      ja = is(n, "ja");
+      lang = n;
       i++;
     }
     else if (is(a, "--dark")) g_dark = 1;
@@ -7843,9 +8253,8 @@ static int app_main(int argc, char **argv) {
   const char *ui = getenv("BSHEET_UI");
   if (ui) snprintf(g_ui_script, sizeof g_ui_script, "%s", ui);
   to_exe_dir(argv[0]);
-  lang_detect();
-  if (ja >= 0) g_ja = ja;
-  sheet_ja = g_ja;
+  lang_start(lang);
+  sheet_ja = lang_is_ja();
   doc_init(&D, *g_sample ? sample_book(g_sample) : book_new(1));
   D.saved = D.serial;
   book_recalc(BK);

@@ -1,0 +1,391 @@
+en,ja
+Undo,取り消し
+Redo,やり直し
+Select the characters for the ruby inside one paragraph,ルビを振る文字を 1 段落の中で選択してください
+Typing,入力
+Too large for a table,表にできない大きさです
+Select a text frame that is not threaded,連結していないテキスト枠を選択してください
+Copied %d object(s),%d 個のオブジェクトをコピーしました
+Type a colour as RRGGBB,色は RRGGBB で入力してください
+New gradient,新規グラデーション
+Paragraph Style,段落スタイル
+Character Style,文字スタイル
+A style with this name exists,同じ名前のスタイルがあります
+Layer %d,レイヤー %d
+Not found,見つかりませんでした
+Replaced %d,%d 件を置換しました
+"Font ""%s"" is missing and replaced",フォント「%s」がないため代わりのフォントで表示しています
+Overset text (%d characters),テキストがあふれています (%d 文字)
+Empty picture frame,画像が配置されていません
+Low picture resolution (%d ppi),画像の解像度が低めです (%d ppi)
+Outside the page,ページの外にあります
+INDD is a closed format. Export the file as IDML from InDesign and open that,INDD は非公開の形式なので読めません。InDesign で IDML に書き出してから開いてください
+Cannot open: %s,開けません: %s
+",",、
+Imported %s. Not reproduced: %s,%s を取り込みました。再現できないもの: %s
+Imported %s,%s を取り込みました
+Opened %s,%s を開きました
+Cannot read %s,%s を読めません
+Saved %s,%s を保存しました
+Cannot write %s,%s に書き込めません
+%s is not a supported picture,%s は対応していない画像です
+Place picture,画像を配置
+Placed %s,%s を配置しました
+This is not a CMYK printing profile,CMYK の印刷用プロファイルではありません
+Printing profile,印刷プロファイル
+Remove profile,プロファイルを外す
+"CMYK is shown and exported with ""%s""",CMYK を「%s」で表示・書き出しします
+"Added font ""%s""",フォント「%s」を追加しました
+Cannot read this font,フォントを読めません
+Place table,表を配置
+Place text,テキストを配置
+Untitled,名称未設定
+"Page %d has transparency (opacity, shadow or a transparent picture), which PDF/X-1a forbids. Use PDF/X-4",%d ページに透明効果(不透明度・影・透過画像)があるため PDF/X-1a にできません。PDF/X-4 を使ってください
+Path,パス
+Thread Frames,テキストフレームを連結
+Frames threaded,フレームを連結しました
+These frames cannot be threaded,このフレームには連結できません
+Picked up fill and stroke,塗りと線を取得しました
+Eyedropper,スポイト
+Close path,パスを閉じる
+"Click the frame to continue in, or drag a new one",続きを流し込むフレームをクリック、または空白でドラッグ
+Convert point,ポイントの種類
+Move,移動
+Resize,サイズ変更
+Rotate,回転
+Create Object,オブジェクトを作成
+Guide,ガイド
+Pen,ペン
+Move point,ポイントを移動
+Table rows and columns,表の行と列
+Move picture,画像の位置
+Insert Row Below,下に行を挿入
+Delete,削除
+None,なし
+Character,文字
+Size,サイズ
+Leading,行送り
+Auto,自動
+Track,字間
+Shift,上下
+Ruby,ルビ
+Paragraph,段落
+Vertical text,縦組み
+Left,左
+Right,右
+First,字下げ
+Drop cap,ドロップ
+Before,段落前
+After,段落後
+None|Bullets|Numbers,なし|・ 箇条書き|1. 番号
+Hyphenate,ハイフン
+To grid,グリッド揃え
+Composer,段落組版
+Rule,罫線
+None|Above|Below,なし|上|下
+Styles,スタイル
+Para.,段落
+Char.,文字
+Table (%d rows × %d columns),表 (%d 行 × %d 列)
++ Row,＋行
++ Column,＋列
+- Row,−行
+- Column,−列
+Merge,結合
+Unmerge,結合解除
+Even cols,列幅を均等
+Header,見出し行
+Alternate,交互
+Inner,内側の線
+Outer,外枠
+Cells,セル
+All cells,すべてのセル
+Fill,塗り
+Tint,濃度
+Column width,列の幅
+Row height,行の高さ
+Top|Centre|Bottom,上|中央|下
+Inset,余白
+Borders,罫線
+Top,上
+Bottom,下
+All,全
+Document,ドキュメント
+"</div><div class=""note"">%s × %s, %d page(s)%s","</div><div class=""note"">%s × %s ・ %d ページ%s"
+", facing, right to left",・ 見開き(右開き)
+", facing",・ 見開き
+Document Setup…,ドキュメント設定…
+New objects,新しい図形の色
+Stroke,線
+Getting started,はじめかた
+"- Drag with the Type tool (T) to make a text frame</div><div class=""note"">- Drop pictures or press Ctrl+D to place</div><div class=""note"">- The box at a frame's lower right threads text to the next frame</div><div class=""note"">- Pages, layers, colours and styles are in the tabs","・文字ツール(T)でドラッグするとテキスト枠ができます</div><div class=""note"">・画像はドロップ、または Ctrl+D で配置</div><div class=""note"">・枠の右下の□から次の枠へ文章をつなげます</div><div class=""note"">・右のタブでページ・レイヤー・色・スタイルを編集"
+Sample magazine,サンプル雑誌
+Vertical booklet,縦組みの冊子
+Transform (%d objects),変形 (%d 個を選択)
+Transform,変形
+W,幅
+H,高さ
+Appearance,外観
+Angle,角度
+Weight,線幅
+Solid|Dashed|Dotted,実線|破線|点線
+Opacity,不透明
+Drop shadow,ドロップシャドウ
+Blur,ぼかし
+Strength,濃さ
+Corner,角
+Square|Round|Bevel|Inset,四角|丸|面取|内丸
+Radius,角の半径
+Sides,頂点
+Star,星形
+Picture,画像
+Fill frame,全面
+Fit,全体
+Centre,中央
+Frame,枠を調整
+Scale,倍率
+Replace…,画像を差し替え…
+Choose…,画像を選ぶ…
+Text frame,テキスト枠
+Text columns,段数
+Gutter,段間
+Inset T,余白 上
+B,下
+L,左
+R,右
+Start|Centre|End,先頭|中央|末尾
+Fit to text,枠を文章に合わせる
+Unthread,連結を解除
+Placeholder,サンプル文
+Text wrap,回り込み
+None|Box|Jump,なし|枠|上下
+Parent pages,親ページ(共通の要素)
+Finish editing,編集を終える
+Edit,編集
+New,新規
+No parent,このページは親なし
+Click a name to apply it to the current page.,名前を押すと現在のページに適用します。
+(empty text),(空のテキスト)
+Table %d × %d,表 %d × %d
+Picture frame,画像枠
+Move selection here,選択をここへ
+Name,名前
+Objects on this spread,このスプレッドのオブジェクト
+(hidden),(非表示)
+(locked),(ロック)
+Nothing here yet,まだ何もありません
+Apply to,適用先
+Fill|Stroke|Text,塗り|線|文字
+Swatches,スウォッチ
+New colour,新規カラー
+Linear,線形グラデ
+Radial,円形グラデ
+Edit swatch,スウォッチの編集
+Stops,分岐点
+Pos. %,位置 %
+Paragraph styles,段落スタイル
+Character styles,文字スタイル
+New from selection,選択中の書式から新規作成
+"Select text and click a style to apply it. After changing the format by hand, the round arrow updates the style itself and every place that uses it.",テキストを選んでスタイル名を押すと適用します。書式を手で直したあと、丸い矢印を押すとスタイル自体が更新され、使っている箇所すべてに反映されます。
+Add font…,フォントを追加…
+Fit page,ページ全体
+Fit spread,スプレッド全体
+No problems found,問題は見つかりませんでした
+New document,新規ドキュメント
+Document setup,ドキュメント設定
+Width,幅
+Height,高さ
+Page count,ページ数
+Bleed,裁ち落とし
+Margin T,余白 上
+Margin B,余白 下
+Inside,ノド
+Margin L,余白 左
+Outside,小口
+Margin R,余白 右
+Facing pages,見開き
+Right-bound (vertical text),右開き(縦組み)
+Cancel,キャンセル
+Create,作成
+Apply,適用
+Open,開く
+Place a file,配置するファイル
+Save as,名前を付けて保存
+Export PDF,PDF 書き出し
+Export IDML (InDesign CS6 or later),IDML 書き出し (InDesign CS6 以降)
+Export PNG,PNG 書き出し
+Folder,場所
+↑ Up,↑ 上の階層へ
+Pages,ページ
+Crop marks,トンボ
+PDF standard,規格
+Plain PDF|PDF/X-4|PDF/X-1a,通常の PDF|PDF/X-4|PDF/X-1a
+Printing profile:,印刷プロファイル:
+generic CMYK (built in). Load the ICC profile your printer asks for with File > Load Printing Profile,汎用 CMYK(内蔵)。入稿先が指定する ICC プロファイルを「ファイル > 印刷プロファイルを読み込む」で読み込んでください
+Page,ページ
+Save,保存
+New table,表を作成
+Rows,行数
+Column count,列数
+"Tab moves to the next cell and adds a row after the last one. Drag across cells to mark a range; drag a line to change widths and heights. CSV and TSV files can be placed as tables, too.",Tab で次のセルへ移動し、最後のセルでは行が増えます。セルをまたいでドラッグすると範囲を選択できます。罫線をドラッグすると幅と高さが変わります。CSV / TSV ファイルを配置しても表になります。
+Save changes?,変更を保存しますか?
+has changes that are not saved.,には保存していない変更があります。
+Don't save,保存しない
+Keyboard shortcuts,ショートカット一覧
+Close,閉じる
+"A page layout application written in C with luna-ui.</div><div class=""note"">Copyright (c) 2026 Yuichiro Nakada / MPL-2.0</div><div class=""note"" style=""height:8px""></div><div class=""note"">The layout of the interface and its features follow the example of DesignCraft (storytold/designcraft); no code was taken from it.</div><div class=""note"">Bundled fonts: Noto Sans/Serif JP, Source Sans 3, Source Serif 4 (SIL OFL 1.1)","C 言語と luna-ui で書かれたページレイアウトアプリです。</div><div class=""note"">Copyright (c) 2026 Yuichiro Nakada / MPL-2.0</div><div class=""note"" style=""height:8px""></div><div class=""note"">画面構成と機能の考え方は DesignCraft (storytold/designcraft) を参考にしました(コードは含みません)。</div><div class=""note"">同梱フォント: Noto Sans/Serif JP、Source Sans 3、Source Serif 4 (SIL OFL 1.1)"
+Find,検索
+Next,次へ
+Change,置換
+Change All,すべて置換
+Colour,カラー
+Cannot open this folder,フォルダーを開けません
+"""%s"" is not a number",「%s」は数値として読めません
+-  editing parent:,―  親ページを編集中:
+%d issue(s),要確認 %d 件
+No errors,エラーなし
+Preview,プレビュー
+New Document…,新規ドキュメント…
+Open…,開く…
+Save As…,別名で保存…
+"Place Picture, Text or Font…",配置(画像・テキスト・フォント)…
+Add Font…,フォントを追加…
+Export PDF…,PDF 書き出し…
+Export PNG…,PNG 書き出し…
+Document Setup,ドキュメント設定
+Quit,終了
+Cut,カット
+Copy,コピー
+Paste,ペースト
+Paste in Place,元の位置にペースト
+Duplicate,複製
+Select All,すべてを選択
+Deselect All,選択を解除
+Select,選択
+Find/Change…,検索と置換…
+Find Next,次を検索
+Change Attributes,属性の変更
+Arrange,重ね順
+Bring to Front,最前面へ
+Bring Forward,前面へ
+Send Backward,背面へ
+Send to Back,最背面へ
+Group,グループ化
+Ungroup,グループ解除
+Lock,ロック
+Unlock All,すべてのロックを解除
+Hide,隠す
+Show All,すべて表示
+Align,整列
+Rotate 90°,90° 回転
+Fit Picture,画像をフレームに合わせる
+Fit Frame to Text,フレームをテキストに合わせる
+Convert to Path,パスに変換
+Apply Colour,カラーを適用
+Format Text,書式の変更
+Bold,太字
+Italic,斜体
+Underline,下線
+Ruby…,ルビ…
+Larger,文字を大きく
+Smaller,文字を小さく
+Insert Text,入力
+Insert Page Number,ページ番号を挿入
+Column Break,段の改段
+Frame Break,次のフレームへ
+Vertical / Horizontal,縦組み / 横組み
+Fill with Placeholder Text,サンプルテキストを流し込む
+Break Thread,連結を解除
+Export IDML (InDesign)…,IDML 書き出し (InDesign)…
+Load Printing Profile…,印刷プロファイルを読み込む…
+Remove Printing Profile,印刷プロファイルを外す
+New Table…,表を作成…
+Insert Rows or Columns,行・列を挿入
+Delete Rows or Columns,行・列を削除
+Insert Row Above,上に行を挿入
+Insert Column Left,左に列を挿入
+Insert Column Right,右に列を挿入
+Delete Rows,行を削除
+Delete Columns,列を削除
+Merge Cells,セルを結合
+Unmerge Cells,セルの結合を解除
+Cell Attributes,セルの属性
+Cell Borders,セルの罫線
+Distribute Columns,列の幅を揃える
+Distribute Rows,行の高さを揃える
+Header Rows,見出し行
+Convert Text to Table,テキストを表に変換
+Convert Table to Text,表をテキストに変換
+New Style,新規スタイル
+Apply Style,スタイルを適用
+Redefine Style,スタイルを再定義
+Rename Style,スタイル名を変更
+Delete Style,スタイルを削除
+New Swatch,新規スウォッチ
+Edit Swatch,スウォッチの変更
+Delete Swatch,スウォッチを削除
+Add Page,ページを追加
+Duplicate Page,ページを複製
+Delete Page,ページを削除
+Move Page,ページを移動
+Apply Parent,親ページを適用
+Go to Page,ページへ移動
+Next Page,次のページ
+Previous Page,前のページ
+New Parent,新規親ページ
+Edit Parent,親ページを編集
+Delete Parent,親ページを削除
+New Layer,新規レイヤー
+Delete Layer,レイヤーを削除
+Select Layer,レイヤーを選択
+Change Layer,レイヤーの変更
+Move Layer,レイヤーを移動
+Move Selection Here,選択をこのレイヤーへ
+Add Guide,ガイドを追加
+Delete All Guides,ガイドをすべて削除
+Fit Page,ページ全体
+Fit Spread,スプレッド全体
+Zoom In,ズームイン
+Zoom Out,ズームアウト
+Actual Size,100%
+Zoom,ズーム
+Guides and Margins,ガイドと余白
+Baseline Grid,ベースライングリッド
+Frame Edges,フレーム枠
+Rulers,定規
+Snap,スナップ
+Change Units,単位を切り替え
+日本語,English
+Tool,ツール
+Sample: Magazine,サンプル: 雑誌
+Sample: Vertical Japanese,サンプル: 縦組みの冊子
+Keyboard Shortcuts,ショートカット一覧
+About bDesign,bDesign について
+missing pictures,見つからない画像
+nested objects,入れ子のオブジェクト
+notes,脚注・注釈
+blend modes and effects,描画モードなどの効果
+turned pictures,回転・反転した画像
+tables across frames,枠をまたぐ表
+different page sizes,ページごとの寸法
+parents of parents,親ページの親
+gradients of 7 or more colours,7 色以上のグラデーション
+damaged parts,壊れた部分
+File,ファイル
+Object,オブジェクト
+Type,文字
+Table,表
+View,表示
+Help,ヘルプ
+Properties,属性
+Layers,レイヤー
+Direct select,ダイレクト選択
+Line,線
+Rectangle,長方形
+Ellipse,楕円
+Polygon,多角形
+Hand,手のひら
+A4 Landscape,A4 横
+Postcard,はがき
+Card,名刺
+Square,正方形

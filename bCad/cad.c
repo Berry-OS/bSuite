@@ -9,6 +9,11 @@
 #define _GNU_SOURCE
 #endif
 #include "cad.h"
+#include "../common/tr.h"
+static const char *as_written(const char *s) {
+  return s;
+}
+const char *(*text_tr)(const char *) = as_written;
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -111,7 +116,7 @@ static int mesh_load(const char *path, const unsigned char *b, size_t n, cats_sc
   char stem[256];
   cats_scene_io io = mesh_io(path, stem);
   int k = mesh_format(path, 0), rc = k < 0 ? CATS_ERR_ARG : mesh_fmt[k].read(b, n, &io, s);
-  if (rc) snprintf(err, cap_, rc == CATS_ERR_NOMEM ? "メモリーが足りません" : rc == CATS_ERR_FORMAT ? "%s 形式のファイルではないようです" : rc == CATS_ERR_UNSUPPORTED ? "この %s ファイルが使っている圧縮や機能には対応していません" : "%s ファイルが壊れているようです", k < 0 ? "" : mesh_fmt[k].ext);
+  if (rc) snprintf(err, cap_, rc == CATS_ERR_NOMEM ? _("Out of memory") : rc == CATS_ERR_FORMAT ? _("This does not seem to be a %s file") : rc == CATS_ERR_UNSUPPORTED ? _("This %s file uses a compression or feature that is not supported") : _("The %s file seems to be damaged"), k < 0 ? "" : mesh_fmt[k].ext);
   return !rc;
 }
 static int mesh_save(const char *path, const cats_scene *s, char *err, size_t cap_) {
@@ -121,10 +126,10 @@ static int mesh_save(const char *path, const cats_scene *s, char *err, size_t ca
   uint8_t *o = NULL;
   size_t n = 0;
   if (k < 0 || mesh_fmt[k].write(s, &io, &o, &n)) {
-    snprintf(err, cap_, "書き出せませんでした");
+    snprintf(err, cap_, _("Could not export"));
     return 0;
   }
-  if (!(ok = file_write(path, o, n))) snprintf(err, cap_, "%s に書き込めません", path);
+  if (!(ok = file_write(path, o, n))) snprintf(err, cap_, _("Cannot write %s"), path);
   free(o);
   return ok;
 }
@@ -2775,14 +2780,14 @@ static Mesh *revolve(const Shape *s, V3 o, V3 ax, double a0, double a1, uint32_t
   V3 out = vnorm(vcross(ax, s->fr.z));
   ax = vnorm(ax);
   if (fabs(vdot(ax, s->fr.z)) > 1e-6 || fabs(vdot(vsub(o, s->fr.o), s->fr.z)) > 1e-5) {
-    *err = "回転軸は輪郭と同じ平面に置いてください";
+    *err = _("Put the axis on the plane of the profile");
     return NULL;
   }
   for (i = 0; i < s->n; i++) for (j = 0; j < s->r[i].l[0].n; j++) {
       double r = vdot(vsub(fr_pt(&s->fr, s->r[i].l[0].p[j].x, s->r[i].l[0].p[j].y), o), out);
       if (fabs(r) > 1e-6) {
         if (side && side != (r > 0 ? 1 : -1)) {
-          *err = "輪郭が回転軸をまたいでいます";
+          *err = _("The profile crosses the axis");
           return NULL;
         }
         side = r > 0 ? 1 : -1;
@@ -2902,7 +2907,7 @@ static Mesh *sweep(const Shape *s, const V3 *p, int n, uint32_t id, const char *
     if (!i) t1 = vnorm(vsub(p[n - 1], p[n - 2]));
     mm = vnorm(vadd(t0, t1));
     if (vdot(t0, mm) < .1) {
-      *err = "経路の折れ角が急すぎます";
+      *err = _("The path has a corner that is too sharp");
       goto done;
     }
     if (i) ring[i] = xalloc(sizeof(V3) * (size_t)nv);
@@ -2910,14 +2915,14 @@ static Mesh *sweep(const Shape *s, const V3 *p, int n, uint32_t id, const char *
       V3 x = ring[MAX(i - 1, 0)][j];
       double d = vdot(vsub(p[i], x), mm) / vdot(t0, mm);
       if (i && d <= 0 && (i > 1 || closed)) {
-        *err = "経路の曲がりが輪郭に対してきつすぎます";
+        *err = _("The path bends too tightly for the profile");
         goto done;
       }
       ring[i][j] = vmad(x, t0, d);
     }
   }
   if (closed) for (j = 0; j < nv; j++) {
-      if (vdist(ring[0][j], ring[n - 1][j]) > 1e-3) *err = "この経路では始点と終点の断面が合いません";
+      if (vdist(ring[0][j], ring[n - 1][j]) > 1e-3) *err = _("The sections at the start and end do not match on this path");
       ring[n - 1][j] = ring[0][j];
     }
   if (!*err) m = rings_mesh(s, ring, n, closed, id);
@@ -3164,20 +3169,20 @@ static Mesh *round_edges(Mesh *m, const int *ed, int ned, double r, double r2, i
         V3 t = vnorm(vsub(m->v[u.v[j + 1]], m->v[u.v[j]])), d1, d2;
         double w;
         if (a < 0 || b < 0) {
-          snprintf(err, cap_, "閉じていない形のエッジです");
+          snprintf(err, cap_, _("This edge belongs to a shape that is not closed"));
           a = b = MAX(a, b);
         }
         u.n1[j] = vnorm(tri_cross(m, a / 3));
         u.n2[j] = vnorm(tri_cross(m, b / 3));
         w = wedge(u.n1[j], u.n2[j], t, &d1, &d2);
         vex = w > 0 ? 1 : -1;
-        if (u.vex && vex != u.vex) snprintf(err, cap_, "凸と凹が混ざったエッジは丸められません");
+        if (u.vex && vex != u.vex) snprintf(err, cap_, _("Edges that are partly convex and partly concave cannot be rounded"));
         u.vex = vex;
         if (!chamfer) N = MAX(N, (int)ceil(arc_steps(r) * (M_PI - fabs(w)) / (2 * M_PI) - 1e-6));
       }
       PUSH(R, nr, u);
     }
-  if (!nr && !*err) snprintf(err, cap_, "エッジを選んでください");
+  if (!nr && !*err) snprintf(err, cap_, _("Choose edges"));
   N = chamfer ? 1 : MAX(N, 2);
   K = N + 2;
   if (!chamfer) for (i = 0; i < nr && !*err; i++) for (k = 0; k < 2; k++) {      /* where three rounded edges meet, a piece of a sphere */
@@ -3221,7 +3226,7 @@ static Mesh *round_edges(Mesh *m, const int *ed, int ned, double r, double r2, i
           }
         }
         if (!any) {
-          snprintf(err, cap_, "半径が大きすぎます");
+          snprintf(err, cap_, _("The radius is too large"));
           break;
         }
         {
@@ -3300,7 +3305,7 @@ static Mesh *round_edges(Mesh *m, const int *ed, int ned, double r, double r2, i
           if (!mesh_inside(m, vmad(p, nn, -1e-3)) || mesh_inside(m, vmad(p, nn, 1e-3))) bad = 1;
         }
       if (bad) {
-        snprintf(err, cap_, chamfer ? "面取りが大きすぎます" : "半径が大きすぎます");
+        snprintf(err, cap_, chamfer ? _("The chamfer is too large") : _("The radius is too large"));
         break;
       }
       for (j = 0; j < n * K; j++) tb_v(&b, ring[j]);
@@ -3365,7 +3370,7 @@ static Mesh *round_edges(Mesh *m, const int *ed, int ned, double r, double r2, i
     free(face);
     free(part);
     if (x) {
-      if (!x->nt || (mesh_vol(x) - mesh_vol(res)) * u->vex > 1e-9) snprintf(err, cap_, "この半径では形を作れません");
+      if (!x->nt || (mesh_vol(x) - mesh_vol(res)) * u->vex > 1e-9) snprintf(err, cap_, _("No shape is possible with this radius"));
       mesh_free(res);
       res = x;
     }
@@ -3411,7 +3416,7 @@ static Mesh *shell(Mesh *m, const char *open, double t, uint32_t id, char *err, 
     double d = vdot(x, vcross(y, z));
     in->v[i] = vadd(m->v[i], vmul(v3(vdot(b, vcross(y, z)), vdot(x, vcross(b, z)), vdot(x, vcross(y, b))), 1 / d));
   }
-  for (i = 0; i < in->nt; i++) if (vdot(tri_cross(m, i), tri_cross(in, i)) <= 0) snprintf(err, cap_, "厚みが大きすぎます");
+  for (i = 0; i < in->nt; i++) if (vdot(tri_cross(m, i), tri_cross(in, i)) <= 0) snprintf(err, cap_, _("The thickness is too large"));
   for (i = 0; i < in->nt; i++) {
     Surf *s = &in->s[in->t[i].s];
     V3 p = in->v[in->t[i].v[0]];
@@ -3472,18 +3477,18 @@ static Val ex_name(const Doc *d, const char *n, Ex *e) {
   for (i = 0; i < d->npar; i++) if (!strcmp(d->par[i].name, n)) {
       Ex q = *e;
       if (e->depth > 24) {
-        ex_err(e, "%s が自分自身を参照しています", n);
+        ex_err(e, _("%s refers to itself"), n);
         return r;
       }
       q.s = d->par[i].ex;
       q.depth++;
       r = ex_sum(&q);
       ex_ws(&q);
-      if (*q.s && !q.fail) ex_err(&q, "式が読めません: %s", q.s);
+      if (*q.s && !q.fail) ex_err(&q, _("Cannot read the expression: %s"), q.s);
       e->fail |= q.fail;
       return r;
     }
-  ex_err(e, "%s という名前はありません", n);
+  ex_err(e, _("There is no name %s"), n);
   return r;
 }
 static double ex_len(const Ex *e, Val v) {                   /* a bare number next to a length is in the unit of the document */
@@ -3499,7 +3504,7 @@ static Val ex_atom(Ex *e) {
     r = ex_sum(e);
     ex_ws(e);
     if (*e->s == ')') e->s++;
-    else ex_err(e, "%s", "括弧が閉じていません");
+    else ex_err(e, "%s", _("A bracket is not closed"));
   }
   else if (isdigit((unsigned char)*e->s) || *e->s == '.') {
     char *q;
@@ -3526,7 +3531,7 @@ static Val ex_atom(Ex *e) {
             ex_ws(e);
           }
           if (*e->s == ')') e->s++;
-          else ex_err(e, "%s", "括弧が閉じていません");
+          else ex_err(e, "%s", _("A bracket is not closed"));
           if (i < 3) r.v = i == 0 ? sin_deg(r.v) : i == 1 ? sin_deg(r.v + 90) : tan(r.v * DEG);
           else if (i < 6) r.v = (i == 3 ? asin(r.v) : i == 4 ? acos(r.v) : atan(r.v)) / DEG;
           else if (i == 6) r.v = sqrt(r.v), r.d /= 2;
@@ -3538,7 +3543,7 @@ static Val ex_atom(Ex *e) {
     else r = ex_name(e->d, t, e);
     return r;
   }
-  else ex_err(e, *e->s ? "式が読めません: %s" : "%s式が途中で終わっています", e->s);
+  else ex_err(e, *e->s ? _("Cannot read the expression: %s") : _("%sThe expression ends too early"), e->s);
   ex_ws(e);
   if ((n = ident(e->s, t, sizeof t)) && !r.d) {              /* 5 mm, 30 deg */
     double u = unit_len(t);
@@ -3578,7 +3583,7 @@ static Val ex_mul(Ex *e) {
     if (*e->s++ == '*') b = ex_neg(e), r.v *= b.v, r.d += b.d;
     else {
       b = ex_neg(e);
-      if (b.v == 0) ex_err(e, "%s", "0 で割っています");
+      if (b.v == 0) ex_err(e, "%s", _("Division by 0"));
       r.v /= b.v == 0 ? 1 : b.v;
       r.d -= b.d;
     }
@@ -3587,7 +3592,7 @@ static Val ex_mul(Ex *e) {
 static Val ex_sum(Ex *e) {
   Val r, b;
   if (++e->depth > 60) {
-    ex_err(e, "%s", "式が深すぎます");
+    ex_err(e, "%s", _("The expression is nested too deeply"));
     return (Val) { 0, 0 };
   }
   r = ex_mul(e);
@@ -3612,12 +3617,12 @@ int doc_eval(const Doc *d, const char *ex, int dim, double *v, char *err, size_t
   Val r;
   if (err && cap) *err = 0;
   ex_ws(&e);
-  if (!*e.s) ex_err(&e, "%s", "値がありません");
+  if (!*e.s) ex_err(&e, "%s", _("There is no value"));
   r = e.fail ? (Val) { 0, 0 } : ex_sum(&e);
   ex_ws(&e);
-  if (*e.s && !e.fail) ex_err(&e, "式が読めません: %s", e.s);
-  if (!isfinite(r.v)) ex_err(&e, "%s", "計算できない値です");
-  if (dim == 1 && r.d > 1) ex_err(&e, "%s", "長さになりません");
+  if (*e.s && !e.fail) ex_err(&e, _("Cannot read the expression: %s"), e.s);
+  if (!isfinite(r.v)) ex_err(&e, "%s", _("This value cannot be calculated"));
+  if (dim == 1 && r.d > 1) ex_err(&e, "%s", _("This is not a length"));
   if (e.fail) return 0;
   *v = dim == 1 ? ex_len(&e, r) : r.v;
   return 1;
@@ -3644,41 +3649,41 @@ int doc_set_param(Doc *d, const char *name, const char *ex) {
 #define B(k) (1 << R_##k)
 #define FLATS (B(XY) | B(XZ) | B(YZ) | B(FACE) | B(FEAT))
 #define AXES (B(X) | B(Y) | B(Z) | B(LINE) | B(EDGE) | B(FACE))
-#define OPS { "op", "操作", "新規ボディ|結合|切り取り|交差", "new|join|cut|intersect" }
-#define TARGET { "target", "対象ボディ (空ならすべて)", B(BODY), 1 }
-#define PROFILE { "profile", "輪郭", B(REGION) | B(FEAT) | B(FACE), 1 }
+#define OPS { "op", "Operation", "New body|Join|Cut|Intersect", "new|join|cut|intersect" }
+#define TARGET { "target", "Target bodies (empty = all)", B(BODY), 1 }
+#define PROFILE { "profile", "Profile", B(REGION) | B(FEAT) | B(FACE), 1 }
 #define XYZ { "x", "X", "0", 1 }, { "y", "Y", "0", 1 }, { "z", "Z", "0", 1 }
-const char *const op_name[4] = { "新規ボディ", "結合", "切り取り", "交差" };
+const char *const op_name[4] = { "New body", "Join", "Cut", "Intersect" };
 const char *const con_word[C_KINDS] = { "coincident", "horizontal", "vertical", "parallel", "perpendicular", "tangent", "equal", "concentric", "collinear", "midpoint", "symmetric", "fix", "on", "distance", "hdistance", "vdistance", "linedistance", "radius", "diameter", "angle" };
 const FeatInfo feat_info[F_KINDS] = {
-  [F_SKETCH] = { "sketch", "スケッチ", 0xf5ad, {{0}}, {{0}}, { { "plane", "平面", FLATS, 0 } } },
-  [F_EXTRUDE] = { "extrude", "押し出し", 0xf062, { { "distance", "距離", "10", 1 }, { "distance2", "反対側の距離", "10", 1 }, { "taper", "勾配", "0", 2 } }, { OPS, { "side", "方向", "片側|対称|両側|貫通", "one|symmetric|two|through" }, { "flip", "反転", "しない|する", "no|yes" } }, { PROFILE, TARGET } },
-  [F_REVOLVE] = { "revolve", "回転", 0xf2f1, { { "angle", "角度", "360", 2 } }, { OPS, { "side", "方向", "片側|対称", "one|symmetric" }, { "flip", "反転", "しない|する", "no|yes" } }, { PROFILE, { "axis", "軸", AXES, 0 }, TARGET } },
-  [F_SWEEP] = { "sweep", "スイープ", 0xf55b, {{0}}, { OPS }, { PROFILE, { "path", "経路のスケッチかエッジ", B(FEAT) | B(EDGE), 1 }, TARGET } },
-  [F_LOFT] = { "loft", "ロフト", 0xf0b0, {{0}}, { OPS }, { { "profile", "輪郭 (2 つ以上、順に)", B(REGION) | B(FEAT) | B(FACE), 1 }, TARGET } },
-  [F_BOX] = { "box", "直方体", 0xf1b2, { { "width", "幅 X", "40", 1 }, { "depth", "奥行き Y", "30", 1 }, { "height", "高さ Z", "20", 1 }, XYZ }, { OPS, { "anchor", "基準", "中心|角", "center|corner" } }, { { "plane", "平面", FLATS, 0 }, TARGET } },
-  [F_CYL] = { "cylinder", "円柱", 0xf1c0, { { "diameter", "直径", "20", 1 }, { "height", "高さ", "30", 1 }, XYZ }, { OPS }, { { "plane", "平面", FLATS, 0 }, TARGET } },
-  [F_SPHERE] = { "sphere", "球", 0xf111, { { "diameter", "直径", "30", 1 }, XYZ }, { OPS }, { { "plane", "平面", FLATS, 0 }, TARGET } },
-  [F_CONE] = { "cone", "円錐", 0xf0d8, { { "diameter", "下の直径", "30", 1 }, { "diameter2", "上の直径", "0", 1 }, { "height", "高さ", "30", 1 }, XYZ }, { OPS }, { { "plane", "平面", FLATS, 0 }, TARGET } },
-  [F_TORUS] = { "torus", "トーラス", 0xf1ce, { { "diameter", "中心の直径", "40", 1 }, { "tube", "断面の直径", "10", 1 }, XYZ }, { OPS }, { { "plane", "平面", FLATS, 0 }, TARGET } },
-  [F_HOLE] = { "hole", "穴", 0xf192, { { "diameter", "直径", "6", 1 }, { "depth", "深さ", "15", 1 }, { "cdiameter", "座ぐり・皿の直径", "11", 1 }, { "cdepth", "座ぐりの深さ", "6", 1 }, { "cangle", "皿の角度", "90", 2 } }, { { "type", "種類", "単純|座ぐり|皿もみ", "simple|counterbore|countersink" }, { "through", "深さ", "貫通|指定", "yes|no" }, { "tip", "先端", "118°|平ら", "drill|flat" } }, { { "at", "位置 (面の上の点、丸いエッジ、点のスケッチ)", B(FACE) | B(EDGE) | B(FEAT), 1 }, TARGET } },
-  [F_FILLET] = { "fillet", "フィレット", 0xf0c8, { { "radius", "半径", "3", 1 } }, { { "chain", "接線の連続", "たどる|たどらない", "yes|no" } }, { { "edges", "エッジか面", B(EDGE) | B(FACE), 1 } } },
-  [F_CHAMFER] = { "chamfer", "面取り", 0xf5ee, { { "distance", "距離", "2", 1 }, { "angle", "角度", "45", 2 } }, { { "chain", "接線の連続", "たどる|たどらない", "yes|no" } }, { { "edges", "エッジか面", B(EDGE) | B(FACE), 1 } } },
-  [F_SHELL] = { "shell", "シェル", 0xf49e, { { "thickness", "厚み", "2", 1 } }, {{0}}, { { "open", "開ける面", B(FACE), 1 }, { "body", "ボディ (面を開けないとき)", B(BODY), 0 } } },
-  [F_COMBINE] = { "combine", "組み合わせ", 0xf5fd, {{0}}, { { "op", "操作", "結合|切り取り|交差", "join|cut|intersect" }, { "keep", "工具のボディ", "使い切る|残す", "no|yes" } }, { { "body", "対象", B(BODY), 0 }, { "tools", "工具", B(BODY), 1 } } },
-  [F_MIRROR] = { "mirror", "ミラー", 0xf07e, {{0}}, { { "op", "ボディの結果", "結合|新規ボディ", "join|new" } }, { { "source", "ボディかフィーチャ", B(BODY) | B(FEAT), 1 }, { "plane", "対称面", FLATS, 0 } } },
-  [F_LPAT] = { "pattern", "直線パターン", 0xf00a, { { "count", "個数", "3", 0 }, { "spacing", "間隔", "20", 1 }, { "count2", "個数 2", "1", 0 }, { "spacing2", "間隔 2", "20", 1 } }, { { "op", "ボディの結果", "結合|新規ボディ", "join|new" } }, { { "source", "ボディかフィーチャ", B(BODY) | B(FEAT), 1 }, { "axis", "方向", AXES, 0 }, { "axis2", "方向 2", AXES, 0 } } },
-  [F_CPAT] = { "circular", "円形パターン", 0xf110, { { "count", "個数", "6", 0 }, { "angle", "全体の角度", "360", 2 } }, { { "op", "ボディの結果", "結合|新規ボディ", "join|new" } }, { { "source", "ボディかフィーチャ", B(BODY) | B(FEAT), 1 }, { "axis", "軸", AXES, 0 } } },
-  [F_MOVE] = { "move", "移動・回転・拡大", 0xf0b2, { XYZ, { "angle", "回転", "0", 2 }, { "scale", "倍率", "1", 0 } }, { { "copy", "元のボディ", "動かす|複製する", "no|yes" } }, { { "bodies", "ボディ", B(BODY), 1 }, { "axis", "回転軸", AXES, 0 } } },
-  [F_SPLIT] = { "split", "分割", 0xf0c4, {{0}}, { { "keep", "残す側", "両方|表|裏", "both|front|back" } }, { { "bodies", "ボディ", B(BODY), 1 }, { "plane", "平面", FLATS, 0 } } },
-  [F_PLANE] = { "plane", "作業平面", 0xf279, { { "offset", "オフセット", "10", 1 }, { "angle", "傾き", "0", 2 } }, {{0}}, { { "plane", "基準の平面", FLATS, 0 }, { "axis", "傾ける軸", AXES, 0 } } },
-  [F_THREAD] = { "thread", "ねじ山", 0xf0ad, { { "pitch", "ピッチ", "1", 1 }, { "length", "長さ", "10", 1 } }, { { "size", "ピッチの決め方", "並目 (自動)|指定", "auto|custom" }, { "extent", "範囲", "面の全長|長さを指定", "full|length" }, { "hand", "向き", "右ねじ|左ねじ", "right|left" }, { "style", "表し方", "形を作る|名前だけ", "model|cosmetic" } }, { { "face", "円筒の面", B(FACE), 1 } } },
-  [F_SHEET] = { "sheet", "板金の板", 0xf24d, { { "thickness", "板厚", "1.5", 1 }, { "radius", "内側の半径", "1.5", 1 }, { "width", "幅 (線を曲げ板にするとき)", "40", 1 } }, { { "op", "操作", "新規ボディ|結合", "new|join" }, { "side", "厚みの向き", "表|裏", "front|back" } }, { { "profile", "閉じた輪郭か、折れ線のスケッチ", B(REGION) | B(FEAT), 1 }, TARGET } },
-  [F_FLANGE] = { "flange", "フランジ (曲げ)", 0xf3be, { { "length", "長さ", "20", 1 }, { "angle", "曲げ角度", "90", 2 }, { "radius", "内側の半径", "1.5", 1 }, { "gap", "始まりの余白", "0", 1 }, { "gap2", "終わりの余白", "0", 1 } }, { { "measure", "長さの測り方", "外側の寸法|曲げから先", "outside|straight" } }, { { "edges", "板の縁のエッジ (曲げる側)", B(EDGE), 1 } } },
-  [F_UNFOLD] = { "unfold", "板金の展開", 0xf5a0, { { "kfactor", "K 係数", "0.44", 0 } }, { { "op", "結果", "展開した形に置き換える|新規ボディ", "replace|new" } }, { { "face", "動かさない平らな面", B(FACE), 0 } } },
-  [F_PART] = { "part", "部品", 0xf12e, { { "params", "パラメーター (例: 幅=100; 高さ=20)", "", 3 }, XYZ, { "rx", "回転 X", "0", 2 }, { "ry", "回転 Y", "0", 2 }, { "rz", "回転 Z", "0", 2 } }, {{0}}, {{0}} },
-  [F_JOINT] = { "joint", "合わせ", 0xf0c1, { { "offset", "すきま", "0", 1 }, { "x", "ずらす X", "0", 1 }, { "y", "ずらす Y", "0", 1 }, { "angle", "角度", "0", 2 }, { "from", "動きの始まり", "0", 2 }, { "to", "動きの終わり", "360", 2 } }, { { "facing", "向き", "向かい合わせ|同じ向き", "face|same" }, { "motion", "動き", "固定|回す|滑らせる", "fixed|turn|slide" } }, { { "moving", "動かす側の面・エッジ", B(FACE) | B(EDGE), 0 }, { "fixed", "合わせる相手の面・エッジ・平面・軸", FLATS | AXES, 0 } } },
-  [F_MESH] = { "mesh", "読み込んだ形", 0xf56f, { { "scale", "倍率", "1", 0 } }, {{0}}, {{0}} },
+  [F_SKETCH] = { "sketch", "Sketch", 0xf5ad, {{0}}, {{0}}, { { "plane", "Plane", FLATS, 0 } } },
+  [F_EXTRUDE] = { "extrude", "Extrude", 0xf062, { { "distance", "Distance", "10", 1 }, { "distance2", "Distance on the other side", "10", 1 }, { "taper", "Draft angle", "0", 2 } }, { OPS, { "side", "Direction", "One side|Symmetric|Two sides|Through all", "one|symmetric|two|through" }, { "flip", "Flip", "No|Yes", "no|yes" } }, { PROFILE, TARGET } },
+  [F_REVOLVE] = { "revolve", "Revolve", 0xf2f1, { { "angle", "Angle", "360", 2 } }, { OPS, { "side", "Direction", "One side|Symmetric", "one|symmetric" }, { "flip", "Flip", "No|Yes", "no|yes" } }, { PROFILE, { "axis", "Axis", AXES, 0 }, TARGET } },
+  [F_SWEEP] = { "sweep", "Sweep", 0xf55b, {{0}}, { OPS }, { PROFILE, { "path", "Sketch or edges of the path", B(FEAT) | B(EDGE), 1 }, TARGET } },
+  [F_LOFT] = { "loft", "Loft", 0xf0b0, {{0}}, { OPS }, { { "profile", "Profiles (2 or more, in order)", B(REGION) | B(FEAT) | B(FACE), 1 }, TARGET } },
+  [F_BOX] = { "box", "Box", 0xf1b2, { { "width", "Width X", "40", 1 }, { "depth", "Depth Y", "30", 1 }, { "height", "Height Z", "20", 1 }, XYZ }, { OPS, { "anchor", "Origin at", "Middle point|Corner point", "center|corner" } }, { { "plane", "Plane", FLATS, 0 }, TARGET } },
+  [F_CYL] = { "cylinder", "Cylinder", 0xf1c0, { { "diameter", "Diameter", "20", 1 }, { "height", "Height", "30", 1 }, XYZ }, { OPS }, { { "plane", "Plane", FLATS, 0 }, TARGET } },
+  [F_SPHERE] = { "sphere", "Sphere", 0xf111, { { "diameter", "Diameter", "30", 1 }, XYZ }, { OPS }, { { "plane", "Plane", FLATS, 0 }, TARGET } },
+  [F_CONE] = { "cone", "Cone", 0xf0d8, { { "diameter", "Lower diameter", "30", 1 }, { "diameter2", "Upper diameter", "0", 1 }, { "height", "Height", "30", 1 }, XYZ }, { OPS }, { { "plane", "Plane", FLATS, 0 }, TARGET } },
+  [F_TORUS] = { "torus", "Torus", 0xf1ce, { { "diameter", "Diameter of the centre", "40", 1 }, { "tube", "Diameter of the section", "10", 1 }, XYZ }, { OPS }, { { "plane", "Plane", FLATS, 0 }, TARGET } },
+  [F_HOLE] = { "hole", "Hole", 0xf192, { { "diameter", "Diameter", "6", 1 }, { "depth", "Depth", "15", 1 }, { "cdiameter", "Diameter of the counterbore/countersink", "11", 1 }, { "cdepth", "Depth of the counterbore", "6", 1 }, { "cangle", "Angle of the countersink", "90", 2 } }, { { "type", "Kind", "Simple|Counterbore|Countersink", "simple|counterbore|countersink" }, { "through", "Depth", "Through all|Given", "yes|no" }, { "tip", "Tip", "118°|Flat tip", "drill|flat" } }, { { "at", "Positions (points on a face, round edges, sketches with points)", B(FACE) | B(EDGE) | B(FEAT), 1 }, TARGET } },
+  [F_FILLET] = { "fillet", "Fillet", 0xf0c8, { { "radius", "Radius", "3", 1 } }, { { "chain", "Tangent edges", "Follow|Do not follow", "yes|no" } }, { { "edges", "Edges or faces", B(EDGE) | B(FACE), 1 } } },
+  [F_CHAMFER] = { "chamfer", "Chamfer", 0xf5ee, { { "distance", "Distance", "2", 1 }, { "angle", "Angle", "45", 2 } }, { { "chain", "Tangent edges", "Follow|Do not follow", "yes|no" } }, { { "edges", "Edges or faces", B(EDGE) | B(FACE), 1 } } },
+  [F_SHELL] = { "shell", "Shell", 0xf49e, { { "thickness", "Wall thickness", "2", 1 } }, {{0}}, { { "open", "Faces to open", B(FACE), 1 }, { "body", "Body (when no face is opened)", B(BODY), 0 } } },
+  [F_COMBINE] = { "combine", "Combine", 0xf5fd, {{0}}, { { "op", "Operation", "Join|Cut|Intersect", "join|cut|intersect" }, { "keep", "Tool bodies", "Use up|Keep", "no|yes" } }, { { "body", "Targets", B(BODY), 0 }, { "tools", "Tool shapes", B(BODY), 1 } } },
+  [F_MIRROR] = { "mirror", "Mirror", 0xf07e, {{0}}, { { "op", "Resulting body", "Join|New body", "join|new" } }, { { "source", "Bodies or features", B(BODY) | B(FEAT), 1 }, { "plane", "Mirror plane", FLATS, 0 } } },
+  [F_LPAT] = { "pattern", "Linear pattern", 0xf00a, { { "count", "Quantity", "3", 0 }, { "spacing", "Item spacing", "20", 1 }, { "count2", "Number 2", "1", 0 }, { "spacing2", "Spacing 2", "20", 1 } }, { { "op", "Resulting body", "Join|New body", "join|new" } }, { { "source", "Bodies or features", B(BODY) | B(FEAT), 1 }, { "axis", "Direction", AXES, 0 }, { "axis2", "Direction 2", AXES, 0 } } },
+  [F_CPAT] = { "circular", "Circular pattern", 0xf110, { { "count", "Quantity", "6", 0 }, { "angle", "Total angle", "360", 2 } }, { { "op", "Resulting body", "Join|New body", "join|new" } }, { { "source", "Bodies or features", B(BODY) | B(FEAT), 1 }, { "axis", "Axis", AXES, 0 } } },
+  [F_MOVE] = { "move", "Move, rotate, scale", 0xf0b2, { XYZ, { "angle", "Rotation", "0", 2 }, { "scale", "Scale factor", "1", 0 } }, { { "copy", "Original body", "Move it|Make a copy", "no|yes" } }, { { "bodies", "Body", B(BODY), 1 }, { "axis", "Rotation axis", AXES, 0 } } },
+  [F_SPLIT] = { "split", "Split body", 0xf0c4, {{0}}, { { "keep", "Side to keep", "Both|Front|Back", "both|front|back" } }, { { "bodies", "Body", B(BODY), 1 }, { "plane", "Plane", FLATS, 0 } } },
+  [F_PLANE] = { "plane", "Work plane", 0xf279, { { "offset", "Offset", "10", 1 }, { "angle", "Slope", "0", 2 } }, {{0}}, { { "plane", "Reference plane", FLATS, 0 }, { "axis", "Axis to tilt about", AXES, 0 } } },
+  [F_THREAD] = { "thread", "Thread", 0xf0ad, { { "pitch", "Pitch", "1", 1 }, { "length", "Length", "10", 1 } }, { { "size", "How the pitch is set", "Coarse (automatic)|Given", "auto|custom" }, { "extent", "Range", "Whole face|Given length", "full|length" }, { "hand", "Orientation", "Right-hand|Left-hand", "right|left" }, { "style", "Shown as", "Real shape|Name only", "model|cosmetic" } }, { { "face", "Cylindrical face", B(FACE), 1 } } },
+  [F_SHEET] = { "sheet", "Sheet metal plate", 0xf24d, { { "thickness", "Sheet thickness", "1.5", 1 }, { "radius", "Inner radius", "1.5", 1 }, { "width", "Width (to bend a line into a sheet)", "40", 1 } }, { { "op", "Operation", "New body|Join", "new|join" }, { "side", "Side of the thickness", "Front|Back", "front|back" } }, { { "profile", "Closed profile or sketch with a chain of lines", B(REGION) | B(FEAT), 1 }, TARGET } },
+  [F_FLANGE] = { "flange", "Flange (bend)", 0xf3be, { { "length", "Length", "20", 1 }, { "angle", "Bend angle", "90", 2 }, { "radius", "Inner radius", "1.5", 1 }, { "gap", "Gap at the start", "0", 1 }, { "gap2", "Gap at the end", "0", 1 } }, { { "measure", "How the length is measured", "Outer size|From the bend", "outside|straight" } }, { { "edges", "Edges at the rim of the sheet (to bend)", B(EDGE), 1 } } },
+  [F_UNFOLD] = { "unfold", "Flat pattern of sheet metal", 0xf5a0, { { "kfactor", "K factor", "0.44", 0 } }, { { "op", "Result", "Replace by the flat shape|New body", "replace|new" } }, { { "face", "Flat face that stays", B(FACE), 0 } } },
+  [F_PART] = { "part", "Part", 0xf12e, { { "params", "Parameters (e.g. Width=100; Height=20)", "", 3 }, XYZ, { "rx", "Rotation X", "0", 2 }, { "ry", "Rotation Y", "0", 2 }, { "rz", "Rotation Z", "0", 2 } }, {{0}}, {{0}} },
+  [F_JOINT] = { "joint", "Mate", 0xf0c1, { { "offset", "Clearance", "0", 1 }, { "x", "Shift X", "0", 1 }, { "y", "Shift Y", "0", 1 }, { "angle", "Angle", "0", 2 }, { "from", "Start of the motion", "0", 2 }, { "to", "End of the motion", "360", 2 } }, { { "facing", "Orientation", "Face to face|Same direction", "face|same" }, { "motion", "Motion", "Fixed|Turn|Slide along", "fixed|turn|slide" } }, { { "moving", "Face or edge that moves", B(FACE) | B(EDGE), 0 }, { "fixed", "Face, edge, plane or axis to meet", FLATS | AXES, 0 } } },
+  [F_MESH] = { "mesh", "Imported shape", 0xf56f, { { "scale", "Scale factor", "1", 0 } }, {{0}}, {{0}} },
 };
 static void st_free(State *s) {
   int i;
@@ -3756,7 +3761,7 @@ Feat *doc_add(Doc *d, int kind) {
   f.kind = kind;
   f.id = d->next++;
   for (i = 0; i < d->nf; i++) if (d->f[i].kind == kind) n++;
-  snprintf(f.name, sizeof f.name, "%s%d", feat_info[kind].name, n);
+  snprintf(f.name, sizeof f.name, "%s%d", _(feat_info[kind].name), n);
   for (i = 0; i < NEX; i++) if (feat_info[kind].ex[i].key) snprintf(f.ex[i], sizeof f.ex[i], "%s", feat_info[kind].ex[i].def);
   if (kind == F_SKETCH) f.sk = sk_new();
   PUSH(d->f, d->nf, f);
@@ -3798,7 +3803,7 @@ Look *doc_look(Doc *d, uint32_t body) {
   int i;
   for (i = 0; i < d->nlook; i++) if (d->look[i].body == body) return &d->look[i];
   PUSH(d->look, d->nlook, (Look) { body, "", body_col[d->nlook % COUNT(body_col)], 0 });
-  snprintf(d->look[i].name, sizeof d->look[i].name, "ボディ%d", i + 1);
+  snprintf(d->look[i].name, sizeof d->look[i].name, _("Body%d"), i + 1);
   return &d->look[i];
 }
 const State *doc_state(const Doc *d) {
@@ -4032,7 +4037,7 @@ static int shapes_of(Doc *d, int fi, int slot, int merge, Shape **out, char *err
         int b = ref_body(st, r), fc = b < 0 ? -1 : ref_face(m = st->b[b].m, r);
         HMap h;
         if (fc < 0 || !ref_plane(d, fi, r, &a.fr)) {
-          snprintf(err, cap_, "輪郭の平らな面が見つかりません");
+          snprintf(err, cap_, _("The flat face of the profile was not found"));
           break;
         }
         h = hm_new(m->nt * 3 + 1);
@@ -4061,7 +4066,7 @@ static int shapes_of(Doc *d, int fi, int slot, int merge, Shape **out, char *err
         const Sketch *sk;
         si = doc_find(d, r->f1);
         if (si < 0 || si >= fi || !(sk = d->f[si].sk)) {
-          snprintf(err, cap_, "輪郭のスケッチが見つかりません");
+          snprintf(err, cap_, _("The sketch of the profile was not found"));
           break;
         }
         for (k = 0; k < i; k++) if (merge && f->slot[k] == slot && f->ref[k].f1 == r->f1 && f->ref[k].kind != R_FACE) break;
@@ -4084,20 +4089,20 @@ static int shapes_of(Doc *d, int fi, int slot, int merge, Shape **out, char *err
             for (k = 0; k < ng; k++) if (region_sig(&g[k]) == q->s1 && (hit < 0 || hypot(g[k].in.x - q->p.x, g[k].in.y - q->p.y) < hypot(g[hit].in.x - q->p.x, g[hit].in.y - q->p.y))) hit = k;
             for (k = 0; k < ng && hit < 0; k++) if (region_hit(&g[k], v2(q->p.x, q->p.y))) hit = k;
             if (hit >= 0) take[hit] = 1;
-            else snprintf(err, cap_, "選んだ輪郭がなくなりました");
+            else snprintf(err, cap_, _("The selected profile no longer exists"));
           }
       }
       a.n = regions_merge(g, take, ng, &a.r);
       regions_free(g, ng);
       free(take);
       if (!a.n) {
-        if (!*err) snprintf(err, cap_, "閉じた輪郭がありません");
+        if (!*err) snprintf(err, cap_, _("There is no closed profile"));
         free(a.r);
         continue;
       }
       PUSH(s, n, a);
     }
-  if (!n && !*err) snprintf(err, cap_, "輪郭を選んでください");
+  if (!n && !*err) snprintf(err, cap_, _("Choose a profile"));
   *out = s;
   return n;
 }
@@ -4163,9 +4168,9 @@ static V3 *path_of(Doc *d, int fi, int slot, int *n, char *err, size_t cap_) {
           any = 1;
         }
     } while (any);
-    for (i = 0; i < nc; i++) if (!c[i].used) snprintf(err, cap_, "経路がつながっていません");
+    for (i = 0; i < nc; i++) if (!c[i].used) snprintf(err, cap_, _("The path is not connected"));
   }
-  else snprintf(err, cap_, "経路を選んでください");
+  else snprintf(err, cap_, _("Choose a path"));
   for (i = 0; i < nc; i++) free(c[i].p);
   free(c);
   return o;
@@ -4192,7 +4197,7 @@ static int is_target(const State *s, int b, const Feat *f, int slot) {     /* an
   return !any;
 }
 static void check(Feat *f, const Mesh *m) {
-  if (m->open && !*f->err) snprintf(f->err, sizeof f->err, "形を閉じられませんでした。寸法を少し変えてください");
+  if (m->open && !*f->err) snprintf(f->err, sizeof f->err, _("The shape could not be closed. Change the dimensions slightly"));
 }
 Mesh *mesh_section(Mesh *m, const Frame *f) {
   Shape s = {0};
@@ -4293,7 +4298,7 @@ static void apply(Feat *f, Mesh *tool, int op, int slot) {
     s->b[i].m = u;
     if (!u->nt) st_del(s, i--);
   }
-  if (!hits && !*f->err) snprintf(f->err, sizeof f->err, "どのボディにも当たっていません");
+  if (!hits && !*f->err) snprintf(f->err, sizeof f->err, _("It touches no body"));
 }
 static void add_tool(Feat *f, Mesh *m) {                     /* everything this feature adds, for patterns */
   if (!f->tool) f->tool = mesh_ref(m);
@@ -4354,7 +4359,7 @@ static Mesh *thread_tool(Mesh *m, int fc, const Feat *f, V3 near_, char *note, s
   double z0 = 1e300, z1 = -1e300, side = 0, r = s.r, p = f->v[0], h, e, lo, hi, a, nom, best = 1e300;
   int i, j, n, inner, st = arc_steps(r), sf[4], left = f->opt[2], cut0, cut1;
   if (s.kind != SF_CYL) {
-    snprintf(err, cap_, "ねじ山は円筒の面に作れます");
+    snprintf(err, cap_, _("Threads can be made on cylindrical faces"));
     return NULL;
   }
   for (i = 0; i < m->nt; i++) if (t->face[i] == fc) for (j = 0; j < 3; j++) {
@@ -4370,7 +4375,7 @@ static Mesh *thread_tool(Mesh *m, int fc, const Feat *f, V3 near_, char *note, s
   }
   if (!f->opt[0]) p = iso_m[j][1];
   if (p <= 0 || THREAD_H * p > r * .6) {
-    snprintf(err, cap_, "この太さにはピッチ %g が大きすぎます", p);
+    snprintf(err, cap_, _("A pitch of %g is too large for this diameter"), p);
     return NULL;
   }
   if (!f->opt[0] && best < .15 * iso_m[j][1] + .05) snprintf(note, ncap, "M%g", iso_m[j][0]);
@@ -4384,7 +4389,7 @@ static Mesh *thread_tool(Mesh *m, int fc, const Feat *f, V3 near_, char *note, s
     if (f->opt[1]) {                                         /* from the open end, or from the one next to the click */
       int from1 = f1 > 0 && (f0 <= 0 || vdist(near_, top) < vdist(near_, bot));
       if (l <= 0) {
-        snprintf(err, cap_, "長さは 0 より大きくしてください");
+        snprintf(err, cap_, _("The length must be greater than 0"));
         return NULL;
       }
       if (l < z1 - z0) {
@@ -4401,11 +4406,11 @@ static Mesh *thread_tool(Mesh *m, int fc, const Feat *f, V3 near_, char *note, s
   if (f->opt[3] || plain_threads) return NULL;                                /* the name is all */
   n = (int)ceil((hi - lo) / p * st);
   if (n < st / 4) {
-    snprintf(err, cap_, "ねじ山には短すぎます");
+    snprintf(err, cap_, _("Too short for a thread"));
     return NULL;
   }
   if (n > 60000) {
-    snprintf(err, cap_, "ねじ山が多すぎます");
+    snprintf(err, cap_, _("Too many turns"));
     return NULL;
   }
   for (i = 0; i < 4; i++) sf[i] = tb_s(&b, surf(SF_FREE, f->id, i, s.o, fr.z, 0));
@@ -4510,7 +4515,7 @@ static Mesh *flange(Mesh *m, int e, const Feat *f, int copy, char *err, size_t c
   Mat id = mat_id();
   int p[4];
   if (q->circle || q->closed || fabs(q->len - len) > 1e-6 || m->s[q->s1].kind != SF_PLANE || m->s[q->s2].kind != SF_PLANE || fabs(vdot(n1, n2)) > 1e-3) {
-    snprintf(err, cap_, "板の縁のまっすぐなエッジを選んでください");
+    snprintf(err, cap_, _("Choose a straight edge at the rim of the sheet"));
     return NULL;
   }
   mid = vmad(vmad(mid, n1, -1e-3), n2, -1e-3);
@@ -4518,12 +4523,12 @@ static Mesh *flange(Mesh *m, int e, const Feat *f, int copy, char *err, size_t c
   if (d1 > d2) c = n1, n1 = n2, n2 = c, th = d2;             /* n1: the skin on the side of the bend, n2: out of the edge */
   else th = d1;
   if (th <= 1e-3 || ang <= 0 || f->v[1] > 180 || r <= 0) {
-    snprintf(err, cap_, "角度は 180 まで、曲げ半径は 0 より大きくしてください");
+    snprintf(err, cap_, _("The angle can be up to 180 and the bend radius must be greater than 0"));
     return NULL;
   }
   if (!f->opt[0]) l -= (r + th) * tan(fmin(ang, M_PI / 2) / 2);
   if (l < 1e-3 || f->v[3] < 0 || f->v[4] < 0 || f->v[3] + f->v[4] > len - 1e-3) {
-    snprintf(err, cap_, l < 1e-3 ? "長さが曲げの大きさより短くなっています" : "余白がエッジより長くなっています");
+    snprintf(err, cap_, l < 1e-3 ? _("The length is shorter than the bend") : _("The gaps are longer than the edge"));
     return NULL;
   }
   fr.x = n2, fr.y = n1, fr.z = vcross(n2, n1);
@@ -4576,7 +4581,7 @@ static Mesh *unfold(Mesh *m, int fc, double kf, Feat *f, char *err, size_t cap_)
   double th;
   V2 (*bl)[2] = NULL;
   if (m->s[t->f[fc].s].kind != SF_PLANE) {
-    snprintf(err, cap_, "平らな面を選んでください");
+    snprintf(err, cap_, _("Choose a flat face"));
     free(R);
     return NULL;
   }
@@ -4705,9 +4710,9 @@ static Mesh *unfold(Mesh *m, int fc, double kf, Feat *f, char *err, size_t cap_)
     }
   sk_free(f->sk);
   f->sk = sk;
-  if (!bends) snprintf(err, cap_, "この面につながる曲げがありません");
-  else if (!o || o->open) snprintf(err, cap_, "展開した形を閉じられませんでした");
-  snprintf(f->note, sizeof f->note, "t%.4g  曲げ %d", th, bends);
+  if (!bends) snprintf(err, cap_, _("No bend is connected to this face"));
+  else if (!o || o->open) snprintf(err, cap_, _("The flat shape could not be closed"));
+  snprintf(f->note, sizeof f->note, _("t%.4g  bends: %d"), th, bends);
   free(bl);
   free(Q);
   free(R);
@@ -4755,11 +4760,11 @@ static const PartC *part_state(const char *data, const char *set) {    /* the so
     if (!(w = strchr(q, '='))) continue;
     *w++ = 0;
     for (i = 0; i < t->npar && strcmp(t->par[i].name, q); i++) continue;
-    if (i == t->npar) snprintf(err, sizeof err, "部品に %.40s というパラメーターはありません", q);
+    if (i == t->npar) snprintf(err, sizeof err, _("The part has no parameter %.40s"), q);
     else doc_set_param(t, q, w);
   }
   free(sv);
-  if (!*err && doc_rebuild(t)) for (i = 0; i < t->marker; i++) if (*t->f[i].err && !*err) snprintf(err, sizeof err, "部品の中の %.40s: %.90s", t->f[i].name, t->f[i].err);
+  if (!*err && doc_rebuild(t)) for (i = 0; i < t->marker; i++) if (*t->f[i].err && !*err) snprintf(err, sizeof err, _("%.40s in the part: %.90s"), t->f[i].name, t->f[i].err);
   for (i = 0; i < doc_state(t)->n; i++) {
     const Body *b = &doc_state(t)->b[i];
     Look *l = doc_look(t, b->id);
@@ -4768,7 +4773,7 @@ static const PartC *part_state(const char *data, const char *set) {    /* the so
     PUSH(n.look, n.nlook, *l);
   }
   doc_free(t);
-  if (!*err && !n.st.n) snprintf(err, sizeof err, "部品に立体がありません");
+  if (!*err && !n.st.n) snprintf(err, sizeof err, _("The part has no solid"));
   memcpy(n.err, err, sizeof err);
   for (i = 0; i < COUNT(c); i++) if (c[i].used < c[k].used) k = i;
   st_free(&c[k].st);
@@ -4802,7 +4807,7 @@ static int part_params(const Doc *d, const char *l, char *o, size_t cap_, char *
       if (n >= cap_) return 0;
     }
     else if (strspn(l, " ") < k) {
-      snprintf(err, ec, "パラメーターは 名前=値; の形で書いてください");
+      snprintf(err, ec, _("Write parameters as NAME=VALUE;"));
       return 0;
     }
     l += k;
@@ -4913,11 +4918,11 @@ static void run_joint(Doc *d, int fi, char *err, size_t cap_) {
   double v[4], c, s;
   Mat to, from, x;
   if (!a || !b) {
-    snprintf(err, cap_, a ? "合わせる相手を選んでください" : "動かす側の面かエッジを選んでください");
+    snprintf(err, cap_, a ? _("Choose what it is to meet") : _("Choose the face or edge that moves"));
     return;
   }
   if (!joint_frame(d, fi, a, &A, &ca) || !joint_frame(d, fi, b, &F, &cb)) {
-    snprintf(err, cap_, "合わせる面やエッジが見つかりません (平面、円筒、円、直線が使えます)");
+    snprintf(err, cap_, _("The faces or edges to mate were not found (planes, cylinders, circles and lines can be used)"));
     return;
   }
   PUSH(g, n, ca);
@@ -4940,7 +4945,7 @@ static void run_joint(Doc *d, int fi, char *err, size_t cap_) {
       }
     }
   for (i = 0; i < n; i++) if (g[i] == cb || g[i] == GROUND) {
-      snprintf(err, cap_, g[i] == cb ? "この 2 つはすでにつながっています" : "動かす側はすでに原点に固定されています。左右を入れ替えてください");
+      snprintf(err, cap_, g[i] == cb ? _("These 2 are already connected") : _("The moving side is already fixed to the origin. Swap the two"));
       free(g);
       return;
     }
@@ -4971,7 +4976,7 @@ static void run_part(Doc *d, int fi, char *err, size_t cap_) {
   int i, k;
   *f->note = 0;
   if (!f->data) {
-    snprintf(err, cap_, *f->file ? "部品のファイル %.100s を読めません" : "部品のモデルがありません%.0s", f->file);
+    snprintf(err, cap_, *f->file ? _("Cannot read the part file %.100s") : _("The model of the part is missing%.0s"), f->file);
     return;
   }
   if (!part_params(d, f->ex[0], set, sizeof set, err, cap_)) return;
@@ -4996,7 +5001,7 @@ static void run_part(Doc *d, int fi, char *err, size_t cap_) {
       const char *nm = c->look[i].name;
       for (k = 0; k < COUNT(body_col) && c->look[i].color != body_col[k]; k++) continue;
       if (k == COUNT(body_col)) l->color = c->look[i].color;          /* one that was chosen; the usual ones differ from part to part */
-      if (c->st.n == 1 || !strncmp(nm, "ボディ", strlen("ボディ"))) snprintf(l->name, sizeof l->name, c->st.n > 1 ? "%.50s-%d" : "%.50s", f->name, i + 1);
+      if (c->st.n == 1 || !strncmp(nm, "Body", 4) || !strncmp(nm, "ボディ", strlen("ボディ"))) snprintf(l->name, sizeof l->name, c->st.n > 1 ? "%.50s-%d" : "%.50s", f->name, i + 1);
       else snprintf(l->name, sizeof l->name, "%s", nm);
     }
   }
@@ -5030,14 +5035,14 @@ static void run_feat(Doc *d, int fi) {
   case F_SKETCH: {
     const Ref *r = slot_ref(f, 0);
     if (!r || !ref_plane(d, fi, r, &f->fr)) {
-      snprintf(err, cap_, "スケッチの平面が見つかりません");
+      snprintf(err, cap_, _("The plane of the sketch was not found"));
       return;
     }
     for (i = 0; i < f->sk->nc; i++) if (!f->sk->c[i].dead && IS_DIM(f->sk->c[i].kind)) {
         char t[120];
-        if (!doc_eval(d, f->sk->c[i].ex, f->sk->c[i].kind != C_ANGLE, &f->sk->c[i].v, t, sizeof t)) snprintf(err, cap_, "寸法: %s", t);
+        if (!doc_eval(d, f->sk->c[i].ex, f->sk->c[i].kind != C_ANGLE, &f->sk->c[i].v, t, sizeof t)) snprintf(err, cap_, _("Dimension: %s"), t);
       }
-    if (!sk_solve(f->sk, -1, 0, 0) && !*err) snprintf(err, cap_, "拘束が矛盾しています (%d)", f->sk->bad);
+    if (!sk_solve(f->sk, -1, 0, 0) && !*err) snprintf(err, cap_, _("Constraints contradict each other (%d)"), f->sk->bad);
     return;
   }
   case F_EXTRUDE: {
@@ -5051,11 +5056,11 @@ static void run_feat(Doc *d, int fi) {
       else if (f->opt[1] == 3) b = f->opt[0] == OP_CUT ? -far_ : far_;
       if (f->opt[2]) a = -a, b = -b;
       if (fabs(b - a) < 1e-6) {
-        snprintf(err, cap_, "距離が 0 です");
+        snprintf(err, cap_, _("The distance is 0"));
         break;
       }
       m = extrude(&sh[i], a, b, v[2], f->id);
-      if (m->open || !m->nt) snprintf(err, cap_, "勾配が大きすぎます");
+      if (m->open || !m->nt) snprintf(err, cap_, _("The draft angle is too large"));
       else add_tool(f, m);
       mesh_free(m);
     }
@@ -5070,18 +5075,18 @@ static void run_feat(Doc *d, int fi) {
     n = shapes_of(d, fi, 0, 1, &sh, err, cap_);
     if (*err) break;
     if (!r || !ref_axis(d, fi, r, &o, &ax)) {
-      snprintf(err, cap_, "回転軸を選んでください");
+      snprintf(err, cap_, _("Choose the axis"));
       break;
     }
     if (fabs(a) < 1e-6 || fabs(a) > 360 + 1e-9) {
-      snprintf(err, cap_, "角度は 360 までです");
+      snprintf(err, cap_, _("The angle can be up to 360"));
       break;
     }
     for (i = 0; i < n && !*err; i++) {
       double a0 = f->opt[1] ? -a / 2 : 0, a1 = f->opt[1] ? a / 2 : a;
       if (f->opt[2]) a0 = -a0, a1 = -a1;
       m = revolve(&sh[i], o, ax, a0, a1, f->id, &e);
-      if (!m) snprintf(err, cap_, "%s", e ? e : "回転できない輪郭です");
+      if (!m) snprintf(err, cap_, "%s", e ? e : _("This profile cannot be revolved"));
       else add_tool(f, m);
       mesh_free(m);
     }
@@ -5103,11 +5108,11 @@ static void run_feat(Doc *d, int fi) {
           p[i] = p[np - 1 - i];
           p[np - 1 - i] = t;
         }
-      if (fabs(vdot(vnorm(vsub(p[1], p[0])), sh[0].fr.z)) < .05) snprintf(err, cap_, "輪郭の平面が経路の始まりと平行です");
+      if (fabs(vdot(vnorm(vsub(p[1], p[0])), sh[0].fr.z)) < .05) snprintf(err, cap_, _("The plane of the profile is parallel to the start of the path"));
     }
     for (i = 0; i < n && !*err; i++) {
       m = sweep(&sh[i], p, np, f->id, &e);
-      if (!m) snprintf(err, cap_, "%s", e ? e : "スイープできません");
+      if (!m) snprintf(err, cap_, "%s", e ? e : _("Cannot sweep"));
       else add_tool(f, m);
       mesh_free(m);
     }
@@ -5120,11 +5125,11 @@ static void run_feat(Doc *d, int fi) {
     n = shapes_of(d, fi, 0, 0, &sh, err, cap_);
     if (*err) break;
     if (n < 2) {
-      snprintf(err, cap_, "輪郭を 2 つ以上選んでください");
+      snprintf(err, cap_, _("Choose 2 or more profiles"));
       break;
     }
     f->tool = loft(sh, n, f->id);
-    if (f->tool->open) snprintf(err, cap_, "この輪郭の組ではロフトできません");
+    if (f->tool->open) snprintf(err, cap_, _("These profiles cannot be lofted"));
     f->toolop = f->opt[0];
     if (!*err) apply(f, f->tool, f->opt[0], 1);
     break;
@@ -5140,7 +5145,7 @@ static void run_feat(Doc *d, int fi) {
     V2 q[200];
     int sub[200];
     if (!ref_plane(d, fi, r ? r : &xy, &fr)) {
-      snprintf(err, cap_, "平面が見つかりません");
+      snprintf(err, cap_, _("The plane was not found"));
       return;
     }
     fr.o = vmad(fr_pt(&fr, p[0], p[1]), fr.z, p[2]);
@@ -5151,7 +5156,7 @@ static void run_feat(Doc *d, int fi) {
       V2 c[4];
       int e[4] = { 0, 1, 2, 3 };
       double x = f->opt[1] ? 0 : -v[0] / 2, y = f->opt[1] ? 0 : -v[1] / 2;
-      if (v[0] <= 0 || v[1] <= 0 || v[2] == 0) snprintf(err, cap_, "大きさは 0 より大きくしてください");
+      if (v[0] <= 0 || v[1] <= 0 || v[2] == 0) snprintf(err, cap_, _("Sizes must be greater than 0"));
       c[0] = v2(x, y), c[1] = v2(x + v[0], y), c[2] = v2(x + v[0], y + v[1]), c[3] = v2(x, y + v[1]);
       l.p = c, l.e = e, l.n = 4;
       g.l = &l, g.n = 1;
@@ -5160,7 +5165,7 @@ static void run_feat(Doc *d, int fi) {
     }
     else if (f->kind == F_CYL || f->kind == F_CONE) {
       double r0 = v[0] / 2, r1 = f->kind == F_CYL ? r0 : v[1] / 2, h = f->kind == F_CYL ? v[1] : v[2];
-      if (r0 < 0 || r1 < 0 || r0 + r1 <= 0 || h == 0) snprintf(err, cap_, "大きさは 0 より大きくしてください");
+      if (r0 < 0 || r1 < 0 || r0 + r1 <= 0 || h == 0) snprintf(err, cap_, _("Sizes must be greater than 0"));
       if (h < 0) fr.o = vmad(fr.o, fr.z, h), h = -h;
       q[0] = v2(0, 0), q[1] = v2(r0, 0), q[2] = v2(r1, h), q[3] = v2(0, h);
       sub[0] = SUB_BOTTOM, sub[1] = 0, sub[2] = SUB_TOP;
@@ -5169,7 +5174,7 @@ static void run_feat(Doc *d, int fi) {
     else {
       double r0 = f->kind == F_TORUS ? v[0] / 2 : 0, r1 = f->kind == F_TORUS ? v[1] / 2 : v[0] / 2;
       int st = MIN(arc_steps(r1), 96) / (f->kind == F_TORUS ? 1 : 2);
-      if (r1 <= 0 || (f->kind == F_TORUS && r1 >= r0)) snprintf(err, cap_, r1 <= 0 ? "大きさは 0 より大きくしてください" : "断面が中心より大きくなっています");
+      if (r1 <= 0 || (f->kind == F_TORUS && r1 >= r0)) snprintf(err, cap_, r1 <= 0 ? _("Sizes must be greater than 0") : _("The section is larger than the centre"));
       if (f->kind == F_TORUS) st = MIN(st, 64);
       for (i = 0; i <= st; i++) {
         double a = f->kind == F_TORUS ? 360. * i / st : 180. * i / st - 90;
@@ -5184,7 +5189,7 @@ static void run_feat(Doc *d, int fi) {
     break;
   }
   case F_HOLE:
-    if (v[0] <= 0 || (f->opt[1] && v[1] <= 0)) snprintf(err, cap_, "大きさは 0 より大きくしてください");
+    if (v[0] <= 0 || (f->opt[1] && v[1] <= 0)) snprintf(err, cap_, _("Sizes must be greater than 0"));
     for (i = k = 0; i < f->nref && !*err; i++) if (f->slot[i] == 0) {
         const Ref *r = &f->ref[i];
         V3 *p = NULL, nn = v3(0, 0, 1);
@@ -5193,7 +5198,7 @@ static void run_feat(Doc *d, int fi) {
           int si = doc_find(d, r->f1);
           const Sketch *s;
           if (si < 0 || si >= fi || !(s = d->f[si].sk)) {
-            snprintf(err, cap_, "位置のスケッチが見つかりません");
+            snprintf(err, cap_, _("The sketch of the positions was not found"));
             break;
           }
           nn = d->f[si].fr.z;
@@ -5202,7 +5207,7 @@ static void run_feat(Doc *d, int fi) {
         else {
           int b = ref_body(bf, r), q = b < 0 ? -1 : r->kind == R_FACE ? ref_face(bf->b[b].m, r) : ref_edge(bf->b[b].m, r);
           if (q < 0) {
-            snprintf(err, cap_, "穴の位置が見つかりません");
+            snprintf(err, cap_, _("The positions of the holes were not found"));
             break;
           }
           m = bf->b[b].m;
@@ -5234,40 +5239,40 @@ static void run_feat(Doc *d, int fi) {
         }
         free(p);
       }
-    if (!k && !*err) snprintf(err, cap_, "穴の位置を選んでください");
+    if (!k && !*err) snprintf(err, cap_, _("Choose the positions of the holes"));
     f->toolop = OP_CUT;
     if (!*err) apply(f, f->tool, OP_CUT, 1);
     break;
   case F_FILLET:
   case F_CHAMFER: {
     int any = 0, b;
-    if (v[0] <= 0 || (f->kind == F_CHAMFER && (v[1] <= 0 || v[1] >= 90))) snprintf(err, cap_, "大きさは 0 より大きくしてください");
+    if (v[0] <= 0 || (f->kind == F_CHAMFER && (v[1] <= 0 || v[1] >= 90))) snprintf(err, cap_, _("Sizes must be greater than 0"));
     for (b = 0; b < f->st.n && !*err; b++) {
       int *e = NULL, ne = 0;
       m = f->st.b[b].m;
       for (i = 0; i < f->nref; i++) if (ref_body(&f->st, &f->ref[i]) == b) {
           int q = f->ref[i].kind == R_FACE ? ref_face(m, &f->ref[i]) : ref_edge(m, &f->ref[i]);
           any = 1;
-          if (q < 0) snprintf(err, cap_, "選んだエッジがなくなりました");
+          if (q < 0) snprintf(err, cap_, _("The selected edges no longer exist"));
           else if (f->ref[i].kind == R_EDGE) PUSH(e, ne, q);
           else for (k = 0; k < m->topo->ne; k++) if (m->topo->e[k].f1 == q || m->topo->e[k].f2 == q) PUSH(e, ne, k);
         }
       if (ne && !*err) {
         Mesh *r = round_edges(m, e, ne, v[0], f->kind == F_CHAMFER ? v[0] * tan(v[1] * DEG) : v[0], f->kind == F_CHAMFER, !f->opt[0], f->id, err, cap_);
         if (r) {
-          if (r->open) snprintf(err, cap_, "この形では閉じた結果になりません。半径を変えてください");
+          if (r->open) snprintf(err, cap_, _("This shape gives no closed result. Change the radius"));
           mesh_free(m);
           f->st.b[b].m = r;
         }
       }
       free(e);
     }
-    if (!any && !*err) snprintf(err, cap_, "エッジを選んでください");
+    if (!any && !*err) snprintf(err, cap_, _("Choose edges"));
     break;
   }
   case F_SHELL: {
     int b, any = 0;
-    if (v[0] <= 0) snprintf(err, cap_, "厚みは 0 より大きくしてください");
+    if (v[0] <= 0) snprintf(err, cap_, _("The thickness must be greater than 0"));
     for (b = 0; b < f->st.n && !*err; b++) {
       char *open;
       int use = 0;
@@ -5276,7 +5281,7 @@ static void run_feat(Doc *d, int fi) {
       for (i = 0; i < f->nref; i++) if (ref_body(&f->st, &f->ref[i]) == b) {
           use = 1;
           if (f->ref[i].kind == R_FACE) {
-            if ((k = ref_face(m, &f->ref[i])) < 0) snprintf(err, cap_, "選んだ面がなくなりました");
+            if ((k = ref_face(m, &f->ref[i])) < 0) snprintf(err, cap_, _("The selected faces no longer exist"));
             else open[k] = 1;
           }
         }
@@ -5291,7 +5296,7 @@ static void run_feat(Doc *d, int fi) {
       }
       free(open);
     }
-    if (!any && !*err) snprintf(err, cap_, "開ける面かボディを選んでください");
+    if (!any && !*err) snprintf(err, cap_, _("Choose faces to open, or a body"));
     break;
   }
   case F_COMBINE: {
@@ -5299,7 +5304,7 @@ static void run_feat(Doc *d, int fi) {
     int b = r ? ref_body(&f->st, r) : -1, any = 0;
     uint32_t id;
     if (b < 0) {
-      snprintf(err, cap_, "対象のボディを選んでください");
+      snprintf(err, cap_, _("Choose the target body"));
       break;
     }
     id = f->st.b[b].id;
@@ -5315,11 +5320,11 @@ static void run_feat(Doc *d, int fi) {
         f->st.b[b].m = u;
         if (!f->opt[1]) st_del(&f->st, t);
         if (!u->nt) {
-          snprintf(err, cap_, "何も残りません");
+          snprintf(err, cap_, _("Nothing would be left"));
           break;
         }
       }
-    if (!any && !*err) snprintf(err, cap_, "工具のボディを選んでください");
+    if (!any && !*err) snprintf(err, cap_, _("Choose the tool bodies"));
     break;
   }
   case F_MIRROR:
@@ -5332,7 +5337,7 @@ static void run_feat(Doc *d, int fi) {
       Mat q = mat_id();
       double t;
       if (!r || !ref_plane(d, fi, r, &fr)) {
-        snprintf(err, cap_, "対称面を選んでください");
+        snprintf(err, cap_, _("Choose the mirror plane"));
         break;
       }
       t = vdot(fr.o, fr.z);
@@ -5346,11 +5351,11 @@ static void run_feat(Doc *d, int fi) {
       V3 o2, ax2 = v3(0, 0, 0);
       int c1 = (int)round(v[0]), c2 = f->kind == F_LPAT ? (int)round(v[2]) : 1;
       if (!r || !ref_axis(d, fi, r, &o, &ax)) {
-        snprintf(err, cap_, f->kind == F_LPAT ? "方向を選んでください" : "軸を選んでください");
+        snprintf(err, cap_, f->kind == F_LPAT ? _("Choose the direction") : _("Choose an axis"));
         break;
       }
-      if (c2 > 1 && (!r2 || !ref_axis(d, fi, r2, &o2, &ax2))) snprintf(err, cap_, "方向 2 を選んでください");
-      if (c1 < 1 || c2 < 1 || (double)c1 * c2 > 1000) snprintf(err, cap_, "個数は 1 から 1000 までです");
+      if (c2 > 1 && (!r2 || !ref_axis(d, fi, r2, &o2, &ax2))) snprintf(err, cap_, _("Choose direction 2"));
+      if (c1 < 1 || c2 < 1 || (double)c1 * c2 > 1000) snprintf(err, cap_, _("The number can be from 1 to 1000"));
       for (a = 0; a < c1 && !*err; a++) for (b = 0; b < c2; b++) if (a || b) {
             Mat q = mat_id();
             if (f->kind == F_CPAT) q = mat_rot(o, ax, fabs(v[1]) >= 360 - 1e-9 ? v[1] * a / c1 : v[1] * a / MAX(c1 - 1, 1));
@@ -5368,7 +5373,7 @@ static void run_feat(Doc *d, int fi) {
           int si = doc_find(d, q->f1);
           Mesh *all = NULL;
           if (si < 0 || si >= fi || !d->f[si].tool) {
-            snprintf(err, cap_, "%sは繰り返せません", si >= 0 && si < fi ? d->f[si].name : "そのフィーチャ");
+            snprintf(err, cap_, _("%s cannot be repeated"), si >= 0 && si < fi ? d->f[si].name : _("This feature"));
             break;
           }
           for (a = 0; a < nx; a++) {
@@ -5391,7 +5396,7 @@ static void run_feat(Doc *d, int fi) {
         else {
           b = ref_body(&f->st, q);
           if (b < 0) {
-            snprintf(err, cap_, "元のボディが見つかりません");
+            snprintf(err, cap_, _("The original body was not found"));
             break;
           }
           for (a = 0; a < nx; a++) {
@@ -5407,7 +5412,7 @@ static void run_feat(Doc *d, int fi) {
           }
         }
       }
-    if (!any && !*err) snprintf(err, cap_, "元のボディかフィーチャを選んでください");
+    if (!any && !*err) snprintf(err, cap_, _("Choose the original body or feature"));
     free(x);
     break;
   }
@@ -5416,11 +5421,11 @@ static void run_feat(Doc *d, int fi) {
     Mat x = mat_id(), q;
     int any = 0;
     if (v[4] <= 0) {
-      snprintf(err, cap_, "倍率は 0 より大きくしてください");
+      snprintf(err, cap_, _("The scale must be greater than 0"));
       break;
     }
     if (r && !ref_axis(d, fi, r, &o, &ax)) {
-      snprintf(err, cap_, "回転軸が見つかりません");
+      snprintf(err, cap_, _("The rotation axis was not found"));
       break;
     }
     if (!r) o = v3(0, 0, 0), ax = v3(0, 0, 1);
@@ -5442,14 +5447,14 @@ static void run_feat(Doc *d, int fi) {
           f->st.b[b].at = mat_mul(&x, &was);
         }
       }
-    if (!any) snprintf(err, cap_, "ボディを選んでください");
+    if (!any) snprintf(err, cap_, _("Choose a body"));
     break;
   }
   case F_SPLIT: {
     const Ref *r = slot_ref(f, 1);
     int any = 0;
     if (!r || !ref_plane(d, fi, r, &fr)) {
-      snprintf(err, cap_, "分割する平面を選んでください");
+      snprintf(err, cap_, _("Choose the plane to split with"));
       break;
     }
     for (i = 0; i < f->nref; i++) if (f->slot[i] == 0) {
@@ -5476,7 +5481,7 @@ static void run_feat(Doc *d, int fi) {
         mesh_free(half);
         for (k = 0; k < 2; k++) if (p[k]) check(f, p[k]);
         if ((p[0] && !p[0]->nt) || (p[1] && !p[1]->nt)) {
-          snprintf(err, cap_, "平面がボディを横切っていません");
+          snprintf(err, cap_, _("The plane does not cross the body"));
           mesh_free(p[0]);
           mesh_free(p[1]);
           continue;
@@ -5485,13 +5490,13 @@ static void run_feat(Doc *d, int fi) {
         f->st.b[b].m = p[0] ? p[0] : p[1];
         if (p[0] && p[1]) PUSH(f->st.b, f->st.n, (Body) { st_id(&f->st, f->id), p[1] });
       }
-    if (!any && !*err) snprintf(err, cap_, "ボディを選んでください");
+    if (!any && !*err) snprintf(err, cap_, _("Choose a body"));
     break;
   }
   case F_PLANE: {
     const Ref *r = slot_ref(f, 0), *a = slot_ref(f, 1);
     if (!r || !ref_plane(d, fi, r, &fr)) {
-      snprintf(err, cap_, "基準の平面を選んでください");
+      snprintf(err, cap_, _("Choose the reference plane"));
       break;
     }
     fr.o = vmad(fr.o, fr.z, v[0]);
@@ -5499,7 +5504,7 @@ static void run_feat(Doc *d, int fi) {
       Mat x;
       if (a) {
         if (!ref_axis(d, fi, a, &o, &ax)) {
-          snprintf(err, cap_, "傾ける軸が見つかりません");
+          snprintf(err, cap_, _("The axis to tilt about was not found"));
           break;
         }
       }
@@ -5516,7 +5521,7 @@ static void run_feat(Doc *d, int fi) {
     for (i = k = 0; i < f->nref && !*err; i++) {
       int b = ref_body(&f->st, &f->ref[i]), q;
       if (b < 0 || (q = ref_face(f->st.b[b].m, &f->ref[i])) < 0) {
-        snprintf(err, cap_, "円筒の面が見つかりません");
+        snprintf(err, cap_, _("The cylindrical face was not found"));
         break;
       }
       k++;
@@ -5539,13 +5544,13 @@ static void run_feat(Doc *d, int fi) {
       }
     }
     f->toolop = OP_CUT;
-    if (!k && !*err) snprintf(err, cap_, "円筒の面を選んでください");
+    if (!k && !*err) snprintf(err, cap_, _("Choose a cylindrical face"));
     break;
   case F_SHEET: {
     const Ref *r = slot_ref(f, 0);
     int si = r && r->kind == R_FEAT ? doc_find(d, r->f1) : -1, open = 0;
     if (v[0] <= 0 || v[1] <= 0) {
-      snprintf(err, cap_, "板厚と曲げ半径は 0 より大きくしてください");
+      snprintf(err, cap_, _("Sheet thickness and bend radius must be greater than 0"));
       break;
     }
     if (si >= 0 && si < fi && d->f[si].sk) {
@@ -5557,14 +5562,14 @@ static void run_feat(Doc *d, int fi) {
     if (open) {                                              /* lines: a strip bent along them */
       int np;
       V3 *p = path_of(d, fi, 0, &np, err, cap_);
-      if (!*err && v[2] <= 0) snprintf(err, cap_, "幅は 0 より大きくしてください");
+      if (!*err && v[2] <= 0) snprintf(err, cap_, _("The width must be greater than 0"));
       if (!*err) {
         V2 *q = xalloc(sizeof *q * (size_t)np);
         Sketch *sk;
         for (i = 0; i < np; i++) q[i] = fr_uv(&d->f[si].fr, p[f->opt[1] ? np - 1 - i : i]);
         sk = bent_strip(q, np, v[0], v[1]);
         f->tool = prism(sk, &d->f[si].fr, -v[2] / 2, v[2] / 2, f->id);
-        if (!f->tool || f->tool->open) snprintf(err, cap_, "曲げが線の長さに入りません");
+        if (!f->tool || f->tool->open) snprintf(err, cap_, _("The bends do not fit into the lines"));
         sk_free(sk);
         free(q);
       }
@@ -5586,7 +5591,7 @@ static void run_feat(Doc *d, int fi) {
     for (i = k = 0; i < f->nref && !*err; i++) {
       int b = ref_body(bf, &f->ref[i]), e = b < 0 ? -1 : ref_edge(bf->b[b].m, &f->ref[i]);
       if (e < 0) {
-        snprintf(err, cap_, "選んだエッジがなくなりました");
+        snprintf(err, cap_, _("The selected edges no longer exist"));
         break;
       }
       m = flange(bf->b[b].m, e, f, k++, err, cap_);
@@ -5601,17 +5606,17 @@ static void run_feat(Doc *d, int fi) {
       }
     }
     f->toolop = OP_JOIN;
-    if (!k && !*err) snprintf(err, cap_, "板の縁のエッジを選んでください");
+    if (!k && !*err) snprintf(err, cap_, _("Choose the edges at the rim of the sheet"));
     break;
   case F_UNFOLD: {
     const Ref *r = slot_ref(f, 0);
     int b = r ? ref_body(&f->st, r) : -1, q = b < 0 ? -1 : ref_face(f->st.b[b].m, r);
     if (q < 0) {
-      snprintf(err, cap_, "動かさない平らな面を選んでください");
+      snprintf(err, cap_, _("Choose the flat face that stays"));
       break;
     }
     if (v[0] < 0 || v[0] > 1) {
-      snprintf(err, cap_, "K 係数は 0 から 1 までです");
+      snprintf(err, cap_, _("The K factor can be from 0 to 1"));
       break;
     }
     m = unfold(f->st.b[b].m, q, v[0], f, err, cap_);
@@ -5636,7 +5641,7 @@ static void run_feat(Doc *d, int fi) {
       m = v[0] == 1 ? mesh_ref(f->mesh) : mesh_xform(f->mesh, &x, 0);
       for (i = 0; i < m->ns; i++) m->s[i].feat = f->id;
       PUSH(f->st.b, f->st.n, (Body) { st_id(&f->st, f->id), m, {{{0}}} });
-      if (m->open) snprintf(err, cap_, "閉じていない形です (開いたエッジ %d)。表示と書き出しだけに使えます", m->open);
+      if (m->open) snprintf(err, cap_, _("The shape is not closed (open edges: %d). It can only be shown and exported"), m->open);
     }
     break;
   }
@@ -5959,7 +5964,7 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
   int line = 0, i, k, ok = 0, head = 0, marker = -1, sheet = 0;
   char *l = NULL;
   size_t lc = 0;
-#define FAIL(...) do { char m_[600]; snprintf(m_, sizeof m_, __VA_ARGS__); snprintf(err, cap_, "%d 行目: %s", line, m_); goto done; } while (0)
+#define FAIL(...) do { char m_[600]; snprintf(m_, sizeof m_, __VA_ARGS__); snprintf(err, cap_, _("Line %d: %s"), line, m_); goto done; } while (0)
   *err = 0;
   while (*s) {
     size_t n = strcspn(s, "\n");
@@ -5979,8 +5984,8 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
     split_words(l, w);
     if (!w->n) continue;
     if (!head) {
-      if (strcmp(w->w[0], "bcad") || atoi(w->w[1]) < 1) FAIL("bCad のファイルではありません");
-      if (atoi(w->w[1]) > 1) FAIL("新しい版の bCad のファイルです");
+      if (strcmp(w->w[0], "bcad") || atoi(w->w[1]) < 1) FAIL(_("Not a bCad file"));
+      if (atoi(w->w[1]) > 1) FAIL(_("This file was made by a newer bCad"));
       head = 1;
       continue;
     }
@@ -5988,7 +5993,7 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
       Draw *g = &d->draw;
       const char *c = w->w[0], *v = w->w[1];
       Dim *q = g->ndim ? &g->dim[g->ndim - 1] : NULL;
-#define PICK(list, word) for (k = 0; k < COUNT(list) && strcmp(list[k], word); k++) continue; if (k == COUNT(list)) FAIL("図面で使えない言葉です: %.40s", word)
+#define PICK(list, word) for (k = 0; k < COUNT(list) && strcmp(list[k], word); k++) continue; if (k == COUNT(list)) FAIL(_("This word cannot be used in a drawing: %.40s"), word)
       if (!strcmp(c, "end")) sheet = 0;
       else if (!strcmp(c, "paper")) {
         static const char *const l[] = { "auto", "a4", "a3", "a2", "a1" };
@@ -6031,13 +6036,13 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
         else {
           PICK(at_word, v);
           *(*c == 't' ? &q->cb : &q->ca) = k;
-          if (strcmp(w->w[2], "edge")) FAIL("寸法の相手は edge か point です");
+          if (strcmp(w->w[2], "edge")) FAIL(_("A dimension refers to an edge or a point"));
           z.kind = R_EDGE, z.body = (uint32_t)strtoul(w->w[3], NULL, 10), z.p = v3(atof(w->w[4]), atof(w->w[5]), atof(w->w[6]));
           z.f1 = (uint32_t)strtoul(w->w[7], NULL, 10), z.s1 = atoi(w->w[8]), z.f2 = (uint32_t)strtoul(w->w[9], NULL, 10), z.s2 = atoi(w->w[10]);
         }
         *a = z;
       }
-      else FAIL("drawing に %.40s はありません", c);
+      else FAIL(_("drawing has no %.40s"), c);
       continue;
     }
     if (!f) {
@@ -6048,7 +6053,7 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
       else if (!strcmp(w->w[0], "param")) {
         const char *ex = w->rest[2];
         if (*ex == '=') for (ex++; *ex == ' '; ex++) continue;
-        if (!doc_set_param(d, w->w[1], ex)) FAIL("使えないパラメーター名です: %.40s", w->w[1]);
+        if (!doc_set_param(d, w->w[1], ex)) FAIL(_("This parameter name cannot be used: %.40s"), w->w[1]);
       }
       else if (!strcmp(w->w[0], "body")) {
         Look *q = doc_look(d, (uint32_t)strtoul(w->w[1], NULL, 10));
@@ -6058,13 +6063,13 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
       }
       else {
         for (k = 0; k < F_KINDS && strcmp(feat_info[k].id, w->w[0]); k++) continue;
-        if (k == F_KINDS) FAIL("知らない言葉です: %.40s", w->w[0]);
+        if (k == F_KINDS) FAIL(_("Unknown word: %.40s"), w->w[0]);
         d->marker = d->nf;
         f = doc_add(d, k);
         if (w->n > 1) {
           uint32_t id = (uint32_t)strtoul(w->w[1], NULL, 10);
-          if (!id || id >= 1 << 20) FAIL("番号は 1 から 1048575 までです");
-          for (i = 0; i < d->nf - 1; i++) if (d->f[i].id == id) FAIL("番号 %u が重なっています", id);
+          if (!id || id >= 1 << 20) FAIL(_("Numbers go from 1 to 1048575"));
+          for (i = 0; i < d->nf - 1; i++) if (d->f[i].id == id) FAIL(_("The number %u is used twice"), id);
           f->id = id;
           d->next = MAX(d->next == f->id + 1 ? d->next : d->next - 1, id + 1);
         }
@@ -6081,13 +6086,13 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
         if (data.n) f->data = data_keep(d, data.p);
         memset(&data, 0, sizeof data);
         if (tb.nv || tb.nt) {
-          for (i = 0; i < tb.nt; i++) for (k = 0; k < 3; k++) if (tb.t[i].v[k] < 0 || tb.t[i].v[k] >= tb.nv) FAIL("頂点の番号が範囲の外です");
+          for (i = 0; i < tb.nt; i++) for (k = 0; k < 3; k++) if (tb.t[i].v[k] < 0 || tb.t[i].v[k] >= tb.nv) FAIL(_("The number of a vertex is out of range"));
           if (!tb.ns) tb_s(&tb, surf(SF_FREE, f->id, 0, v3(0, 0, 0), v3(0, 0, 1), 0));
-          for (i = 0; i < tb.nt; i++) if (tb.t[i].s < 0 || tb.t[i].s >= tb.ns) FAIL("面の番号が範囲の外です");
+          for (i = 0; i < tb.nt; i++) if (tb.t[i].s < 0 || tb.t[i].s >= tb.ns) FAIL(_("The number of a face is out of range"));
           mesh_free(f->mesh);
           f->mesh = tb_mesh(&tb, 0);
         }
-        if (q) for (i = 0; i < q->nc; i++) if (!sk_con_ok(q, &q->c[i])) FAIL("%s 拘束の相手が合いません", con_word[q->c[i].kind]);
+        if (q) for (i = 0; i < q->nc; i++) if (!sk_con_ok(q, &q->c[i])) FAIL(_("The items of constraint %s do not match"), con_word[q->c[i].kind]);
         f = NULL;
         continue;
       }
@@ -6103,14 +6108,14 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
           char t[60];
           k = word_of(I->opt[i].words, w->w[1]);
           word_at(I->opt[i].words, k, t, sizeof t);
-          if (k < 0 || !*t) FAIL("%s は %s のどれかです", c, I->opt[i].words);
+          if (k < 0 || !*t) FAIL(_("%s must be one of %s"), c, I->opt[i].words);
           f->opt[i] = k;
           hit = 1;
         }
       for (i = 0; i < 3 && !hit; i++) if (I->slot[i].key && !strcmp(c, I->slot[i].key)) {
           Ref r = {0};
           for (k = 1; k < COUNT(ref_word) && strcmp(ref_word[k], w->w[1]); k++) continue;
-          if (k == COUNT(ref_word) || !(I->slot[i].kinds & 1 << k)) FAIL("%s には使えない参照です: %.40s", c, w->w[1]);
+          if (k == COUNT(ref_word) || !(I->slot[i].kinds & 1 << k)) FAIL(_("%s cannot use this reference: %.40s"), c, w->w[1]);
           r.kind = k;
 #define NUM(j) atof(w->w[j])
 #define ID(j) ((uint32_t)strtoul(w->w[j], NULL, 10))
@@ -6140,13 +6145,13 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
         }
         else if (!strcmp(c, "constrain")) {
           for (k = 0; k < C_KINDS && strcmp(con_word[k], w->w[1]); k++) continue;
-          if (k == C_KINDS) FAIL("知らない拘束です: %.40s", w->w[1]);
+          if (k == C_KINDS) FAIL(_("Unknown constraint: %.40s"), w->w[1]);
           i = w->n;
           {
             int r[3] = { NONE, NONE, NONE }, a;
-            for (a = 0, j = 2; a < 3 && j < w->n && (w->w[j][0] == '-' || ((w->w[j][0] == 'p' || w->w[j][0] == 'e') && isdigit((unsigned char)w->w[j][1]))) && w->rest[0]; a++, j++) if ((r[a] = con_num(w->w[j], q)) == NONE - 1) FAIL("%s はまだありません", w->w[j]);
+            for (a = 0, j = 2; a < 3 && j < w->n && (w->w[j][0] == '-' || ((w->w[j][0] == 'p' || w->w[j][0] == 'e') && isdigit((unsigned char)w->w[j][1]))) && w->rest[0]; a++, j++) if ((r[a] = con_num(w->w[j], q)) == NONE - 1) FAIL(_("%s does not exist yet"), w->w[j]);
             sk_con(q, k, r[0], r[1], r[2], j < w->n ? w->w[j] : NULL);
-            if (IS_DIM(k) && j >= w->n) FAIL("寸法の値がありません");
+            if (IS_DIM(k) && j >= w->n) FAIL(_("The dimension has no value"));
             q->c[q->nc - 1].tx = NUM(MIN(j + 1, 23));
             q->c[q->nc - 1].ty = NUM(MIN(j + 2, 23));
           }
@@ -6156,17 +6161,17 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
           static const int want[] = { 2, 1, 3, 0, 1, 1 };
           if (!strcmp(c, "construction")) cons = 1, c = w->w[1];
           for (k = 0; k < COUNT(ent_word) && strcmp(ent_word[k], c); k++) continue;
-          if (k == COUNT(ent_word)) FAIL("スケッチの中で知らない言葉です: %.40s", c);
+          if (k == COUNT(ent_word)) FAIL(_("Unknown word in a sketch: %.40s"), c);
           need = want[k] ? want[k] : MIN(w->n - 1 - cons, SPL_MAX);
           for (j = 1 + cons; n2 < need && j < w->n; j++) {
             pt[n2] = atoi(w->w[j]);
-            if (pt[n2] < 0 || pt[n2] >= q->np) FAIL("点 %d はまだありません", pt[n2]);
+            if (pt[n2] < 0 || pt[n2] >= q->np) FAIL(_("Point %d does not exist yet"), pt[n2]);
             n2++;
           }
-          if (n2 < need || need < 1) FAIL("%s の点が足りません", c);
+          if (n2 < need || need < 1) FAIL(_("%s has too few points"), c);
           i = sk_ent(q, k, n2, pt, k == E_CIRCLE || k == E_TEXT ? NUM(j) : 0);
           q->e[i].cons = cons;
-          if ((k == E_CIRCLE || k == E_TEXT) && q->e[i].r <= 0) FAIL("%s の大きさがありません", c);
+          if ((k == E_CIRCLE || k == E_TEXT) && q->e[i].r <= 0) FAIL(_("%s has no size"), c);
           if (k == E_TEXT) q->e[i].text = sdup(w->w[j + 1]);
         }
       }
@@ -6190,11 +6195,11 @@ int doc_parse(Doc *d, const char *s, char *err, size_t cap_) {
         else if (!strcmp(c, "t")) tb_t(&tb, atoi(w->w[1]), atoi(w->w[2]), atoi(w->w[3]), atoi(w->w[4]));
         else hit = 0;
       }
-      if (!hit) FAIL("%s に %.40s はありません", I->id, c);
+      if (!hit) FAIL(_("%s has no %.40s"), I->id, c);
     }
   }
-  if (!head) FAIL("空のファイルです");
-  if (f || sheet) FAIL("end がありません");
+  if (!head) FAIL(_("The file is empty"));
+  if (f || sheet) FAIL(_("end is missing"));
   ok = 1;
 done:
   free(data.p);
@@ -6215,7 +6220,7 @@ static Doc *doc_load(const char *path, char *err, size_t cap_) {       /* read, 
   Doc *d;
   int i;
   if (!s) {
-    snprintf(err, cap_, "%s を開けません", path);
+    snprintf(err, cap_, _("Cannot open %s"), path);
     return NULL;
   }
   d = doc_new();
@@ -6334,7 +6339,7 @@ int doc_save(Doc *d, const char *path, char *err, size_t cap_) {
   char *s = doc_text(d);
   int ok = file_write(path, s, strlen(s));
   free(s);
-  if (!ok) snprintf(err, cap_, "%s に書き込めません", path);
+  if (!ok) snprintf(err, cap_, _("Cannot write %s"), path);
   else {
     snprintf(d->path, sizeof d->path, "%s", path);
     d->saved = d->iundo;
@@ -7329,12 +7334,12 @@ static void auto_dims(Doc *d, uint32_t body, Sheet *s, int rows[6]) {  /* rows: 
           const Feat *h = &d->f[k];
           char x[40];
           if (fabs(2 * e->r - h->v[0]) > 1e-4) continue;
-          if (h->opt[1]) num_text(x, sizeof x, h->v[1], d->unit), snprintf(z.t, sizeof z.t, " 深さ %s", x);
+          if (h->opt[1]) num_text(x, sizeof x, h->v[1], d->unit), snprintf(z.t, sizeof z.t, _(" depth %s"), x);
           if (h->opt[0] == 1) {
-            num_text(x, sizeof x, h->v[2], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), " 座ぐり Ø%s", x);
-            num_text(x, sizeof x, h->v[3], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), " 深さ %s", x);
+            num_text(x, sizeof x, h->v[2], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), _(" counterbore Ø%s"), x);
+            num_text(x, sizeof x, h->v[3], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), _(" depth %s"), x);
           }
-          if (h->opt[0] == 2) num_text(x, sizeof x, h->v[2], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), " 皿 Ø%s", x);
+          if (h->opt[0] == 2) num_text(x, sizeof x, h->v[2], d->unit), snprintf(z.t + strlen(z.t), sizeof z.t - strlen(z.t), _(" countersink Ø%s"), x);
         }
         for (k = 0; k < nc; k++) if (ci[k].view == v && fabs(ci[k].r - z.r) < 1e-4 && hypot(ci[k].c.x - z.c.x, ci[k].c.y - z.c.y) < 1e-4) break;
         if (k == nc) PUSH(ci, nc, z);
@@ -7402,9 +7407,9 @@ static void auto_dims(Doc *d, uint32_t body, Sheet *s, int rows[6]) {  /* rows: 
               int right = c2.x - cu >= -1e-6, row;
               z = f->ref[j];
               snprintf(t, sizeof t, "%s", f->note);
-              if (f->opt[1]) num_text(x, sizeof x, f->v[1], d->unit), snprintf(t + strlen(t), sizeof t - strlen(t), " 長さ %s", x);
+              if (f->opt[1]) num_text(x, sizeof x, f->v[1], d->unit), snprintf(t + strlen(t), sizeof t - strlen(t), _(" length %s"), x);
               for (k = 0; k < nc; k++) if (ci[k].view == v && fabs(fabs(ci[k].r) - rr) < 1e-3 && hypot(ci[k].c.x - c2.x, ci[k].c.y - c2.y) < 1e-3) {
-                  if (ci[k].n && ci[k].hole) num_text(x, sizeof x, 2 * rr, d->unit), snprintf(t + strlen(t), sizeof t - strlen(t), " (下穴 Ø%s%.40s)", x, ci[k].t);
+                  if (ci[k].n && ci[k].hole) num_text(x, sizeof x, 2 * rr, d->unit), snprintf(t + strlen(t), sizeof t - strlen(t), _(" (tap drill Ø%s%.40s)"), x, ci[k].t);
                   ci[k].n = 0;
                 }
               if (put++) continue;
@@ -7680,16 +7685,16 @@ static int sheet_make_(Doc *d, uint32_t body, Sheet *s, Doc *real, double vol) {
   sl(s, x0, 10, x0, 34, .35, 0), sl(s, x0, 34, x1, 34, .35, 0), sl(s, x0, 22, x1, 22, .18, 0);
   sl(s, x0 + 30, 10, x0 + 30, 22, .18, 0), sl(s, x0 + 63, 10, x0 + 63, 22, .18, 0), sl(s, x0 + 85, 10, x0 + 85, 22, .18, 0), sl(s, x0 + 72, 22, x0 + 72, 34, .18, 0);
   for (p = d->path; *p; p++) if (*p == '/' || *p == '\\') nm_ = p + 1;
-  snprintf(name, sizeof name, "%.70s", *g->title ? g->title : *nm_ ? nm_ : "無題");
+  snprintf(name, sizeof name, "%.70s", *g->title ? g->title : *nm_ ? nm_ : _("Untitled drawing"));
   if (!*g->title && strrchr(name, '.')) *strrchr(name, '.') = 0;
   strftime(date, sizeof date, "%Y-%m-%d", localtime(&now));
-  st(s, x0 + 3, 30.6, 2, 0, 0, "名称"), st(s, x0 + 3, 24.6, fmin(5, 66 / fmax(tx_w(name, 1), 1)), 0, 0, "%s", name);
-  st(s, x0 + 75, 30.6, 2, 0, 0, *g->number ? "図番" : "日付"), st(s, x0 + 75, 24.6, fmin(4, 34 / fmax(tx_w(*g->number ? g->number : date, 1), 1)), 0, 0, "%s", *g->number ? g->number : date);
-  st(s, x0 + 3, 18.8, 2, 0, 0, "尺度");
+  st(s, x0 + 3, 30.6, 2, 0, 0, _("Drawing title")), st(s, x0 + 3, 24.6, fmin(5, 66 / fmax(tx_w(name, 1), 1)), 0, 0, "%s", name);
+  st(s, x0 + 75, 30.6, 2, 0, 0, *g->number ? _("Drawing number") : _("Date")), st(s, x0 + 75, 24.6, fmin(4, 34 / fmax(tx_w(*g->number ? g->number : date, 1), 1)), 0, 0, "%s", *g->number ? g->number : date);
+  st(s, x0 + 3, 18.8, 2, 0, 0, _("Drawing scale"));
   if (k >= 1) st(s, x0 + 3, 13, 4, 0, 0, "%g : 1", round(k * 100) / 100);
   else st(s, x0 + 3, 13, 4, 0, 0, "1 : %g", round(100 / k) / 100);
-  st(s, x0 + 33, 18.8, 2, 0, 0, "質量 (%g g/cm³)", d->density), st(s, x0 + 33, 13, 4, 0, 0, vol * d->density < 1e6 ? "%.1f g" : "%.2f kg", vol * d->density / (vol * d->density < 1e6 ? 1e3 : 1e6));
-  st(s, x0 + 66, 18.8, 2, 0, 0, "単位"), st(s, x0 + 66, 13, 4, 0, 0, d->unit ? "inch" : "mm");
+  st(s, x0 + 33, 18.8, 2, 0, 0, _("Mass (%g g/cm³)"), d->density), st(s, x0 + 33, 13, 4, 0, 0, vol * d->density < 1e6 ? "%.1f g" : "%.2f kg", vol * d->density / (vol * d->density < 1e6 ? 1e3 : 1e6));
+  st(s, x0 + 66, 18.8, 2, 0, 0, _("Unit")), st(s, x0 + 66, 13, 4, 0, 0, d->unit ? "inch" : "mm");
   if (*g->by || *g->number) st(s, x0, np ? 36 + 6 * (np + 1) : 36, 2.6, 0, 0, "%s%s%s", g->by, *g->by && *g->number ? "  " : "", *g->number ? date : "");
   if (*g->note) st(s, 14, 14, 3.2, 0, 0, "%s", g->note);
   for (i = d->marker - 1, j = 0; i >= 0; i--) if (d->f[i].kind == F_UNFOLD && !d->f[i].off && !*d->f[i].err && d->f[i].sk) {       /* where a flat pattern is bent */
@@ -7705,16 +7710,16 @@ static int sheet_make_(Doc *d, uint32_t body, Sheet *s, Doc *real, double vol) {
             }
       break;
     }
-    else if (d->f[i].kind == F_SHEET && !d->f[i].off && !j++) num_text(e, sizeof e, d->f[i].v[0], d->unit), st(s, 14, 19, 3.2, 0, 0, "板厚 t%s", e);
+    else if (d->f[i].kind == F_SHEET && !d->f[i].off && !j++) num_text(e, sizeof e, d->f[i].v[0], d->unit), st(s, 14, 19, 3.2, 0, 0, _("sheet t%s"), e);
   circle2(s, x0 + 91, 16, 3, .18), circle2(s, x0 + 91, 16, 1.6, .18);
   sl(s, x0 + 97, 14.4, x0 + 97, 17.6, .18, 0), sl(s, x0 + 104, 13, x0 + 104, 19, .18, 0), sl(s, x0 + 97, 14.4, x0 + 104, 13, .18, 0), sl(s, x0 + 97, 17.6, x0 + 104, 19, .18, 0);
   if (np) {
     static const double col[] = { 0, 10, 68, 82, 110 };
-    static const char *const head[] = { "番号", "部品名", "個数", "質量 g" };
+    static const char *const head[] = { "No.", "Part name", "Quantity", "Mass g" };
     const DView *w = &s->v[4];
     for (i = 0; i <= np + 1; i++) sl(s, x0, 34 + 6 * i, x1, 34 + 6 * i, i ? .18 : .35, 0);
     for (i = 0; i < 5; i++) sl(s, x0 + col[i], 34, x0 + col[i], 34 + 6 * (np + 1), .18, 0);
-    for (i = 0; i < 4; i++) st(s, x0 + col[i] + 1.5, 34 + 6 * np + 1.8, 2.6, 0, 0, "%s", head[i]);
+    for (i = 0; i < 4; i++) st(s, x0 + col[i] + 1.5, 34 + 6 * np + 1.8, 2.6, 0, 0, "%s", _(head[i]));
     for (i = 0; i < np; i++) {
       double y = 34 + 6 * (np - 1 - i) + 1.6, m = pr[i].m.vol / 1000 * d->density;
       st(s, x0 + 5, y, 3.2, 1, 0, "%d", i + 1);
@@ -8116,13 +8121,13 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
   for (i = 0; i < s->n; i++) any |= wanted(d, &s->b[i], body) && s->b[i].m->nt;
   if (ext_is(path, "bcad")) return doc_save(d, path, err, cap_);
   if (ext_is(path, "dxf") && !(export_drawing && any)) {
-    if (!out_dxf(d, body, &o)) snprintf(err, cap_, "書き出すスケッチがありません");
+    if (!out_dxf(d, body, &o)) snprintf(err, cap_, _("There is no sketch to export"));
   }
-  else if (!any) snprintf(err, cap_, "書き出すボディがありません");
+  else if (!any) snprintf(err, cap_, _("There is no body to export"));
   else if (mesh_format(path, 1) >= 0) {
     cats_scene q;
     doc_scene(d, body, &q);
-    if (q.err) snprintf(err, cap_, "メモリーが足りません");
+    if (q.err) snprintf(err, cap_, _("Out of memory"));
     else mesh_save(path, &q, err, cap_);
     cats_scene_free(&q);
     return !*err;
@@ -8147,10 +8152,10 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
     }
     sheet_free(&h);
   }
-  else snprintf(err, cap_, "書き出せるのは step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad です");
-  if (!*err && !(ok = file_write(path, o.p, o.n))) snprintf(err, cap_, "%s に書き込めません", path);
+  else snprintf(err, cap_, _("These can be written: step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad"));
+  if (!*err && !(ok = file_write(path, o.p, o.n))) snprintf(err, cap_, _("Cannot write %s"), path);
   free(o.p);
-  if (!*err && fine) return snprintf(err, cap_, "細かい %d 個は、面ではなく三角形の集まり (STEP AP242) で書き出しました", fine), 1;
+  if (!*err && fine) return snprintf(err, cap_, _("Finely divided bodies written as triangles (STEP AP242) instead of faces: %d"), fine), 1;
   return !*err;
 }
 
@@ -9600,7 +9605,7 @@ static int import_step(Doc *d, char *text, char *err, size_t cap_) {
   S.p = strstr(text, "DATA;");
   S.unit = 1, S.angle = 1;
   if (!S.p) {
-    snprintf(err, cap_, "STEP のファイルではありません");
+    snprintf(err, cap_, _("Not a STEP file"));
     return 0;
   }
   for (S.p += 5; ; ) {                                       /* every record */
@@ -9706,105 +9711,21 @@ static int import_step(Doc *d, char *text, char *err, size_t cap_) {
       Mat x = mat_id();
       st_item(&R, id, &x, 0);
     }
-  if (!R.nb) snprintf(err, cap_, "立体が見つかりません");
-  else if (R.bad) snprintf(err, cap_, "読めない面が %d 枚ありました", R.bad);
+  if (!R.nb) snprintf(err, cap_, _("No solid was found"));
+  else if (R.bad) snprintf(err, cap_, _("Faces that could not be read: %d"), R.bad);
   for (i = 0; i < R.nms; i++) mesh_free(R.ms[i]);
   free(R.ms), free(R.pr), free(R.col), free(R.sol), free(R.l), free(kid), free(use), free(S.n), free(S.at);
   if (d->nf > nd) doc_touch(d, nd);
   return R.nb > 0;
 }
 /* ── FreeCAD (FCStd: a zip of XML and OpenCASCADE BRep text): the shapes become STEP records, read as above ── */
-typedef struct { const unsigned char *p; size_t n, at; uint32_t bit; int nb, bad; } Inf;
-static int inf_bits(Inf *s, int n) {
-  int v;
-  while (s->nb < n) {
-    if (s->at >= s->n) return s->bad = 1, 0;
-    s->bit |= (uint32_t)s->p[s->at++] << s->nb;
-    s->nb += 8;
-  }
-  v = (int)(s->bit & ((1u << n) - 1));
-  s->bit >>= n;
-  s->nb -= n;
-  return v;
-}
-typedef struct { short cnt[16], sym[288]; } Huff;
-static void huff_make(Huff *h, const unsigned char *len, int n) {
-  int i, at[16];
-  memset(h, 0, sizeof *h);
-  for (i = 0; i < n; i++) h->cnt[len[i]]++;
-  h->cnt[0] = 0;
-  for (at[1] = 0, i = 1; i < 15; i++) at[i + 1] = at[i] + h->cnt[i];
-  for (i = 0; i < n; i++) if (len[i]) h->sym[at[len[i]]++] = (short)i;
-}
-static int huff_get(Inf *s, const Huff *h) {
-  int code = 0, first = 0, at = 0, l;
-  for (l = 1; l < 16 && !s->bad; l++) {
-    code |= inf_bits(s, 1);
-    if (code - h->cnt[l] < first) return h->sym[at + code - first];
-    at += h->cnt[l];
-    first = (first + h->cnt[l]) << 1;
-    code <<= 1;
-  }
-  return s->bad = 1, 0;
-}
 static int inflate_(const unsigned char *p, size_t n, size_t most, Buf *o) {
-  static const short lb[] = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }, db[] = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 };
-  static const unsigned char ord[] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
-  Inf s = { p, n, 0, 0, 0, 0 };
-  int last, kind, i, k;
-  do {
-    unsigned char len[320] = {0};
-    Huff L, D;
-    last = inf_bits(&s, 1), kind = inf_bits(&s, 2);
-    if (kind == 3 || s.bad) return 0;
-    if (!kind) {
-      s.bit = 0, s.nb = 0;
-      if (s.at + 4 > n) return 0;
-      i = p[s.at] | p[s.at + 1] << 8;
-      s.at += 4;
-      if (s.at + (size_t)i > n || o->n + (size_t)i > most) return 0;
-      buf_add(o, p + s.at, (size_t)i);
-      s.at += (size_t)i;
-      continue;
-    }
-    if (kind == 1) {
-      for (i = 0; i < 288; i++) len[i] = i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8;
-      huff_make(&L, len, 288);
-      memset(len, 5, 30);
-      huff_make(&D, len, 30);
-    }
-    else {
-      int nl = inf_bits(&s, 5) + 257, nd = inf_bits(&s, 5) + 1, nc = inf_bits(&s, 4) + 4;
-      if (nl > 286 || nd > 30) return 0;
-      for (i = 0; i < nc; i++) len[ord[i]] = (unsigned char)inf_bits(&s, 3);
-      huff_make(&L, len, 19);
-      memset(len, 0, sizeof len);
-      for (i = 0; i < nl + nd && !s.bad; ) {
-        int c = huff_get(&s, &L), v = c < 16 ? c : c == 16 && i ? len[i - 1] : 0, r = c < 16 ? 1 : c == 16 ? 3 + inf_bits(&s, 2) : c == 17 ? 3 + inf_bits(&s, 3) : 11 + inf_bits(&s, 7);
-        while (r-- && i < nl + nd) len[i++] = (unsigned char)v;
-      }
-      huff_make(&D, len + nl, nd);
-      huff_make(&L, len, nl);
-    }
-    while (!s.bad && (k = huff_get(&s, &L)) != 256) {
-      char c = (char)k;
-      if (k > 256) {
-        int l, d;
-        if ((k -= 257) > 28) return 0;
-        l = lb[k] + inf_bits(&s, k < 8 || k == 28 ? 0 : k / 4 - 1);
-        if ((k = huff_get(&s, &D)) > 29) return 0;
-        d = db[k] + inf_bits(&s, k < 4 ? 0 : k / 2 - 1);
-        if ((size_t)d > o->n || o->n + (size_t)l > most) return 0;
-        while (l--) {
-          c = o->p[o->n - (size_t)d];
-          buf_add(o, &c, 1);
-        }
-      }
-      else if (o->n >= most) return 0;
-      else buf_add(o, &c, 1);
-    }
-  } while (!last && !s.bad);
-  return !s.bad;
+  size_t k;
+  uint8_t *d = o->n < most ? cats_inflate(p, n, 0, 0, most - o->n, &k) : NULL;
+  if (!d) return 0;
+  buf_add(o, d, k);
+  free(d);
+  return 1;
 }
 static uint32_t le(const unsigned char *p, int n) {
   uint32_t v = 0;
@@ -10585,7 +10506,7 @@ static int import_freecad(Doc *doc, const unsigned char *z, size_t zn, char *err
   const char *p, *e;
   int i, k, ok = 0, pass;
   if (!s) {
-    snprintf(err, cap_, "FreeCAD のファイルではありません");
+    snprintf(err, cap_, _("Not a FreeCAD file"));
     return 0;
   }
   d.z = z, d.n = zn;
@@ -10674,9 +10595,9 @@ static int import_freecad(Doc *doc, const unsigned char *z, size_t zn, char *err
   buf_str(&d.o, "ENDSEC;\n");
   if (d.id) ok = import_step(doc, d.o.p, err, cap_);
   q = err + strlen(err);
-  if (!ok) snprintf(err, cap_, d.bad ? "形状のデータを読めませんでした" : "立体が見つかりません");
-  else if (d.bad) snprintf(q, cap_ - (size_t)(q - err), "%s読めない部品が %d 個ありました", *err ? "。" : "", d.bad);
-  else if (d.hidden) snprintf(q, cap_ - (size_t)(q - err), "%sFreeCAD で隠してある %d 個は読み込んでいません", *err ? "。" : "", d.hidden);
+  if (!ok) snprintf(err, cap_, d.bad ? _("The shape data could not be read") : _("No solid was found"));
+  else if (d.bad) snprintf(q, cap_ - (size_t)(q - err), _("%sParts that could not be read: %d"), *err ? _(". ") : "", d.bad);
+  else if (d.hidden) snprintf(q, cap_ - (size_t)(q - err), _("%sObjects hidden in FreeCAD, not read: %d"), *err ? _(". ") : "", d.hidden);
   for (i = 0; i < d.nf; i++) free(d.f[i].kid);
   free(d.f), free(d.o.p), free(s), free(g);
   return ok;
@@ -10736,13 +10657,13 @@ static int import_mesh(Doc *d, const char *path, const unsigned char *b, size_t 
       if (s.nmaterial && use[k] && s.material[k].picture < 0) k_->color = cats__byte(cats_to_srgb(s.material[k].color[0])) << 16 | cats__byte(cats_to_srgb(s.material[k].color[1])) << 8 | cats__byte(cats_to_srgb(s.material[k].color[2]));
     }
   }
-#define NOTE(...) l = strlen(err), snprintf(err + l, cap_ - l, "%s", l ? "。" : ""), l = strlen(err), snprintf(err + l, cap_ - l, __VA_ARGS__)
-  if (s.err) snprintf(err, cap_, "メモリーが足りません");
+#define NOTE(...) l = strlen(err), snprintf(err + l, cap_ - l, "%s", l ? _(". ") : ""), l = strlen(err), snprintf(err + l, cap_ - l, __VA_ARGS__)
+  if (s.err) snprintf(err, cap_, _("Out of memory"));
   else if (made) {
-    if (hidden) { NOTE("隠してある %u 個は読み込んでいません", (unsigned)hidden); }
-    if (s.skipped) { NOTE("曲線や文字など、面でない %u 個は読み込んでいません", (unsigned)s.skipped); }
-    if (smooth) { NOTE("%u 個の細分割は適用していません", (unsigned)smooth); }
-    if (more) { NOTE("多すぎるため %d 個を省きました", more); }
+    if (hidden) { NOTE(_("Hidden objects, not read: %u"), (unsigned)hidden); }
+    if (s.skipped) { NOTE(_("Objects that are not faces, such as curves and text, not read: %u"), (unsigned)s.skipped); }
+    if (smooth) { NOTE(_("Subdivisions not applied: %u"), (unsigned)smooth); }
+    if (more) { NOTE(_("Left out because there are too many: %d"), more); }
   }
 #undef NOTE
   free(use), cats_scene_free(&s);
@@ -10755,7 +10676,7 @@ int doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap_) {
   int ok = 0, k0 = 0;
   if (cap_) *err = 0;
   if (!b) {
-    snprintf(err, cap_, "%s を開けません", path);
+    snprintf(err, cap_, _("Cannot open %s"), path);
     return 0;
   }
   if (ext_is(path, "dxf")) {
@@ -10769,7 +10690,7 @@ int doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap_) {
     }
     ok = import_dxf(d->f[sketch].sk, s) > 0;
     doc_touch(d, sketch);
-    if (!ok) snprintf(err, cap_, "線、円、円弧、ポリラインが見つかりません");
+    if (!ok) snprintf(err, cap_, _("No lines, circles, arcs or polylines were found"));
     free(b);
     return ok;
   }
@@ -10790,14 +10711,14 @@ int doc_import(Doc *d, const char *path, int sketch, char *err, size_t cap_) {
     ok = brep_step(s, n, &m, "", -1, 1, &o, &k0) > 0;
     buf_str(&o, "ENDSEC;\n");
     ok = ok && import_step(d, o.p, err, cap_);
-    if (!ok && !*err) snprintf(err, cap_, "BRep の立体が見つかりません");
+    if (!ok && !*err) snprintf(err, cap_, _("No BRep solid was found"));
     free(o.p);
     free(b);
     return ok;
   }
   if (mesh_format(path, 0) >= 0) ok = import_mesh(d, path, b, n, err, cap_);
-  else snprintf(err, cap_, "読み込めるのは bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf です");
-  if (!ok && !*err) snprintf(err, cap_, "形が見つかりません");
+  else snprintf(err, cap_, _("These can be read: bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf"));
+  if (!ok && !*err) snprintf(err, cap_, _("No shape was found"));
   free(b);
   return ok;
 }

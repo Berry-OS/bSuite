@@ -34,26 +34,40 @@ typedef struct CharFmt {
   uint16_t chg;                 /* tracked change, "I" or "D" "\x1f" "author\x1f" "date"; 0 = none.
                                            "B": an insertion that someone else deleted, with "\x1f" "author\x1f" "date" of the insertion behind it */
   int16_t sp;                         /* letter spacing, twips */
+  uint16_t bdr, pad;                  /* border around the text, edge_get() */
   uint16_t sc, kern;                  /* width of the letters in percent, 0 = 100; pairs are kerned from this size on, half points, 0 = never */
 } CharFmt;
-enum { CF_B = 1, CF_I = 2, CF_U = 4, CF_S = 8, CF_VA = 16, CF_FONT = 32, CF_SIZE = 64, CF_COLOR = 128, CF_HILITE = 256, CF_LINK = 512, CF_CMT = 1024, CF_SP = 2048, CF_SC = 4096, CF_KERN = 8192,
-       CF_LOOK = 511 | CF_SP | CF_SC | CF_KERN
+enum { CF_B = 1, CF_I = 2, CF_U = 4, CF_S = 8, CF_VA = 16, CF_FONT = 32, CF_SIZE = 64, CF_COLOR = 128, CF_HILITE = 256, CF_LINK = 512, CF_CMT = 1024, CF_SP = 2048, CF_SC = 4096, CF_KERN = 8192, CF_BDR = 16384,
+       CF_LOOK = 511 | CF_SP | CF_SC | CF_KERN | CF_BDR
      };                 /* everything a style defines */
 
 enum { AL_LEFT, AL_CENTER, AL_RIGHT, AL_JUSTIFY };
 enum { LS_NONE, LS_BULLET, LS_NUMBER };
 enum { TAB_LEFT, TAB_CENTER, TAB_RIGHT };
-#define MAX_TABS 8
+#define MAX_TABS 12
 typedef struct {
   int32_t pos;
   uint8_t kind, leader, pad[2];
 } TabStop;
+/* Borders of paragraphs and cells are interned like the character formats: 0 = not given, others edge_get(). */
+enum { ED_NONE, ED_SINGLE, ED_DOUBLE, ED_TRIPLE, ED_DOTTED, ED_DASHED, ED_DASHGAP, ED_DOTDASH, ED_DOTDOT, ED_THINTHICK, ED_THICKTHIN, ED_KINDS };
+typedef struct Edge {
+  uint32_t color;
+  uint8_t kind, sz, space, pad;       /* sz: 1/8 pt; space: pt between the text and the border */
+} Edge;
+int edge_id(const Edge *e);
+const Edge *edge_get(int id);
+float edge_width(const Edge *e);      /* the room it takes, points; a double line is three times as wide as each line of it */
+enum { EG_TOP, EG_LEFT, EG_BOTTOM, EG_RIGHT, EG_INH, EG_INV };        /* the last two: between rows or paragraphs, between columns */
 typedef struct ParaFmt {
   int32_t left, first, right, before, after;
   int32_t line;                       /* LINE_AUTO: 1/240 of single spacing, else twips */
   uint16_t num;                       /* list instance: paragraphs sharing it count together */
   uint16_t lab;                       /* interned look of the number, see label_make(); 0 = the built-in one */
   uint8_t style, align, list, lvl, pgbrk, keep, ntab, rule, ctx, nosnap, noauto, split;   /* split: one line of the paragraph may stand alone on a page; ctx: no space between paragraphs of the same style; nosnap: not on the line grid; noauto: no space between Japanese and Latin */
+  uint8_t nokin, frame;               /* nokin: 1 a line may begin and end with any mark, 2 no mark stands in the margin; frame: the paragraph takes no room, what follows begins beside it */
+  uint16_t edge[5];                   /* borders: EG_TOP to EG_RIGHT, then between paragraphs of the same kind */
+  uint32_t shd;                       /* shading, 0xRRGGBB + 1; 0 = none */
   TabStop tab[MAX_TABS];
 } ParaFmt;
 enum { LINE_AUTO, LINE_LEAST, LINE_EXACT };
@@ -132,6 +146,11 @@ typedef struct Para {
 typedef struct {
   uint8_t cs, rs;
   uint32_t shade;
+  uint16_t edge[4];                   /* borders of its own, 0 = those of the table */
+  int16_t rh;                         /* height the row is given, twips, the same in each cell of it: at least so much, negative = exactly */
+  uint8_t whole;                      /* the row is not divided between pages, the same in each cell of it */
+  uint8_t valign, pads;               /* valign: 0 top 1 middle 2 bottom; pads: which of pad[] count, a bit for each */
+  int16_t pad[4];
 } Cell;   /* cs 0: covered by a merged cell */
 #define MAX_TCOLS 63
 #define MAX_TROWS 4000
@@ -140,6 +159,8 @@ typedef struct Table {
   int colw[MAX_TCOLS];
   uint8_t borders, header;
   int16_t pad[4], ind;                /* space inside the cells: top, left, bottom, right; shift of the whole table */
+  uint8_t align;                      /* AL_CENTER, AL_RIGHT: place of the whole table */
+  uint16_t edge[6];                   /* with borders set: EG_TOP...; all 0 = thin black lines everywhere */
   Cell *c;
 } Table;
 #define CELL(t, r, k) ((t)->c[(r) * (t)->cols + (k)])
@@ -149,9 +170,9 @@ typedef struct {
 } Pos;       /* paragraph, offset */
 #define CLAMP(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 typedef struct {
-  int w, h, l, r, t, b, cols, gap, sep, grid, outdent, cspace, tab, hd, fd, press, bal, addsp, hh, first;
+  int w, h, l, r, t, b, cols, gap, sep, grid, outdent, cspace, tab, hd, fd, press, bal, addsp, hh, first, brkmark;
   uint8_t noea;                  /* no font is given for Japanese text: such letters do not make lines higher */
-} PageSetup;   /* twips; columns, space and line between them; pitch of the line grid (0 = none); tables stick out by the cell margin (before Word 2013); cspace: 1/4096 pt added to each letter by the character grid; tab: distance of the default tab stops, 0 = 720; hd, fd: header and footer from the edge, 0 = 720; press: punctuation may be squeezed to fill a line; bal: a space next to Japanese text is half an em wide; addsp: the space after a paragraph and before the next are added up, otherwise the larger one counts; hh: height of the header, it pushes the text down where the margin is too small; first: the first page has neither header nor footer */
+} PageSetup;   /* twips; columns, space and line between them; pitch of the line grid (0 = none); tables stick out by the cell margin (before Word 2013); cspace: 1/4096 pt added to each letter by the character grid; tab: distance of the default tab stops, 0 = 720; hd, fd: header and footer from the edge, 0 = 720; press: punctuation may be squeezed to fill a line; bal: a space next to Japanese text is half an em wide; addsp: the space after a paragraph and before the next are added up, otherwise the larger one counts; hh: height of the header, it pushes the text down where the margin is too small; brkmark: the end of a paragraph goes to the next page with the page break before it; first: the first page has neither header nor footer */
 int page_colw(const PageSetup *g);                    /* width of the text or of one column */
 typedef struct State {
   Para **p;
@@ -162,6 +183,7 @@ typedef struct State {
   PageSetup pg;
   int title, hdr, ftr;                /* interned; {page} {pages} {title} {date} in hdr / ftr */
   uint8_t hal, fal;
+  int hbox[2][2];                     /* header, footer; for all pages, for the first with pg.first: shape_get() ids of documents that replace hdr, ftr; 0 = none */
   uint32_t hfmt, ffmt;                /* fmt_id() + 1 of header and footer as the file has them, 0 = the usual small grey */
   Pos car, anc;
   unsigned rev;
@@ -302,7 +324,7 @@ void *xrealloc(void *p, size_t n);
 typedef struct PLine {
   int a, b;                           /* characters [a, b) */
   float x, w, avail;                  /* start from the text margin, natural width, room */
-  float asc, h;                       /* baseline from the top, height */
+  float asc, h, over;                 /* baseline from the top, height; so much of it may hang below the last line of a page */
   int gaps;                           /* places that take the justification space */
   float add, gap, wide, sqz;          /* space at each of them; factors for the space between scripts and for U+3000 or Latin spaces; squeeze of a punctuation mark, 1 = all of its half */
   int half;                           /* or this many marks, from the start, lose their half */
@@ -326,6 +348,14 @@ typedef struct VBox {
   uint32_t shade;
   int borders;
 } VBox;
+/* A border (vert: it runs down) or, with edge 0, a shaded area of a paragraph. */
+typedef struct VDeco {
+  int page;
+  float x, y, w, h;                   /* a border: its middle in x (vert) or its upper side, the length is w or h */
+  uint32_t shade;
+  uint16_t edge;
+  uint8_t vert;
+} VDeco;
 typedef struct VNote {
   int page, id, no;
   float x, y, h;
@@ -341,6 +371,8 @@ struct Layout {
   int nv, cv;
   VBox *b;
   int nb, cb;
+  VDeco *dc;
+  int ndc, cdc;
   VNote *nt;
   int nnt, cnt;
   int npages;
@@ -351,9 +383,16 @@ struct Layout {
   float mt0;                          /* top of the text on the first page */
   int cols;
   float cw, gap;            /* columns: width and space */
+  float end;                          /* where the text ends on the last page */
+  struct Doc **hf;                    /* headers and footers with page numbers filled in, see hf_doc() */
+  int nhf;
 };
+/* The header or footer (foot) of a page as a laid out document in the coordinates of the page, NULL: none, or only a line of text, see hf_place(). */
+struct Doc *hf_doc(Doc *d, int foot, int page);
 /* Text, format, size and place of a header or footer (foot) on a page; 0: none there. */
 int hf_place(Doc *d, const Layout *L, int foot, int page, char *s, size_t cap, CharFmt *f, float *pt, float *x, float *y);
+/* Hands out the rectangles a border is made of. */
+void deco_rects(const VDeco *v, void (*rc)(void *u, float x, float y, float w, float h, uint32_t rgb), void *u);
 CharFmt label_fmt(const Para *p);                    /* of the number or bullet in front of the paragraph */
 float shape_top(const Shape *s);                       /* where the text of a box begins, from its upper edge; after doc_layout() */
 Layout *doc_layout(Doc *d);                            /* up to date layout, owned by the document */

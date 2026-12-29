@@ -3,10 +3,15 @@ APP      := bIllust
 BUNDLE_ID ?= org.berryos.billust
 B        := build
 UI       := ../luna-ui
+# Languages: the texts are English in the source and translated by lang.csv
+.DEFAULT_GOAL := native
+LANG_CSV := $(wildcard lang.csv)
+LANG_OUT := build/lang.h
+include $(UI)/lang/lang.mk
 PLATFORM := $(UI)/examples/platform
 ENG      := doc.c draw.c file.c
 SRC      := app.c $(ENG)
-DEP      := $(SRC) il.h $(wildcard ../common/*.h $(UI)/*.h)
+DEP      := $(SRC) il.h $(LANG_HEADER) $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers
@@ -27,12 +32,12 @@ endif
 MAC := $(B)/macos/$(APP).app/Contents
 macos: $(MAC)/MacOS/$(APP)
 MACOBJ := $(SRC:%.c=$(B)/macos/%.o)
-$(B)/macos/app.o: app.c il.h $(wildcard ../common/*.h $(UI)/*.h)
+$(B)/macos/app.o: app.c il.h $(LANG_HEADER) $(wildcard ../common/*.h $(UI)/*.h)
 	@mkdir -p $(@D)
-	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -I$(UI) -x objective-c -c $< -o $@
+	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION $(LANG_FLAGS) -I$(UI) -x objective-c -c $< -o $@
 $(B)/macos/%.o: %.c il.h $(wildcard ../common/*.h)
 	@mkdir -p $(@D)
-	xcrun clang $(CFLAGS) -I$(UI) -c $< -o $@
+	xcrun clang $(CFLAGS) $(LANG_FLAGS) -I$(UI) -c $< -o $@
 $(MAC)/MacOS/$(APP): $(MACOBJ)
 	@mkdir -p $(MAC)/MacOS $(MAC)/Resources/fonts
 	@$(PLIST) $(PLATFORM)/macos/Info.plist > $(MAC)/Info.plist
@@ -47,7 +52,7 @@ linux: $(B)/linux/billust
 $(B)/linux/billust: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -55,7 +60,7 @@ windows: $(B)/windows/billust.exe
 $(B)/windows/billust.exe: $(DEP)
 	@mkdir -p $(B)/windows/fonts
 	@cp $(FONTS) $(B)/windows/fonts/
-	$(WINDOWS_CC) $(CFLAGS) -I$(UI) $(SRC) -o $@ -mwindows -Wl,--subsystem,windows -static -lopengl32 -lgdi32 -luser32 -limm32 -lshell32 -lcomdlg32
+	$(WINDOWS_CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $(SRC) -o $@ -mwindows -Wl,--subsystem,windows -static -lopengl32 -lgdi32 -luser32 -limm32 -lshell32 -lcomdlg32
 
 # Web (Emscripten). Browsers lend no font files, so BIZ UDPGothic and BIZ UDPMincho (SIL Open Font
 # License) are fetched once at build time; the builds next door are asked first.
@@ -71,7 +76,7 @@ $(WEB)/$(notdir $(CURDIR)).html: $(DEP) $(WEB_CJK) Makefile ../pack_web.py $(UI)
 	@cp $(FONTS) $(UI)/fonts/Inter-Regular.ttf $(B)/webfs/fonts/
 	@cp $(B)/BIZUDPGothic-Regular.ttf $(B)/webfs/fonts/CJK-Regular.ttf
 	@cp $(B)/BIZUDPMincho-Regular.ttf $(B)/webfs/fonts/BIZUDPMincho-Regular.ttf
-	$(EMCC) $(CFLAGS) -I$(UI) $(SRC) -o $(WEB)/billust.js -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB \
+	$(EMCC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $(SRC) -o $(WEB)/billust.js -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB \
 		-sEXPORTED_FUNCTIONS=_main,_malloc,_free -sEXPORTED_RUNTIME_METHODS=FS --preload-file $(B)/webfs@/
 	@sed -e 's/luna-example/billust/' -e 's/Luna UI/$(APP)/' $(UI)/examples/index.html > $(WEB)/index.html
 	python3 ../pack_web.py $@
@@ -80,7 +85,7 @@ web-run: web
 
 # iOS
 IOS_MIN ?= 13.0
-IOS_FLAGS = $(OPT) -std=gnu11 -DGLES_SILENCE_DEPRECATION -I$(UI) -x objective-c $(SRC) -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework OpenGLES -framework CoreText
+IOS_FLAGS = $(OPT) -std=gnu11 -DGLES_SILENCE_DEPRECATION $(LANG_FLAGS) -I$(UI) -x objective-c $(SRC) -framework UIKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -framework OpenGLES -framework CoreText
 ios ios-sim: $(DEP)
 	@mkdir -p $(B)/$@/$(APP).app/fonts
 	@$(PLIST) $(PLATFORM)/ios/Info.plist > $(B)/$@/$(APP).app/Info.plist
@@ -97,7 +102,7 @@ android: $(DEP)
 	@test -n "$(ANDROID_NDK_ROOT)" -a -n "$(ANDROID_SDK_ROOT)" || { echo 'set ANDROID_SDK_ROOT and ANDROID_NDK_ROOT'; exit 1; }
 	@mkdir -p $(AND)/assets/fonts
 	@cp $(FONTS) $(AND)/assets/fonts/
-	$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(ANDROID_HOST)/bin/aarch64-linux-android$(ANDROID_API)-clang $(OPT) -std=gnu11 -fPIC -shared -I$(UI) $(SRC) \
+	$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(ANDROID_HOST)/bin/aarch64-linux-android$(ANDROID_API)-clang $(OPT) -std=gnu11 -fPIC -shared $(LANG_FLAGS) -I$(UI) $(SRC) \
 		-o $(AND)/libluna-example.so -landroid -lEGL -lGLESv3 -ldl -llog -lm
 	@cp $(PLATFORM)/android/AndroidManifest.xml $(AND)/
 	@sed 's|--manifest|-A "$(abspath $(AND)/assets)" --manifest|' $(PLATFORM)/android/build-apk.sh > $(AND)/build-apk.sh

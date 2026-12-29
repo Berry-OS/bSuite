@@ -9,6 +9,11 @@
 #define _GNU_SOURCE
 #endif
 #include "pre.h"
+#include "../common/tr.h"
+static const char *as_written(const char *s) {
+  return s;
+}
+const char *(*text_tr)(const char *) = as_written;
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -848,21 +853,21 @@ void path_stroke(const Path *p, float w, int dash, Path *out) {
 
 /* ── presets ───────────────────────────────────────────────────────── */
 #define PRESETS(X) \
-    X(rect, "四角形", 0, 0,0,0,0, 'b') X(roundRect, "角丸四角形", 1, 16667,0,0,0, 'b') X(ellipse, "楕円", 0, 0,0,0,0, 'b') X(triangle, "三角形", 1, 50000,0,0,0, 'b') X(rtTriangle, "直角三角形", 0, 0,0,0,0, 'b') \
-    X(parallelogram, "平行四辺形", 1, 25000,0,0,0, 'b') X(trapezoid, "台形", 1, 25000,0,0,0, 'b') X(diamond, "ひし形", 0, 0,0,0,0, 'b') X(pentagon, "五角形", 0, 0,0,0,0, 'b') X(hexagon, "六角形", 1, 25000,0,0,0, 'b') X(octagon, "八角形", 1, 29289,0,0,0, 'b') \
-    X(plus, "十字形", 1, 25000,0,0,0, 'b') X(snip1Rect, "1 つの角を切り取った四角形", 1, 16667,0,0,0, 'b') X(snip2SameRect, "上の角を切り取った四角形", 1, 16667,0,0,0, 'b') X(round1Rect, "1 つの角を丸めた四角形", 1, 16667,0,0,0, 'b') X(round2SameRect, "上の角を丸めた四角形", 1, 16667,0,0,0, 'b') X(round2DiagRect, "対角を丸めた四角形", 1, 16667,0,0,0, 'b') \
-    X(donut, "ドーナツ", 1, 25000,0,0,0, 'b') X(frame, "フレーム", 1, 12500,0,0,0, 'b') X(can, "円柱", 1, 25000,0,0,0, 'b') X(cube, "立方体", 1, 25000,0,0,0, 'b') X(pie, "パイ", 2, 0,16200000,0,0, 'b') X(chord, "弦", 2, 2700000,16200000,0,0, 'b') X(blockArc, "アーチ", 3, 10800000,0,25000,0, 'b') \
-    X(teardrop, "涙形", 0, 0,0,0,0, 'b') X(foldedCorner, "メモ", 1, 16667,0,0,0, 'b') X(heart, "ハート", 0, 0,0,0,0, 'b') X(lightningBolt, "稲妻", 0, 0,0,0,0, 'b') X(sun, "太陽", 1, 25000,0,0,0, 'b') X(moon, "月", 1, 50000,0,0,0, 'b') X(cloud, "雲", 0, 0,0,0,0, 'b') X(smileyFace, "スマイル", 0, 0,0,0,0, 'b') X(noSmoking, "禁止", 1, 18750,0,0,0, 'b') X(wave, "波", 1, 12500,0,0,0, 'b') \
-    X(rightArrow, "右矢印", 2, 50000,50000,0,0, 'a') X(leftArrow, "左矢印", 2, 50000,50000,0,0, 'a') X(upArrow, "上矢印", 2, 50000,50000,0,0, 'a') X(downArrow, "下矢印", 2, 50000,50000,0,0, 'a') X(leftRightArrow, "左右矢印", 2, 50000,50000,0,0, 'a') X(upDownArrow, "上下矢印", 2, 50000,50000,0,0, 'a') X(quadArrow, "四方向矢印", 3, 22500,22500,22500,0, 'a') \
-    X(notchedRightArrow, "V 字形矢印", 2, 50000,50000,0,0, 'a') X(stripedRightArrow, "ストライプ矢印", 2, 50000,50000,0,0, 'a') X(homePlate, "五角形の矢印", 1, 50000,0,0,0, 'a') X(chevron, "山形", 1, 50000,0,0,0, 'a') X(bentUpArrow, "屈折矢印", 3, 25000,25000,25000,0, 'a') \
-    X(flowChartProcess, "処理", 0, 0,0,0,0, 'f') X(flowChartAlternateProcess, "代替処理", 0, 0,0,0,0, 'f') X(flowChartDecision, "判断", 0, 0,0,0,0, 'f') X(flowChartInputOutput, "データ", 0, 0,0,0,0, 'f') X(flowChartPredefinedProcess, "定義済み処理", 0, 0,0,0,0, 'f') X(flowChartInternalStorage, "内部記憶", 0, 0,0,0,0, 'f') X(flowChartDocument, "書類", 0, 0,0,0,0, 'f') \
-    X(flowChartTerminator, "端子", 0, 0,0,0,0, 'f') X(flowChartPreparation, "準備", 0, 0,0,0,0, 'f') X(flowChartManualInput, "手操作入力", 0, 0,0,0,0, 'f') X(flowChartManualOperation, "手作業", 0, 0,0,0,0, 'f') X(flowChartConnector, "結合子", 0, 0,0,0,0, 'f') X(flowChartOffpageConnector, "他ページ結合子", 0, 0,0,0,0, 'f') X(flowChartMagneticDisk, "磁気ディスク", 0, 0,0,0,0, 'f') X(flowChartDelay, "論理積ゲート", 0, 0,0,0,0, 'f') \
-    X(flowChartExtract, "抜き出し", 0, 0,0,0,0, 'f') X(flowChartMerge, "組合せ", 0, 0,0,0,0, 'f') X(flowChartOr, "論理和", 0, 0,0,0,0, 'f') X(flowChartSummingJunction, "和接合", 0, 0,0,0,0, 'f') \
-    X(star4, "星 4", 1, 12500,0,0,0, 's') X(star5, "星 5", 1, 19098,0,0,0, 's') X(star6, "星 6", 1, 28868,0,0,0, 's') X(star8, "星 8", 1, 37500,0,0,0, 's') X(star12, "星 12", 1, 37500,0,0,0, 's') X(star16, "星 16", 1, 37500,0,0,0, 's') X(star24, "星 24", 1, 37500,0,0,0, 's') X(irregularSeal1, "爆発", 0, 0,0,0,0, 's') \
-    X(wedgeRectCallout, "四角形の吹き出し", 2, -20833,62500,0,0, 'c') X(wedgeRoundRectCallout, "角丸の吹き出し", 3, -20833,62500,16667,0, 'c') X(wedgeEllipseCallout, "円形の吹き出し", 2, -20833,62500,0,0, 'c') X(cloudCallout, "雲形の吹き出し", 2, -20833,62500,0,0, 'c') \
-    X(leftBracket, "左大かっこ", 1, 8333,0,0,0, 'm') X(rightBracket, "右大かっこ", 1, 8333,0,0,0, 'm') X(leftBrace, "左中かっこ", 2, 8333,50000,0,0, 'm') X(rightBrace, "右中かっこ", 2, 8333,50000,0,0, 'm') X(bracketPair, "大かっこ", 1, 16667,0,0,0, 'm') X(bracePair, "中かっこ", 1, 8333,0,0,0, 'm') \
-    X(mathPlus, "加算", 1, 23520,0,0,0, 'm') X(mathMinus, "減算", 1, 23520,0,0,0, 'm') X(mathMultiply, "乗算", 1, 23520,0,0,0, 'm') X(mathDivide, "除算", 0, 0,0,0,0, 'm') X(mathEqual, "等号", 2, 23520,11760,0,0, 'm') X(arc, "円弧", 2, 16200000,0,0,0, 'm') \
-    X(line, "線", 0, 0,0,0,0, 'l') X(straightConnector1, "直線コネクタ", 0, 0,0,0,0, 'l') X(bentConnector3, "カギ線コネクタ", 1, 50000,0,0,0, 'l') X(curvedConnector3, "曲線コネクタ", 1, 50000,0,0,0, 'l')
+    X(rect, "Rectangle", 0, 0,0,0,0, 'b') X(roundRect, "Rounded rectangle", 1, 16667,0,0,0, 'b') X(ellipse, "Ellipse", 0, 0,0,0,0, 'b') X(triangle, "Triangle", 1, 50000,0,0,0, 'b') X(rtTriangle, "Right triangle", 0, 0,0,0,0, 'b') \
+    X(parallelogram, "Parallelogram", 1, 25000,0,0,0, 'b') X(trapezoid, "Trapezoid", 1, 25000,0,0,0, 'b') X(diamond, "Diamond", 0, 0,0,0,0, 'b') X(pentagon, "Pentagon", 0, 0,0,0,0, 'b') X(hexagon, "Hexagon", 1, 25000,0,0,0, 'b') X(octagon, "Octagon", 1, 29289,0,0,0, 'b') \
+    X(plus, "Cross", 1, 25000,0,0,0, 'b') X(snip1Rect, "Rectangle with one cut corner", 1, 16667,0,0,0, 'b') X(snip2SameRect, "Rectangle with cut top corners", 1, 16667,0,0,0, 'b') X(round1Rect, "Rectangle with one round corner", 1, 16667,0,0,0, 'b') X(round2SameRect, "Rectangle with round top corners", 1, 16667,0,0,0, 'b') X(round2DiagRect, "Rectangle with round opposite corners", 1, 16667,0,0,0, 'b') \
+    X(donut, "Doughnut", 1, 25000,0,0,0, 'b') X(frame, "Frame shape", 1, 12500,0,0,0, 'b') X(can, "Cylinder", 1, 25000,0,0,0, 'b') X(cube, "Cube", 1, 25000,0,0,0, 'b') X(pie, "Pie slice", 2, 0,16200000,0,0, 'b') X(chord, "Chord", 2, 2700000,16200000,0,0, 'b') X(blockArc, "Block arc", 3, 10800000,0,25000,0, 'b') \
+    X(teardrop, "Teardrop", 0, 0,0,0,0, 'b') X(foldedCorner, "Note", 1, 16667,0,0,0, 'b') X(heart, "Heart", 0, 0,0,0,0, 'b') X(lightningBolt, "Lightning", 0, 0,0,0,0, 'b') X(sun, "Sun", 1, 25000,0,0,0, 'b') X(moon, "Moon", 1, 50000,0,0,0, 'b') X(cloud, "Cloud", 0, 0,0,0,0, 'b') X(smileyFace, "Smiley", 0, 0,0,0,0, 'b') X(noSmoking, "No symbol", 1, 18750,0,0,0, 'b') X(wave, "Wave", 1, 12500,0,0,0, 'b') \
+    X(rightArrow, "Right arrow", 2, 50000,50000,0,0, 'a') X(leftArrow, "Left arrow", 2, 50000,50000,0,0, 'a') X(upArrow, "Up arrow", 2, 50000,50000,0,0, 'a') X(downArrow, "Down arrow", 2, 50000,50000,0,0, 'a') X(leftRightArrow, "Left-right arrow", 2, 50000,50000,0,0, 'a') X(upDownArrow, "Up-down arrow", 2, 50000,50000,0,0, 'a') X(quadArrow, "Four-way arrow", 3, 22500,22500,22500,0, 'a') \
+    X(notchedRightArrow, "Notched arrow", 2, 50000,50000,0,0, 'a') X(stripedRightArrow, "Striped arrow", 2, 50000,50000,0,0, 'a') X(homePlate, "Pentagon arrow", 1, 50000,0,0,0, 'a') X(chevron, "Chevron", 1, 50000,0,0,0, 'a') X(bentUpArrow, "Bent arrow", 3, 25000,25000,25000,0, 'a') \
+    X(flowChartProcess, "Process", 0, 0,0,0,0, 'f') X(flowChartAlternateProcess, "Alternate process", 0, 0,0,0,0, 'f') X(flowChartDecision, "Decision", 0, 0,0,0,0, 'f') X(flowChartInputOutput, "Data", 0, 0,0,0,0, 'f') X(flowChartPredefinedProcess, "Predefined process", 0, 0,0,0,0, 'f') X(flowChartInternalStorage, "Internal storage", 0, 0,0,0,0, 'f') X(flowChartDocument, "Paper document", 0, 0,0,0,0, 'f') \
+    X(flowChartTerminator, "Terminator", 0, 0,0,0,0, 'f') X(flowChartPreparation, "Preparation", 0, 0,0,0,0, 'f') X(flowChartManualInput, "Manual input", 0, 0,0,0,0, 'f') X(flowChartManualOperation, "Manual operation", 0, 0,0,0,0, 'f') X(flowChartConnector, "Connector", 0, 0,0,0,0, 'f') X(flowChartOffpageConnector, "Off-page connector", 0, 0,0,0,0, 'f') X(flowChartMagneticDisk, "Magnetic disk", 0, 0,0,0,0, 'f') X(flowChartDelay, "AND gate", 0, 0,0,0,0, 'f') \
+    X(flowChartExtract, "Extract", 0, 0,0,0,0, 'f') X(flowChartMerge, "Collate", 0, 0,0,0,0, 'f') X(flowChartOr, "OR gate", 0, 0,0,0,0, 'f') X(flowChartSummingJunction, "Summing junction", 0, 0,0,0,0, 'f') \
+    X(star4, "4-point star", 1, 12500,0,0,0, 's') X(star5, "5-point star", 1, 19098,0,0,0, 's') X(star6, "6-point star", 1, 28868,0,0,0, 's') X(star8, "8-point star", 1, 37500,0,0,0, 's') X(star12, "12-point star", 1, 37500,0,0,0, 's') X(star16, "16-point star", 1, 37500,0,0,0, 's') X(star24, "24-point star", 1, 37500,0,0,0, 's') X(irregularSeal1, "Explosion", 0, 0,0,0,0, 's') \
+    X(wedgeRectCallout, "Rectangular callout", 2, -20833,62500,0,0, 'c') X(wedgeRoundRectCallout, "Rounded callout", 3, -20833,62500,16667,0, 'c') X(wedgeEllipseCallout, "Oval callout", 2, -20833,62500,0,0, 'c') X(cloudCallout, "Cloud callout", 2, -20833,62500,0,0, 'c') \
+    X(leftBracket, "Left bracket", 1, 8333,0,0,0, 'm') X(rightBracket, "Right bracket", 1, 8333,0,0,0, 'm') X(leftBrace, "Left brace", 2, 8333,50000,0,0, 'm') X(rightBrace, "Right brace", 2, 8333,50000,0,0, 'm') X(bracketPair, "Brackets", 1, 16667,0,0,0, 'm') X(bracePair, "Braces", 1, 8333,0,0,0, 'm') \
+    X(mathPlus, "Plus", 1, 23520,0,0,0, 'm') X(mathMinus, "Minus", 1, 23520,0,0,0, 'm') X(mathMultiply, "Times", 1, 23520,0,0,0, 'm') X(mathDivide, "Divide", 0, 0,0,0,0, 'm') X(mathEqual, "Equals", 2, 23520,11760,0,0, 'm') X(arc, "Arc", 2, 16200000,0,0,0, 'm') \
+    X(line, "Line", 0, 0,0,0,0, 'l') X(straightConnector1, "Straight connector", 0, 0,0,0,0, 'l') X(bentConnector3, "Elbow connector", 1, 50000,0,0,0, 'l') X(curvedConnector3, "Curved connector", 1, 50000,0,0,0, 'l')
 #define X(n, l, k, a, b, c, d, g) GE_##n,
 enum { PRESETS(X) GE_COUNT };
 #undef X
@@ -2281,8 +2286,8 @@ int shape_has_text(const Shape *s) {
   return s->kind == K_SHAPE && body_len(&s->b) > 0;
 }
 const char *shape_kind_name(const Shape *s) {
-  static const char *const p[] = { "", "タイトル", "タイトル", "サブタイトル", "テキスト", "コンテンツ", "図", "日付", "フッター", "スライド番号" };
-  return s->name ? str_get(s->name) : s->ph ? p[s->ph] : s->kind == K_PIC ? "画像" : s->kind == K_TABLE ? "表" : s->kind == K_CHART ? "グラフ" : s->path ? "フリーフォーム" : s->fill.type == FI_NONE && !s->line.on && s->geo == G_RECT ? "テキスト ボックス" : geos[s->geo].label;
+  static const char *const p[] = { "", "Title", "Title", "Subtitle", "Text", "Content", "Illustrations", "Date", "Page footer", "Slide number" };
+  return s->name ? str_get(s->name) : s->ph ? _(p[s->ph]) : s->kind == K_PIC ? _("Picture") : s->kind == K_TABLE ? _("Table") : s->kind == K_CHART ? _("Charts") : s->path ? _("Freeform") : s->fill.type == FI_NONE && !s->line.on && s->geo == G_RECT ? _("Text box") : _(geos[s->geo].label);
 }
 Slide *slide_new(Deck *d) {
   Slide *s = xalloc(sizeof *s);
@@ -2361,18 +2366,18 @@ void slide_remove(Slide *s, int i) {
 
 /* ── themes and layouts ────────────────────────────────────────────── */
 const ThemeDef themes[] = {
-  {"シンプル",   {0x1F2328, 0xFFFFFF, 0x24405C, 0xEEF1F5, 0x2B6CB0, 0xDD6B20, 0x2F9E6E, 0x7F56C5, 0xCB3A63, 0xD9A21B, 0x1F63C6, 0x7F56C5}, "Arial", "Arial", 0},
-  {"みなと",     {0x10242E, 0xFFFFFF, 0x0F4C66, 0xE3EEF2, 0x16809C, 0x3FB8AF, 0xF0B429, 0xEB7A59, 0x5C6F91, 0x8DA6A0, 0x16809C, 0x5C6F91}, "Arial", "Arial", 1},
-  {"夕焼け",     {0x2A1A14, 0xFFFDF9, 0x7A2E1D, 0xFBEFE3, 0xD9512C, 0xF2A03D, 0x9C2F5A, 0x5F8A3A, 0x2F78B7, 0x8246A0, 0xC2410C, 0x8246A0}, "Georgia", "Arial", 3},
-  {"わかば",     {0x17291D, 0xFFFFFF, 0x2C5B3F, 0xEBF4EC, 0x3F9142, 0x9DBF3B, 0x2B7A6B, 0xE3AE3F, 0xB4532A, 0x4C93A8, 0x2B7A6B, 0xB4532A}, "Arial", "Arial", 4},
-  {"夜空",       {0xF4F6FB, 0x131A2B, 0xC9D3EA, 0x212B44, 0x6D7BFF, 0x19C2B2, 0xFF7A9C, 0xFFC94A, 0x55A8FF, 0xA6E36B, 0x8FA2FF, 0xFF7A9C}, "Arial", "Arial", 2},
-  {"和紙",       {0x2B2723, 0xFBF8F1, 0x4A3F35, 0xEFE8DA, 0x9A3B3B, 0x5A6B4E, 0xC08A3E, 0x3F5C76, 0x7A5C7E, 0x8C8272, 0x3F5C76, 0x7A5C7E}, "游明朝", "游明朝", 5},
-  {"さんご",     {0x13303A, 0xFFFFFF, 0x0F5265, 0xFDF0EC, 0xF2664F, 0x2A5150, 0x3FA58A, 0xE0A458, 0xD8345F, 0x4186C0, 0x4186C0, 0xD8345F}, "Verdana", "Arial", 6},
-  {"石板",       {0x161B26, 0xFFFFFF, 0x3A4557, 0xF1F3F6, 0x5B63E0, 0x1C9CD8, 0x16A57A, 0xE8960F, 0xE04848, 0x8858DB, 0x5B63E0, 0x8858DB}, "Arial", "Arial", 7},
+  {"Simple",   {0x1F2328, 0xFFFFFF, 0x24405C, 0xEEF1F5, 0x2B6CB0, 0xDD6B20, 0x2F9E6E, 0x7F56C5, 0xCB3A63, 0xD9A21B, 0x1F63C6, 0x7F56C5}, "Arial", "Arial", 0},
+  {"Harbour",     {0x10242E, 0xFFFFFF, 0x0F4C66, 0xE3EEF2, 0x16809C, 0x3FB8AF, 0xF0B429, 0xEB7A59, 0x5C6F91, 0x8DA6A0, 0x16809C, 0x5C6F91}, "Arial", "Arial", 1},
+  {"Sunset",     {0x2A1A14, 0xFFFDF9, 0x7A2E1D, 0xFBEFE3, 0xD9512C, 0xF2A03D, 0x9C2F5A, 0x5F8A3A, 0x2F78B7, 0x8246A0, 0xC2410C, 0x8246A0}, "Georgia", "Arial", 3},
+  {"Young leaves",     {0x17291D, 0xFFFFFF, 0x2C5B3F, 0xEBF4EC, 0x3F9142, 0x9DBF3B, 0x2B7A6B, 0xE3AE3F, 0xB4532A, 0x4C93A8, 0x2B7A6B, 0xB4532A}, "Arial", "Arial", 4},
+  {"Night sky",       {0xF4F6FB, 0x131A2B, 0xC9D3EA, 0x212B44, 0x6D7BFF, 0x19C2B2, 0xFF7A9C, 0xFFC94A, 0x55A8FF, 0xA6E36B, 0x8FA2FF, 0xFF7A9C}, "Arial", "Arial", 2},
+  {"Washi paper",       {0x2B2723, 0xFBF8F1, 0x4A3F35, 0xEFE8DA, 0x9A3B3B, 0x5A6B4E, 0xC08A3E, 0x3F5C76, 0x7A5C7E, 0x8C8272, 0x3F5C76, 0x7A5C7E}, "游明朝", "游明朝", 5},
+  {"Coral",     {0x13303A, 0xFFFFFF, 0x0F5265, 0xFDF0EC, 0xF2664F, 0x2A5150, 0x3FA58A, 0xE0A458, 0xD8345F, 0x4186C0, 0x4186C0, 0xD8345F}, "Verdana", "Arial", 6},
+  {"Slate",       {0x161B26, 0xFFFFFF, 0x3A4557, 0xF1F3F6, 0x5B63E0, 0x1C9CD8, 0x16A57A, 0xE8960F, 0xE04848, 0x8858DB, 0x5B63E0, 0x8858DB}, "Arial", "Arial", 7},
 };
 const int ntheme = COUNT(themes);
 const char *const lay_type[NLAY] = { "title", "obj", "secHead", "twoObj", "twoTxTwoObj", "titleOnly", "blank", "objTx", "picTx" };
-const char *const lay_label[NLAY] = { "タイトル スライド", "タイトルとコンテンツ", "セクション見出し", "2 つのコンテンツ", "比較", "タイトルのみ", "白紙", "タイトル付きのコンテンツ", "タイトル付きの図" };
+const char *const lay_label[NLAY] = { "Title slide", "Title and content", "Section heading", "Two contents", "Comparison", "Title only", "Blank", "Content with title", "Picture with title" };
 
 static Shape ph(int type, int idx, float x, float y, float w, float h, float size, int al, int an) {
   static const float k[NLVL] = { 1, .857f, .714f, .643f, .643f };
@@ -2421,7 +2426,7 @@ static Slide *layout_make(Deck *d, int k, int style, float W, float H) {
   float X = W / 960, Y = H / 540, l = 66 * X, w = W - 132 * X, ty = 32 * Y, th = 84 * Y, by = 134 * Y, bh = 344 * Y;
   int first = k == 0, sec = k == 2, i, n0;
   Color tc = 0;
-  s->name = str_id(lay_label[k]);
+  s->name = str_id(_(lay_label[k]));
   s->type = str_id(lay_type[k]);
   if (style == 1) {
     if (first || sec) {
@@ -4117,22 +4122,22 @@ Deck *deck_sample(void) {
   free(d->s.lay);
   make_layouts(d, 1);
   theme_set(d, 1);
-  smp(d, 0, "オーロラを見に行こう", "しくみ・時期・撮り方の小さなガイド", "あいさつと自己紹介。写真を 1 枚見せてから始める。");
-  s = smp(d, 1, "今日の内容", "オーロラのしくみ\n\t太陽風と地球の磁場\n\t色のちがいが生まれる理由\nいつ、どこで見られるか\n写真に残すコツ\n安全とマナー", "全体で 15 分。質問は最後にまとめて受ける。");
+  smp(d, 0, _("Let's go and see the aurora"), _("A small guide to how it works, when to go and how to photograph it"), _("Say hello and introduce yourself. Show one photo before you begin."));
+  s = smp(d, 1, _("Today"), _("How the aurora works\n\tSolar wind and the magnetic field of the earth\n\tWhy it has different colours\nWhere and when to see it\nTips for photographs\nSafety and manners"), _("15 minutes in all. Questions at the end."));
   s->tr.type = TR_PUSH;
   d->sel[0] = s->s[1].id;
   d->nsel = 1;
   ed_anim(d, AN_ENTR, FX_FADE, 1);
-  s = smp(d, 5, "太陽から夜空まで", NULL, "左から順に説明。図形はクリックで 1 つずつ出る。");
+  s = smp(d, 5, _("From the sun to the night sky"), NULL, _("Explain from left to right. The shapes appear one by one with clicks."));
   {
-    static const char *const t[4] = { "太陽風", "地球の磁場", "大気と衝突", "発光!" };
+    static const char *const t[4] = { "Solar wind", "Magnetic field", "Hits the air", "Light!" };
     static const int c[4] = { TC_A4, TC_A1, TC_A5, TC_A2 };
     for (i = 0; i < 4; i++) {
       a = shape_make(K_SHAPE, i == 3 ? geo_find("star8") : G_ROUND, 73 + (float)i * 211, 205, 170, i == 3 ? 150 : 120);
       if (i == 3) a.y -= 15;
       a.fill = solid(TC(c[i]));
       a.sh.on = 1;
-      shape_label(&a, t[i]);
+      shape_label(&a, _(t[i]));
       a.b.lv[0].f.b = T_ON;
       a.b.lv[0].f.size = 220;
       p[i] = slide_add(d, s, &a);
@@ -4152,7 +4157,7 @@ Deck *deck_sample(void) {
     slide_glue(s);
     a = shape_make(K_SHAPE, G_RECT, 73, 390, 814, 44);
     a.fill = solid(C_NONE);
-    shape_label(&a, "酸素は緑と赤、窒素は青と紫に光ります。");
+    shape_label(&a, _("Oxygen glows green and red, nitrogen blue and purple."));
     ink(&a, TC(TC_DK1));
     a.b.lv[0].f.size = 220;
     slide_add(d, s, &a);
@@ -4162,36 +4167,36 @@ Deck *deck_sample(void) {
       s->an[s->na++] = q;
     }
   }
-  s = smp(d, 5, "晴れた夜の日数 (月平均)", NULL, "9 月と 3 月が狙い目。");
+  s = smp(d, 5, _("Clear nights (monthly average)"), NULL, _("September and March are the best months."));
   {
-    static const char *const m[] = { "9月", "10月", "11月", "12月", "1月", "2月", "3月" }, *const n[] = { "トロムソ", "フェアバンクス", "イエローナイフ" };
+    static const char *const m[] = { "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar" }, *const n[] = { "Tromsø", "Fairbanks", "Yellowknife" };
     static const double v[] = { 6, 8, 7, 7, 7, 9, 11, 9, 10, 9, 9, 11, 12, 13, 8, 11, 8, 10, 12, 13, 14 };
     Chart *c = chart_new(CH_COL, 3, 7);
-    for (i = 0; i < 3; i++) c->sname[i] = str_id(n[i]);
-    for (i = 0; i < 7; i++) c->cname[i] = str_id(m[i]);
+    for (i = 0; i < 3; i++) c->sname[i] = str_id(_(n[i]));
+    for (i = 0; i < 7; i++) c->cname[i] = str_id(_(m[i]));
     memcpy(c->v, v, sizeof v);
     a = shape_make(K_CHART, G_RECT, 66, 134, 828, 344);
     a.fill = solid(C_NONE);
     a.ch = c;
     slide_add(d, s, &a);
   }
-  s = smp(d, 5, "撮影の設定", NULL, "三脚は必須。手袋も忘れずに。");
+  s = smp(d, 5, _("Camera settings"), NULL, _("You need a tripod. Do not forget gloves."));
   {
-    static const char *const t[] = { "場面", "絞り", "シャッター", "ISO", "うすい光", "F2.8", "15 秒", "3200", "ふつう", "F2.8", "8 秒", "1600", "明るく速い", "F2.8", "2 秒", "1600", "月明かり", "F4", "8 秒", "800" };
+    static const char *const t[] = { "Situation", "Aperture", "Shutter", "ISO", "Faint light", "F2.8", "15 seconds", "3200", "Usual", "F2.8", "8 seconds", "1600", "Bright and fast", "F2.8", "2 seconds", "1600", "Moonlight", "F4", "8 seconds", "800" };
     a = shape_make(K_TABLE, G_RECT, 73, 150, 814, 250);
     a.fill = solid(C_NONE);
     a.tb = table_new(5, 4, 814, 50);
-    for (i = 0; i < 20; i++) body_set(&a.tb->c[i].b, t[i]);
+    for (i = 0; i < 20; i++) body_set(&a.tb->c[i].b, _(t[i]));
     slide_add(d, s, &a);
   }
-  s = smp(d, 3, "安全とマナー", "真夜中は −20℃ 以下\n\t重ね着と予備の電池\n凍った道は運転をひかえる\n私有地に入らない", "最後に質問を受ける。");
-  body_set(&s->s[2].b, "ライトは赤色で足元だけ\nフラッシュは使わない\nごみは持ち帰る");
+  s = smp(d, 3, _("Safety and manners"), _("Below −20 °C at midnight\n\tWear layers and carry spare batteries\nAvoid driving on icy roads\nStay off private land"), _("Take questions at the end."));
+  body_set(&s->s[2].b, _("Red light only, pointed at your feet\nNo flash\nTake your rubbish home"));
   s->tr.type = TR_WIPE;
   s->tr.dir = DIR_R;
-  s = smp(d, 2, "空を見上げてみよう", "ありがとうございました", "");
+  s = smp(d, 2, _("Look up at the sky"), _("Thank you"), "");
   s->tr.type = TR_ZOOM;
-  ed_footer(d, 1, 0, "オーロラ入門", 1);
-  d->s.title = str_id("オーロラを見に行こう");
+  ed_footer(d, 1, 0, _("Aurora for beginners"), 1);
+  d->s.title = str_id(_("Let's go and see the aurora"));
   d->s.cur = 0;
   sel_clear(d);
   while (d->nundo) st_free(&d->undo[--d->nundo]);
@@ -5473,7 +5478,7 @@ static void draw_shadow(Dev *d, const State *st, const Slide *sl, const Shape *s
   free(t.px);
 }
 static void prompt(Dev *d, const State *st, const Shape *s) {
-  static const char *const t[PH_COUNT] = { "", "タイトルを入力", "タイトルを入力", "サブタイトルを入力", "テキストを入力", "テキストを入力", "図を挿入", "日付", "フッター", "番号" };
+  static const char *const t[PH_COUNT] = { "", "Enter a title", "Enter a title", "Enter a subtitle", "Enter text", "Enter text", "Insert a picture", "Date", "Page footer", "No." };
   Shape q = *s;
   TBox b;
   Path p = {0}, z = {0};
@@ -5486,7 +5491,7 @@ static void prompt(Dev *d, const State *st, const Shape *s) {
   path_free(&z);
   if (draw_editing == s->id) return;
   q.b = body_dup(&s->b);
-  body_set(&q.b, t[s->ph]);
+  body_set(&q.b, _(t[s->ph]));
   for (i = 0; i < NLVL; i++) {
     uint32_t c = color_rgb(&st->th, q.b.lv[i].f.color), bg = color_rgb(&st->th, TC(TC_LT1)), v = 0;
     for (int j = 0; j < 24; j += 8) v |= (((c >> j & 255) * 11 + 128u * 9 + (bg >> j & 255) * 0) / 20) << j;
@@ -5603,7 +5608,7 @@ uint8_t *slide_pixels(const State *st, int i, int w, int h, int flags) {
 #define EMU 12700.
 void lose(Deck *d, const char *w) {
   size_t n = strlen(d->lost);
-  if (!strstr(d->lost, w) && n + strlen(w) + 4 < sizeof d->lost) snprintf(d->lost + n, sizeof d->lost - n, "%s%s", n ? "、" : "", w);
+  if (!strstr(d->lost, w) && n + strlen(w) + 4 < sizeof d->lost) snprintf(d->lost + n, sizeof d->lost - n, "%s%s", n ? _(", ") : "", w);
 }
 
 /* ── reading: parts and relations ──────────────────────────────────── */
@@ -5806,7 +5811,7 @@ static int rd_image(Rd *r, const char *id) {
   p = zip_get(&r->z, q->to, &n);
   k = p ? image_add(p, n) : 0;
   free(p);
-  if (!k) lose(r->d, "対応していない形式の画像 (EMF、SVG など)");
+  if (!k) lose(r->d, _("pictures in unknown formats (EMF, SVG and others)"));
   return k;
 }
 static Fill none(void) {
@@ -5839,7 +5844,7 @@ static int rd_fill(Rd *r, const Node *p, Fill *f) {                             
       *f = none();
       f->type = FI_SOLID;
       f->c[0] = rd_color(r, xn(n, "bgClr"), &f->al[0]);
-      lose(r->d, "塗りつぶしの模様");
+      lose(r->d, _("fill patterns"));
       return 1;
     }
     if (is(n, "gradFill")) {
@@ -5912,7 +5917,7 @@ static void rd_line(Rd *r, const Node *n, Line *l) {
 static void rd_shadow(Rd *r, const Node *sp, Shadow *s, int theme) {
   const Node *e = xn(sp, "effectLst"), *n;
   if (!e) {
-    if (!theme && xn(sp, "effectDag")) lose(r->d, "図形の効果");
+    if (!theme && xn(sp, "effectDag")) lose(r->d, _("shape effects"));
     return;
   }
   s->on = 0;
@@ -5923,8 +5928,8 @@ static void rd_shadow(Rd *r, const Node *sp, Shadow *s, int theme) {
       s->dist = len_pt(n, "dist", 0);
       s->dir = (float)xf(n, "dir", 0) / 60000;
     }
-    else if (!theme) lose(r->d, "光彩・反射などの効果");
-  if (!theme && xn(sp, "scene3d/camera") && xn(sp, "sp3d/bevelT")) lose(r->d, "3-D 効果");
+    else if (!theme) lose(r->d, _("effects such as glow and reflection"));
+  if (!theme && xn(sp, "scene3d/camera") && xn(sp, "sp3d/bevelT")) lose(r->d, _("3-D effects"));
 }
 
 /* ── reading: text ─────────────────────────────────────────────────── */
@@ -6121,7 +6126,7 @@ static void rd_paras(Rd *r, const Node *tx, Body *b) {
           add_run(r, &p, f.fld ? "\xEF\xBF\xBC" : xn(k, "t") ? xn(k, "t")->text : "", f);
         }
         else if (is(k, "endParaRPr")) rd_rpr(r, k, &ef, 0);
-        else if (is(k, "AlternateContent") || is(k, "m")) lose(r->d, "数式");
+        else if (is(k, "AlternateContent") || is(k, "m")) lose(r->d, _("equations"));
       }
       if (p.n) p.ef = p.t[p.n - 1].f;
       else p.ef = fmt_id(&ef);
@@ -6149,7 +6154,7 @@ static void rd_bodypr(Rd *r, const Node *n, Body *b) {
   if (xn(n, "normAutofit")) b->fit = FIT_SHRINK;
   else if (xn(n, "spAutoFit")) b->fit = FIT_SHAPE;
   else if (xn(n, "noAutofit")) b->fit = FIT_NONE;
-  if (xn(n, "prstTxWarp") && strcmp(xa(xn(n, "prstTxWarp"), "prst"), "textNoShape")) lose(r->d, "ワードアートの変形");
+  if (xn(n, "prstTxWarp") && strcmp(xa(xn(n, "prstTxWarp"), "prst"), "textNoShape")) lose(r->d, _("warped WordArt"));
 }
 
 /* ── reading: shapes ───────────────────────────────────────────────── */
@@ -6316,7 +6321,7 @@ static void rd_geom(Rd *r, const Node *sp, Shape *s) {
         s->geoname = 0;
       }
       else if (!strncmp(p, "actionButton", 12)) s->geoname = str_id(p);
-      else lose(r->d, "一部の図形の形 (四角形で表示)");
+      else lose(r->d, _("some shapes (shown as rectangles)"));
     }
     s->geo = k;
     memcpy(s->adj, geos[k].adj, sizeof geos[k].adj);
@@ -6430,8 +6435,8 @@ static void rd_sp(Rd *r, const Node *n) {
     s.al = (float)xf(xn(bf, "blip/alphaModFix"), "amt", 1e5) / 1e5f;
     for (i = 0; i < 4; i++) s.crop[i] = CLAMP((float)xf(c, cr[i], 0) / 1e5f, -5, .99f);
     if (s.crop[0] + s.crop[2] > .99f || s.crop[1] + s.crop[3] > .99f) memset(s.crop, 0, sizeof s.crop);
-    if (xn(np, "nvPr/videoFile") || xn(np, "nvPr/audioFile")) lose(r->d, "動画と音声");
-    if (xn(bf, "blip/duotone") || xn(bf, "blip/lum") || xn(bf, "blip/grayscl")) lose(r->d, "画像の色の調整");
+    if (xn(np, "nvPr/videoFile") || xn(np, "nvPr/audioFile")) lose(r->d, _("videos and sound"));
+    if (xn(bf, "blip/duotone") || xn(bf, "blip/lum") || xn(bf, "blip/grayscl")) lose(r->d, _("colour adjustments of pictures"));
     if (!s.img) {
       s.kind = K_SHAPE;
       s.fill.type = FI_SOLID;
@@ -6466,7 +6471,7 @@ static void rd_table(Rd *r, const Node *t, Shape *s) {
   if (!nc || !nr) return;
   if (nr > TBL_MAX) {
     nr = TBL_MAX;
-    lose(r->d, "表の 61 行目以降");
+    lose(r->d, _("table rows after the 60th"));
   }
   q = table_new(nr, nc, 100, 20);
   memcpy(q->cw, w, sizeof(float) * (size_t)nc);
@@ -6584,13 +6589,13 @@ static void rd_chart(Rd *r, const char *id, Shape *s) {
           type = T[i].t;
         }
         kinds++;
-        if (i >= 5) lose(r->d, "一部のグラフの種類");
+        if (i >= 5) lose(r->d, _("some kinds of charts"));
         for (k = n->kid; k; k = k->next) if (is(k, "ser")) {
             ns++;
             nc = MAX(nc, (int)CLAMP(xf(xn(cache(xn(k, xn(k, "val") ? "val" : "yVal")), "ptCount"), "val", 0), 0, 2000));
           }
       }
-  if (kinds > 1) lose(r->d, "複合グラフの種類の違い");
+  if (kinds > 1) lose(r->d, _("different kinds in combined charts"));
   if (type == CH_COL && first) {
     if (!strcmp(xa(xn(first, "barDir"), "val"), "bar")) type = CH_BAR;
     else if (strstr(xa(xn(first, "grouping"), "val"), "tacked")) type = CH_STACK;
@@ -6695,7 +6700,7 @@ static void rd_frame(Rd *r, const Node *n) {
     const Rel *q = rel_id(r->rel, xa(k, "r:dm")), *w;
     Xml *x = q ? part(r, q->to) : NULL, *y;
     const Node *e = x ? xn(x->root, "dataModel/extLst") : NULL;
-    lose(r->d, "SmartArt の編集機能 (図形に変換)");
+    lose(r->d, _("editing SmartArt (turned into shapes)"));
     for (e = e ? e->kid : NULL; e; e = e->next) if (xn(e, "dataModelExt")) break;
     w = rel_id(r->rel, xa(xn(e, "dataModelExt"), "relId"));
     if (!w) w = rel_type(r->rel, "diagramDrawing");
@@ -6717,13 +6722,13 @@ static void rd_frame(Rd *r, const Node *n) {
   } else if ((k = xn(g, "oleObj")) || (k = xn(g, "AlternateContent"))) {
     const Node *p = xn(k, "pic");
     if (!p) p = xn(k, "Fallback/oleObj/pic");
-    lose(r->d, "埋め込みオブジェクト (絵として表示)");
+    lose(r->d, _("embedded objects (shown as pictures)"));
     if (p) {
       shape_free(&s);
       rd_sp(r, p);
       return;
     }
-  } else lose(r->d, "一部の埋め込み要素");
+  } else lose(r->d, _("some embedded parts"));
   if (s.kind == K_SHAPE) {
     shape_free(&s);
     return;
@@ -6736,7 +6741,7 @@ static void rd_tree(Rd *r, const Node *t) {
     if (is(n, "sp") || is(n, "cxnSp") || is(n, "pic")) rd_sp(r, n);
     else if (is(n, "grpSp")) rd_group(r, n, NULL);
     else if (is(n, "graphicFrame")) rd_frame(r, n);
-    else if (is(n, "contentPart")) lose(r->d, "手書きインク");
+    else if (is(n, "contentPart")) lose(r->d, _("handwriting"));
     else if (is(n, "AlternateContent") && r->depth < 40) {
       k = xn(n, "Fallback");
       if (!k || !k->kid) k = xn(n, "Choice");
@@ -6810,7 +6815,7 @@ static void rd_trans(Rd *r, const Node *sl, Slide *s) {
   s->tr.after = *xa(t, "advTm") ? (float)CLAMP(xf(t, "advTm", 0) / 1000, 0, 86400) : -1;
   for (k = t->kid; k; k = k->next) {
     if (is(k, "sndAc")) {
-      lose(r->d, "画面切り替えの音");
+      lose(r->d, _("sounds of transitions"));
       continue;
     }
     if (is(k, "extLst")) continue;
@@ -6849,7 +6854,7 @@ static void rd_anims(Rd *r, const Node *n, Slide *s) {
   for (k = n->kid; k; k = k->next) {
     const char *c = is(k, "cTn") ? xa(k, "presetClass") : "";
     if (is(k, "cTn") && !strcmp(xa(k, "nodeType"), "interactiveSeq")) {
-      lose(r->d, "クリックした図形で始まるアニメーション");
+      lose(r->d, _("animations started by clicking a shape"));
       continue;
     }
     if (!*c) {
@@ -6862,7 +6867,7 @@ static void rd_anims(Rd *r, const Node *n, Slide *s) {
     const char *nt = xa(k, "nodeType");
     memset(&a, 0, sizeof a);
     if (!t || !strcmp(c, "mediacall") || !strcmp(c, "path") || !strcmp(c, "verb")) {
-      lose(r->d, "軌跡などの一部のアニメーション");
+      lose(r->d, _("some animations such as motion paths"));
       continue;
     }
     a.target = (int)xf(t, "spid", 0);
@@ -6875,7 +6880,7 @@ static void rd_anims(Rd *r, const Node *n, Slide *s) {
       }
     if (!hit) {
       a.fx = a.cls == AN_EMPH ? FX_PULSE : id == 47 || id == 37 ? FX_FLOAT : FX_FADE;
-      if (id != 47 && id != 37) lose(r->d, "一部のアニメーションの動き");
+      if (id != 47 && id != 37) lose(r->d, _("movements of some animations"));
     }
     if (id == 53 && a.cls != AN_EMPH) a.fx = FX_ZOOM;
     a.dir = (uint8_t)(sub & 1 ? DIR_D : sub & 2 ? DIR_L : sub & 8 ? DIR_R : DIR_U);
@@ -6921,7 +6926,7 @@ Deck *pptx_read(const unsigned char *p, size_t n, char *err, size_t cap) {
   };
   r->gfill = none();
   if (n > 8 && !memcmp(p, "\xD0\xCF\x11\xE0", 4)) {
-    snprintf(err, cap, "パスワード付きか、古い形式 (.ppt) のファイルです。PowerPoint などで .pptx に保存し直してください。");
+    snprintf(err, cap, _("The file has a password or is of the old kind (.ppt). Save it as .pptx with PowerPoint or a similar program."));
     return NULL;
   }
   root = rels(r, "");
@@ -6936,7 +6941,7 @@ Deck *pptx_read(const unsigned char *p, size_t n, char *err, size_t cap) {
   ps = x ? xn(x->root, "presentation") : NULL;
   if (!ps) {
     xml_free(x);
-    snprintf(err, cap, "プレゼンテーションとして読み込めません (壊れているか、別の種類のファイルです)。");
+    snprintf(err, cap, _("This cannot be read as a presentation (damaged or another kind of file)."));
     return NULL;
   }
   r->d = d = deck_blank();
@@ -6946,9 +6951,9 @@ Deck *pptx_read(const unsigned char *p, size_t n, char *err, size_t cap) {
     d->s.h = CLAMP(len_pt(k, "cy", 540), 72, 4000);
   }
   if ((q = rel_type(&pr, "tableStyles"))) r->tst = part(r, q->to);
-  if (rel_type(&pr, "vbaProject")) lose(d, "マクロ");
-  if (rel_type(&pr, "commentAuthors") || rel_type(&pr, "authors")) lose(d, "コメント");
-  for (k = xn(ps, "extLst") ? xn(ps, "extLst")->kid : NULL; k; k = k->next) if (xn(k, "sectionLst")) lose(d, "セクション");
+  if (rel_type(&pr, "vbaProject")) lose(d, _("macros"));
+  if (rel_type(&pr, "commentAuthors") || rel_type(&pr, "authors")) lose(d, _("Comments"));
+  for (k = xn(ps, "extLst") ? xn(ps, "extLst")->kid : NULL; k; k = k->next) if (xn(k, "sectionLst")) lose(d, _("sections"));
   if ((k = xn(ps, "sldIdLst"))) for (k = k->kid; k; k = k->next) if ((q = rel_id(&pr, xa(k, "r:id"))) && r->nsl < 5000) {
         GROW(r->sl, r->nsl);
         snprintf(r->sl[r->nsl++], 300, "%.299s", q->to);
@@ -7037,7 +7042,7 @@ Deck *pptx_read(const unsigned char *p, size_t n, char *err, size_t cap) {
       xml_free(mx);
     }
   r->is_layout = 0;
-  if (nm > 1) lose(d, "2 つ目以降のテーマ (色とフォントは固定)");
+  if (nm > 1) lose(d, _("themes after the first (colours and fonts become fixed)"));
   if (!d->s.nlay) {
     Deck *e = deck_new();
     d->s.lay = xrealloc(d->s.lay, sizeof(Slide *) * (size_t)e->s.nlay);
@@ -7074,7 +7079,7 @@ Deck *pptx_read(const unsigned char *p, size_t n, char *err, size_t cap) {
     if (xn(sl, "cSld/spTree")) rd_tree(r, xn(sl, "cSld/spTree"));
     rd_trans(r, sl, s);
     if (xn(sl, "timing/tnLst")) rd_anims(r, xn(sl, "timing/tnLst"), s);
-    if (rel_type(&sr, "comments")) lose(d, "コメント");
+    if (rel_type(&sr, "comments")) lose(d, _("Comments"));
     if ((q = rel_type(&sr, "notesSlide")) && (nx = part(r, q->to))) {
       const Node *sp = xn(nx->root, "notes/cSld/spTree");
       for (sp = sp ? sp->kid : NULL; sp; sp = sp->next) if (is(sp, "sp") && !strcmp(xa(xn(sp, "nvSpPr/nvPr/ph"), "type"), "body")) {
@@ -8109,7 +8114,7 @@ char *deck_outline(const Deck *d) {
           free(q);
         }
       }
-    if (!t || (b.n && b.p[b.n - 1] != '\n')) buf_fmt(&b, t ? "\n" : "スライド %d\n", i + 1);
+    if (!t || (b.n && b.p[b.n - 1] != '\n')) buf_fmt(&b, t ? "\n" : _("Slide %d\n"), i + 1);
   }
   return b.p;
 }
@@ -8123,7 +8128,7 @@ Deck *deck_open(const char *path, char *err, size_t cap) {
   unsigned char *p = file_read(path, &n);
   Deck *d;
   if (!p) {
-    snprintf(err, cap, "ファイルを読み込めません。");
+    snprintf(err, cap, _("The file cannot be read."));
     return NULL;
   }
   if (ext_is(path, "txt") || ext_is(path, "md")) d = text_read((char *)p);
@@ -8148,12 +8153,12 @@ int deck_save(Deck *d, const char *path, char *err, size_t cap) {
   }
   else if (ext_is(path, "pptx")) pptx_write(d, &b);
   else {
-    snprintf(err, cap, "この形式では保存できません (pptx, pdf, png, txt)。");
+    snprintf(err, cap, _("This format cannot be written (pptx, pdf, png, txt)."));
     return 0;
   }
   ok = b.n && file_write(path, b.p, b.n);
   free(b.p);
-  if (!ok) snprintf(err, cap, "ファイルに書き込めません。");
+  if (!ok) snprintf(err, cap, _("The file cannot be written."));
   return ok;
 }
 

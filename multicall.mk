@@ -9,7 +9,12 @@ GLFW_LIBS ?= $(shell pkg-config --libs glfw3)
 # scene.c has the engine of bCad in it, so these two are linked as one and share it.
 SOURCES := $(filter-out %/test.c bCad/cad.c,$(foreach app,$(APPS),$(wildcard $(app)/*.c)))
 OBJECTS := $(patsubst %.c,$(OUT)/%.o,$(SOURCES)) $(OUT)/bsuite.o
-SUITE_FLAGS = -std=gnu11 -Iluna-ui -IbPdf/thirdparty $(GLFW_CFLAGS) -ffunction-sections -fdata-sections
+# One table for all apps; luna-ui is in here only once.
+LANG_CSV := $(wildcard $(APPS:%=%/lang.csv))
+LANG_OUT := $(OUT)/lang.h
+include luna-ui/lang/lang.mk
+$(OBJECTS): $(LANG_HEADER)
+SUITE_FLAGS = -std=gnu11 $(LANG_FLAGS) -Iluna-ui -IbPdf/thirdparty $(GLFW_CFLAGS) -ffunction-sections -fdata-sections
 # bSheet accesses the glyph atlas directly, so its translation unit owns Luna UI.
 $(OUT)/bSheet/main.o: UI_FLAGS := -DLUNA_UI_EXPORT_INTERNALS -DLUNA_UI_NANOSVG
 UI_FLAGS := -DLUNA_UI_SHARED_CLIENT

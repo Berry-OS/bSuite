@@ -18,6 +18,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bpdf_core.h"
+#ifdef BPDF_CLI_ONLY
+#define LANG_ALONE
+#include "../common/lang.h"
+#else
+static const char *lang_tr(const char *s);
+void luna_lang_set(const char *tag);
+#endif
 
 static unsigned char *slurp(const char *path, size_t *n);
 static const char *base_name(const char *p)
@@ -47,9 +54,9 @@ static int cli_help(const char *id)
     fprintf(stderr, "unknown tool: %s\n", id);
     return 2;
   }
-  printf("%s - %s\n", t->id, bp_lang ? t->den : t->dja);
+  printf("%s - %s\n", t->id, lang_tr(t->den));
   for (const BpParam *p = t->params; p->key; p++) {
-    printf("  %-12s %s", p->key, bp_lang ? p->en : p->ja);
+    printf("  %-12s %s", p->key, lang_tr(p->en));
     if (p->def[0]) printf(" [%s]", p->def);
     if (p->type == BP_SELECT) {
       printf(" (");
@@ -77,7 +84,7 @@ static int cli_main(int argc, char **argv)
   for (int i = 1; i < argc; i++) {
     char *a = argv[i], *e;
     if (!strcmp(a, "-ja") || !strcmp(a, "-en")) {
-      bp_lang = a[1] == 'e';
+      luna_lang_set(a[1] == 'e' ? "en" : "ja");
       continue;
     }
     if (!strcmp(a, "-o") && i + 1 < argc) {
@@ -88,8 +95,8 @@ static int cli_main(int argc, char **argv)
       tool = a;
       if (!strcmp(a, "list")) {
         for (int c = 0; c < BP_CAT_N; c++) {
-          printf("%s\n", bp_cat_names[c][bp_lang]);
-          for (int k = 0; k < bp_tool_count; k++) if (bp_tools[k].cat == c) printf("  %-16s %s\n", bp_tools[k].id, bp_lang ? bp_tools[k].den : bp_tools[k].dja);
+          printf("%s\n", lang_tr(bp_cat_names[c]));
+          for (int k = 0; k < bp_tool_count; k++) if (bp_tools[k].cat == c) printf("  %-16s %s\n", bp_tools[k].id, lang_tr(bp_tools[k].den));
         }
         return 0;
       }
@@ -173,8 +180,8 @@ static FILE *open_utf8(const char *path, const char *mode) {
 }
 int main(int argc, char **argv)
 {
-  const char *l = getenv("LANG");
-  bp_lang = !(l && !strncmp(l, "ja", 2));
+  lang_start(NULL);
+  bp_tr = lang_tr;
   int r = cli_main(argc, argv);
   return r < 0 ? cli_usage() : r;
 }
@@ -192,6 +199,7 @@ int main(int argc, char **argv)
 #define ALooper_pollAll ALooper_pollOnce /* luna-ui still uses the name that NDK 27 has removed */
 #endif
 #include "luna-ui.h"
+#include "../common/lang.h"
 #ifdef __APPLE__
 #include <objc/runtime.h>
 #endif
@@ -224,7 +232,7 @@ static FILE *open_utf8(const char *path, const char *mode) {
 #include <pthread.h>
 #endif
 
-#define L(ja, en) (bp_lang ? (en) : (ja))
+#define L(s) lang_tr(s)
 
 /* ---- strings */
 typedef struct {
@@ -452,7 +460,7 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
 /* ================================================================== pages of the window */
 
 static const char *const app_html =
-  "<body><div id=\"app\"><div id=\"top\"></div><div id=\"main\"></div><div id=\"dlg\" class=\"off\"></div><div id=\"toast\" class=\"off\"></div></div></body>";
+  "<body><div id=\"app\" translate=\"no\"><div id=\"top\"></div><div id=\"main\"></div><div id=\"dlg\" class=\"off\"></div><div id=\"toast\" class=\"off\"></div></div></body>";
 
 static const char *const app_css =
   "body{margin:0;width:100%;height:100%;overflow:hidden;font-size:14px;}"
@@ -556,15 +564,15 @@ static void draw_top(void)
   for (int v = 0; v < 4; v++) {
     if (v == V_TOOL) continue;
     int on = A.view == v || (v == V_HOME && A.view == V_TOOL);
-    sbf(&b, "<div id=\"nav%d\" class=\"nav%s\" onclick=\"ui_nav\">%s<span class=\"word\"> %s</span></div>", v, on ? " on" : "", ic[v], v == V_HOME ? L("ツール", "Tools") : v == V_EDIT ? L("エディター", "Editor") : L("ワークフロー", "Workflow"));
+    sbf(&b, "<div id=\"nav%d\" class=\"nav%s\" onclick=\"ui_nav\">%s<span class=\"word\"> %s</span></div>", v, on ? " on" : "", ic[v], v == V_HOME ? L("Tools") : v == V_EDIT ? L("Editor") : L("Workflow"));
   }
   sbf(&b, "<div class=\"sp\"></div>");
   if (A.view == V_HOME) {
-    sbf(&b, "<input id=\"q\" type=\"text\" placeholder=\"%s\" value=\"", L("ツールを検索", "Search tools"));
+    sbf(&b, "<input id=\"q\" type=\"text\" placeholder=\"%s\" value=\"", L("Search tools"));
     sbe(&b, A.query);
     sbf(&b, "\"/>");
   }
-  sbf(&b, "<div class=\"tb\" onclick=\"ui_lang\">%s</div><div class=\"tb\" onclick=\"ui_dark\">%s</div>", bp_lang ? "日本語" : "English", A.dark ? "\uf185" : "\uf186");
+  sbf(&b, "<div class=\"tb\" onclick=\"ui_lang\">%s</div><div class=\"tb\" onclick=\"ui_dark\">%s</div>", lang_is_ja() ? "English" : "日本語", A.dark ? "\uf185" : "\uf186");
   luna_dom_set_inner_html(el("top"), b.s);
   free(b.s);
 }
@@ -585,9 +593,9 @@ static void tool_card(Sb *b, int i, const char *fn)
 {
   const BpTool *t = &bp_tools[i];
   sbf(b, "<div id=\"t%d\" class=\"card\" onclick=\"%s\"><div class=\"ic c%d\">%s</div><div class=\"tx\"><div class=\"ct\">", i, fn, t->cat, t->icon);
-  sbe(b, L(t->ja, t->en));
+  sbe(b, L(t->en));
   sbf(b, "</div><div class=\"cd\">");
-  sbe(b, L(t->dja, t->den));
+  sbe(b, L(t->den));
   sbf(b, "</div></div></div>");
 }
 static void tool_list(Sb *b, const char *fn, const char *q)
@@ -598,21 +606,21 @@ static void tool_list(Sb *b, const char *fn, const char *q)
     if (A.cat && A.cat != c + 1 && !*q) continue;
     for (int i = 0; i < bp_tool_count; i++) {
       const BpTool *t = &bp_tools[i];
-      if (t->cat != c || (*q && !has(t->ja, q) && !has(t->en, q) && !has(t->dja, q) && !has(t->den, q) && !has(t->id, q))) continue;
-      if (!n++) sbf(b, "<div class=\"cat\">%s</div><div class=\"grid\">", bp_cat_names[c][bp_lang]);
+      if (t->cat != c || (*q && !has(L(t->en), q) && !has(t->en, q) && !has(L(t->den), q) && !has(t->den, q) && !has(t->id, q))) continue;
+      if (!n++) sbf(b, "<div class=\"cat\">%s</div><div class=\"grid\">", L(bp_cat_names[c]));
       tool_card(b, i, fn);
       any = 1;
     }
     if (n) sbf(b, "</div>");
   }
-  if (!any) sbf(b, "<div class=\"sub\">%s</div>", L("見つかりませんでした", "Nothing found"));
+  if (!any) sbf(b, "<div class=\"sub\">%s</div>", L("Nothing found"));
 }
 static void draw_home(void)
 {
   Sb b = {0};
   sbf(&b, "<div id=\"home\" class=\"scroll\"><div class=\"wrap\"><h1>%s</h1><div class=\"sub\">%s</div><div class=\"chips\">",
-      L("PDF のすべてを、この端末の中だけで", "Everything for PDF, only on this device"), L("ファイルはどこにも送信されません。PDF をここへドロップすると、エディターで開きます。", "Your files are never sent anywhere. Drop a PDF here to open it in the editor."));
-  for (int c = 0; c <= BP_CAT_N; c++) sbf(&b, "<div id=\"cat%d\" class=\"chip%s\" onclick=\"ui_cat\">%s</div>", c, A.cat == c ? " on" : "", c ? bp_cat_names[c - 1][bp_lang] : L("すべて", "All"));
+      L("Everything for PDF, only on this device"), L("Your files are never sent anywhere. Drop a PDF here to open it in the editor."));
+  for (int c = 0; c <= BP_CAT_N; c++) sbf(&b, "<div id=\"cat%d\" class=\"chip%s\" onclick=\"ui_cat\">%s</div>", c, A.cat == c ? " on" : "", c ? L(bp_cat_names[c - 1]) : L("All"));
   sbf(&b, "</div><div id=\"list\">");
   tool_list(&b, "ui_tool", A.query);
   sbf(&b, "</div></div></div>");
@@ -627,10 +635,10 @@ static void size_text(char *o, size_t n, size_t v) {
 static void draw_files(Sb *b, const BpTool *t)
 {
   int need = t ? t->min_files : 0;
-  sbf(b, "<div class=\"panel\"><div class=\"ph\">%s</div><div id=\"drop\" onclick=\"ui_add\"><div class=\"big\">\uf093</div><div>%s</div><div class=\"hint\">", L("ファイル", "Files"), L("クリックして選択、またはドロップ", "Click to choose, or drop files here"));
+  sbf(b, "<div class=\"panel\"><div class=\"ph\">%s</div><div id=\"drop\" onclick=\"ui_add\"><div class=\"big\">\uf093</div><div>%s</div><div class=\"hint\">", L("Files"), L("Click to choose, or drop files here"));
   int a = t ? t->accept : BP_IN_ANY;
-  sbf(b, "%s", a & BP_IN_ANY ? L("すべてのファイル", "Any file") : a & BP_IN_IMAGE ? "JPG / PNG / BMP / GIF / PSD / TGA / SVG" : a & BP_IN_TEXT ? L("テキスト(UTF-8 / Shift_JIS)", "Text files") : "PDF");
-  sbf(b, "%s</div></div>", need == 2 ? L("・2 つ以上", ", two or more") : need == 1 ? L("・複数を一度に処理できます", ", several at once are fine") : "");
+  sbf(b, "%s", a & BP_IN_ANY ? L("Any file") : a & BP_IN_IMAGE ? "JPG / PNG / BMP / GIF / PSD / TGA / SVG" : a & BP_IN_TEXT ? L("Text files") : "PDF");
+  sbf(b, "%s</div></div>", need == 2 ? L(", two or more") : need == 1 ? L(", several at once are fine") : "");
   for (int i = 0; i < A.nfiles; i++) {
     char z[32];
     size_text(z, sizeof z, A.files[i].size);
@@ -654,18 +662,18 @@ static int has_option(const BpParam *p, const char *v) {
 static void draw_form(Sb *b, Form *f)
 {
   const BpTool *t = &bp_tools[f->tool];
-  if (!t->params[0].key) sbf(b, "<div class=\"sub\">%s</div>", L("設定はありません", "There is nothing to set"));
+  if (!t->params[0].key) sbf(b, "<div class=\"sub\">%s</div>", L("There is nothing to set"));
   for (int i = 0; t->params[i].key && i < MAXP; i++) {
     const BpParam *p = &t->params[i];
     const char *v = form_val(f, i);
     if (p->type == BP_CHECK) {
       sbf(b, "<div id=\"c%d\" class=\"chk%s\" onclick=\"ui_check\"><div class=\"box\">\uf00c</div><div>", i, atoi(v) ? " on" : "");
-      sbe(b, L(p->ja, p->en));
+      sbe(b, L(p->en));
       sbf(b, "</div></div>");
       continue;
     }
     sbf(b, "<div class=\"lab\">");
-    sbe(b, L(p->ja, p->en));
+    sbe(b, L(p->en));
     sbf(b, "</div>");
     if (p->type == BP_SELECT) {
       int k = 0;
@@ -673,12 +681,10 @@ static void draw_form(Sb *b, Form *f)
       if (!has_option(p, v)) v = p->def;
       for (const char *s = p->opts; s && *s; k++) {
         size_t n = strcspn(s, "="), len = strcspn(s, ";");
-        const char *ja = s + n + 1, *bar = memchr(ja, '|', len - n - 1);
-        const char *x = bp_lang && bar ? bar + 1 : ja, *e = bp_lang || !bar ? s + len : bar;
         char lab[160];
-        snprintf(lab, sizeof lab, "%.*s", (int)(e - x), x);
+        snprintf(lab, sizeof lab, "%.*s", (int)(len - n - 1), s + n + 1);
         sbf(b, "<div id=\"o%d\" class=\"opt%s\" onclick=\"ui_opt\">", i * 100 + k, strlen(v) == n && !strncmp(s, v, n) ? " on" : "");
-        sbe(b, lab);
+        sbe(b, L(lab));
         sbf(b, "</div>");
         s += len;
         if (*s) s++;
@@ -689,7 +695,7 @@ static void draw_form(Sb *b, Form *f)
       sbe(b, v);
       sbf(b, "</textarea>");
     } else if (p->type == BP_FILE) {
-      sbf(b, "<div class=\"opts\"><div id=\"g%d\" class=\"btn\" onclick=\"ui_pfile\">%s</div><div class=\"fn\" style=\"margin-top:9px;\">", i, L("画像を選ぶ", "Choose a picture"));
+      sbf(b, "<div class=\"opts\"><div id=\"g%d\" class=\"btn\" onclick=\"ui_pfile\">%s</div><div class=\"fn\" style=\"margin-top:9px;\">", i, L("Choose a picture"));
       sbe(b, f->file[i].name ? f->file[i].name : "");
       sbf(b, "</div></div>");
     } else {
@@ -703,11 +709,9 @@ static void draw_form(Sb *b, Form *f)
       sbf(b, "\"/>");
     }
     if (p->opts && p->type != BP_SELECT) {
-      const char *bar = strstr(p->opts, "|");
       char h[300];
-      if (p->type == BP_AREA) snprintf(h, sizeof h, "%s", L("例: 第 1 章 | 1", "e.g. Chapter 1 | 1"));
-      else if (bp_lang && bar) snprintf(h, sizeof h, "%s", bar + 1);
-      else snprintf(h, sizeof h, "%.*s", bar ? (int)(bar - p->opts) : 299, p->opts);
+      if (p->type == BP_AREA) snprintf(h, sizeof h, "%s", L("e.g. Chapter 1 | 1"));
+      else snprintf(h, sizeof h, "%s", L(p->opts));
       sbf(b, "<div class=\"hint\">");
       sbe(b, h);
       sbf(b, "</div>");
@@ -730,14 +734,14 @@ static void pull(void)
 }
 static void draw_result(Sb *b)
 {
-  if (A.busy) sbf(b, "<div class=\"panel\"><div class=\"ph\">%s</div><div id=\"bar\"><div id=\"barin\"></div></div><div class=\"btn\" onclick=\"ui_cancel\">%s</div></div>", L("処理中…", "Working …"), L("中止", "Cancel"));
+  if (A.busy) sbf(b, "<div class=\"panel\"><div class=\"ph\">%s</div><div id=\"bar\"><div id=\"barin\"></div></div><div class=\"btn\" onclick=\"ui_cancel\">%s</div></div>", L("Working …"), L("Stop"));
   else if (A.err[0]) {
     sbf(b, "<div class=\"panel\"><div class=\"bad\">\uf071 ");
     sbe(b, A.err);
     sbf(b, "</div></div>");
   }
   else if (A.nout) {
-    sbf(b, "<div class=\"panel\"><div class=\"ph good\">\uf058 %s</div>", L("できました", "Done"));
+    sbf(b, "<div class=\"panel\"><div class=\"ph good\">\uf058 %s</div>", L("Done"));
     if (A.note) {
       sbf(b, "<div class=\"note\">");
       sbe(b, A.note);
@@ -751,12 +755,12 @@ static void draw_result(Sb *b)
       sbe(b, A.out[i].name);
       sbf(b, "</div><span class=\"fs\">%s</span>", z);
       if (is_pdf(&A.out[i])) sbf(b, "<div id=\"re%d\" class=\"tb\" onclick=\"ui_ropen\">\uf06e</div>", i);
-      sbf(b, "<div id=\"rs%d\" class=\"btn go\" style=\"margin:0;\" onclick=\"ui_rsave\">%s</div></div>", i, L("保存", "Save"));
+      sbf(b, "<div id=\"rs%d\" class=\"btn go\" style=\"margin:0;\" onclick=\"ui_rsave\">%s</div></div>", i, L("Save"));
     }
-    if (A.nout > show_n) sbf(b, "<div class=\"hint\">%s %d</div>", L("ほか", "and more:"), A.nout - show_n);
+    if (A.nout > show_n) sbf(b, "<div class=\"hint\">%s %d</div>", L("and more:"), A.nout - show_n);
     sbf(b, "<div class=\"opts\" style=\"margin-top:13px;\">");
-    if (A.nout > 1) sbf(b, "<div class=\"btn\" onclick=\"ui_rall\">\uf0c7 %s</div>", L("すべて保存", "Save all"));
-    sbf(b, "<div class=\"btn\" onclick=\"ui_rnext\">\uf061 %s</div></div></div>", L("この結果を別のツールで使う", "Use the result in another tool"));
+    if (A.nout > 1) sbf(b, "<div class=\"btn\" onclick=\"ui_rall\">\uf0c7 %s</div>", L("Save all"));
+    sbf(b, "<div class=\"btn\" onclick=\"ui_rnext\">\uf061 %s</div></div></div>", L("Use the result in another tool"));
   }
 }
 static void draw_tool(void)
@@ -764,32 +768,32 @@ static void draw_tool(void)
   Sb b = {0};
   const BpTool *t = &bp_tools[A.form.tool];
   sbf(&b, "<div id=\"tool\" class=\"scroll\"><div class=\"wrap\"><div style=\"display:flex;align-items:center;\"><div class=\"tb\" onclick=\"ui_back\">\uf060</div><div class=\"ic c%d\" style=\"margin-left:7px;\">%s</div><div class=\"tx\"><h1 style=\"margin:0;\">", t->cat, t->icon);
-  sbe(&b, L(t->ja, t->en));
+  sbe(&b, L(t->en));
   sbf(&b, "</h1><div class=\"sub\">");
-  sbe(&b, L(t->dja, t->den));
+  sbe(&b, L(t->den));
   sbf(&b, "</div></div></div><div class=\"cols\"><div class=\"col\">");
   draw_files(&b, t);
   draw_result(&b);
-  sbf(&b, "</div><div class=\"colr\"><div class=\"panel\"><div class=\"ph\">%s</div>", L("設定", "Options"));
+  sbf(&b, "</div><div class=\"colr\"><div class=\"panel\"><div class=\"ph\">%s</div>", L("Options"));
   draw_form(&b, &A.form);
-  sbf(&b, "<div class=\"btn go wide\" onclick=\"ui_run\"><span class=\"gl\">\uf04b</span>%s</div></div></div></div></div></div>", L("実行", "Run"));
+  sbf(&b, "<div class=\"btn go wide\" onclick=\"ui_run\"><span class=\"gl\">\uf04b</span>%s</div></div></div></div></div></div>", L("Run"));
   luna_dom_set_inner_html(el("main"), b.s);
   free(b.s);
 }
 static void draw_flow(void)
 {
   Sb b = {0};
-  sbf(&b, "<div id=\"flow\" class=\"scroll\"><div class=\"wrap\"><h1>%s</h1><div class=\"sub\">%s</div><div class=\"cols\"><div class=\"col\">", L("ワークフロー", "Workflow"),
-      L("ツールを順番につないで、まとめて実行します。前の手順の結果が次の手順に渡されます。", "Chain tools: the result of each step goes into the next one."));
-  sbf(&b, "<div class=\"panel\"><div class=\"ph\">%s</div>", L("手順", "Steps"));
+  sbf(&b, "<div id=\"flow\" class=\"scroll\"><div class=\"wrap\"><h1>%s</h1><div class=\"sub\">%s</div><div class=\"cols\"><div class=\"col\">", L("Workflow"),
+      L("Chain tools: the result of each step goes into the next one."));
+  sbf(&b, "<div class=\"panel\"><div class=\"ph\">%s</div>", L("Steps"));
   for (int i = 0; i < A.nstep; i++) {
     const BpTool *t = &bp_tools[A.step[i].tool];
     sbf(&b, "<div class=\"row\"><div id=\"st%d\" class=\"card tx\" style=\"padding:7px;%s\" onclick=\"ui_step\"><div class=\"ic c%d\" style=\"width:30px;height:30px;font-size:13px;\">%s</div><div class=\"tx\">%d. ", i, i == A.cur ? "border-color:var(--acc);" : "", t->cat, t->icon, i + 1);
-    sbe(&b, L(t->ja, t->en));
+    sbe(&b, L(t->en));
     sbf(&b, "</div></div><div id=\"su%d\" class=\"tb\" onclick=\"ui_sup\">\uf077</div><div id=\"sd%d\" class=\"tb\" onclick=\"ui_sdown\">\uf078</div><div id=\"sx%d\" class=\"tb\" onclick=\"ui_sdel\">\uf00d</div></div>", i, i, i);
   }
-  sbf(&b, "<div class=\"opts\" style=\"margin-top:13px;\"><div class=\"btn\" onclick=\"ui_sadd\">\uf067 %s</div><div class=\"btn\" onclick=\"ui_fload\">\uf07c %s</div>", L("手順を追加", "Add a step"), L("読み込む", "Load"));
-  if (A.nstep) sbf(&b, "<div class=\"btn\" onclick=\"ui_fsave\">\uf0c7 %s</div>", L("保存", "Save"));
+  sbf(&b, "<div class=\"opts\" style=\"margin-top:13px;\"><div class=\"btn\" onclick=\"ui_sadd\">\uf067 %s</div><div class=\"btn\" onclick=\"ui_fload\">\uf07c %s</div>", L("Add a step"), L("Load"));
+  if (A.nstep) sbf(&b, "<div class=\"btn\" onclick=\"ui_fsave\">\uf0c7 %s</div>", L("Save"));
   sbf(&b, "</div></div>");
   draw_files(&b, A.nstep ? &bp_tools[A.step[0].tool] : NULL);
   draw_result(&b);
@@ -797,12 +801,12 @@ static void draw_flow(void)
   if (A.nstep) {
     const BpTool *t = &bp_tools[A.step[A.cur].tool];
     sbf(&b, "%d. ", A.cur + 1);
-    sbe(&b, L(t->ja, t->en));
+    sbe(&b, L(t->en));
     sbf(&b, "</div>");
     draw_form(&b, &A.step[A.cur]);
   }
-  else sbf(&b, "%s</div><div class=\"sub\">%s</div>", L("設定", "Options"), L("手順を追加すると、ここで設定できます。例: 結合 → ページ番号 → 圧縮 → パスワード", "Add steps and set them up here. Example: merge, page numbers, compress, encrypt"));
-  if (A.nstep) sbf(&b, "<div class=\"btn go wide\" onclick=\"ui_run\"><span class=\"gl\">\uf04b</span>%s</div>", L("すべて実行", "Run all"));
+  else sbf(&b, "%s</div><div class=\"sub\">%s</div>", L("Options"), L("Add steps and set them up here. Example: merge, page numbers, compress, encrypt"));
+  if (A.nstep) sbf(&b, "<div class=\"btn go wide\" onclick=\"ui_run\"><span class=\"gl\">\uf04b</span>%s</div>", L("Run all"));
   sbf(&b, "</div></div></div></div></div>");
   luna_dom_set_inner_html(el("main"), b.s);
   free(b.s);
@@ -811,9 +815,7 @@ static void draw_flow(void)
 /* ================================================================== editor */
 
 static const char *const tool_ic[T_N] = {"\uf256", "\uf246", "\uf245", "\uf031", "\uf591", "\uf0cd", "\uf0cc", "\uf0c8", "\uf111", "\uf068", "\uf061", "\uf304", "\uf5b7"};
-static const char *const tool_nm[T_N][2] = {{"移動・フォーム入力", "Hand and fill forms"}, {"文字を選んでコピー", "Select and copy text"}, {"注釈を選択・移動", "Select and move annotations"}, {"文字を入れる", "Add text"}, {"マーカー", "Highlight"}, {"下線", "Underline"}, {"取り消し線", "Strike out"},
-  {"四角", "Rectangle"}, {"楕円", "Ellipse"}, {"直線", "Line"}, {"矢印", "Arrow"}, {"ペン", "Pen"}, {"画像・署名", "Picture or signature"}
-};
+static const char *const tool_nm[T_N] = {"Hand and fill forms", "Select and copy text", "Select and move annotations", "Add text", "Highlight", "Underline", "Strike out", "Rectangle", "Ellipse", "Line", "Arrow", "Pen", "Picture or signature"};
 
 static void pages_free(void) {
   for (int i = 0; i < A.npg; i++) free(A.pg[i].px);
@@ -880,7 +882,7 @@ static void doc_open(const char *name, unsigned char *data, size_t size, const c
       A.pend.data = data;
       A.pend.size = size;
       A.dlg = D_PASS;
-      if (*password) toast("%s", L("パスワードが違います", "Wrong password"));
+      if (*password) toast("%s", L("Wrong password"));
       redo();
       return;
     }
@@ -921,14 +923,14 @@ static void draw_edit(void)
   Sb b = {0};
   if (!A.doc) {
     sbf(&b, "<div id=\"empty\"><div class=\"big\" style=\"font-size:46px;\">\uf1c1</div><h1 style=\"margin-top:14px;\">%s</h1><div class=\"sub\">%s</div><div class=\"btn go\" onclick=\"ui_open\"><span class=\"gl\">\uf07c</span>%s</div></div>",
-        L("PDF を開いて編集", "Open a PDF to edit it"), L("閲覧・検索・注釈・署名・ページの並べ替えができます", "Read, search, annotate, sign and rearrange pages"), L("PDF を開く", "Open a PDF"));
+        L("Open a PDF to edit it"), L("Read, search, annotate, sign and rearrange pages"), L("Open a PDF"));
     luna_dom_set_inner_html(el("main"), b.s);
     free(b.s);
     return;
   }
-  sbf(&b, "<div id=\"ebar\"><div class=\"tb\" onclick=\"ui_open\">\uf07c</div><div class=\"tb%s\" id=\"save\" onclick=\"ui_save\">\uf0c7<span class=\"word\">&nbsp;%s</span></div><div class=\"tb\" onclick=\"ui_undo\">\uf0e2</div><div class=\"sep\"></div>", A.changed ? " on" : "", L("保存", "Save"));
+  sbf(&b, "<div id=\"ebar\"><div class=\"tb\" onclick=\"ui_open\">\uf07c</div><div class=\"tb%s\" id=\"save\" onclick=\"ui_save\">\uf0c7<span class=\"word\">&nbsp;%s</span></div><div class=\"tb\" onclick=\"ui_undo\">\uf0e2</div><div class=\"sep\"></div>", A.changed ? " on" : "", L("Save"));
   for (int i = 0; i < T_N; i++) {
-    sbf(&b, "<div id=\"tool%d\" class=\"tb%s\" title=\"%s\" onclick=\"ui_pen\">%s</div>", i, A.tool == i ? " on" : "", tool_nm[i][bp_lang], tool_ic[i]);
+    sbf(&b, "<div id=\"tool%d\" class=\"tb%s\" title=\"%s\" onclick=\"ui_pen\">%s</div>", i, A.tool == i ? " on" : "", L(tool_nm[i]), tool_ic[i]);
   }
   sbf(&b, "<div class=\"sep\"></div>");
   for (int k = 0; k < 8; k++) sbf(&b, "<div id=\"pen%d\" class=\"sw%s\" style=\"background:%s;width:20px;height:20px;margin-right:4px;\" onclick=\"ui_color\"></div>", k, A.color == k ? " on" : "", pal_hex[k]);
@@ -936,9 +938,9 @@ static void draw_edit(void)
   sbf(&b, "<div class=\"tb\" onclick=\"ui_zout\">\uf010</div><div class=\"tb\" id=\"zoom\" onclick=\"ui_fit\">%d%%</div><div class=\"tb\" onclick=\"ui_zin\">\uf00e</div><div class=\"sep\"></div>", (int)(A.zoom * 75 + .5));
   sbf(&b, "<div class=\"tb\" onclick=\"ui_pprev\">\uf077</div><input id=\"pno\" type=\"text\" value=\"%d\"/><span class=\"fs\" style=\"margin-left:6px;\">/ %d</span><div class=\"tb\" onclick=\"ui_pnext\">\uf078</div><div class=\"sep\"></div>", A.page + 1, A.npg);
   sbf(&b, "<div class=\"tb\" onclick=\"ui_rotl\">\uf2ea</div><div class=\"tb\" onclick=\"ui_rotr\">\uf2f9</div><div class=\"tb\" onclick=\"ui_pup\">\uf062</div><div class=\"tb\" onclick=\"ui_pdown\">\uf063</div><div class=\"tb\" onclick=\"ui_pdup\">\uf24d</div><div class=\"tb\" onclick=\"ui_pnew\">\uf15b</div><div class=\"tb\" onclick=\"ui_pdel\">\uf2ed</div><div class=\"sep\"></div>");
-  sbf(&b, "<input id=\"find\" type=\"text\" placeholder=\"%s\" value=\"", L("文書内を検索", "Find in document"));
+  sbf(&b, "<input id=\"find\" type=\"text\" placeholder=\"%s\" value=\"", L("Find in document"));
   sbe(&b, A.find);
-  sbf(&b, "\"/><div class=\"tb\" onclick=\"ui_find\">\uf002</div><div class=\"tb\" onclick=\"ui_use\">\uf0ad<span class=\"word\">&nbsp;%s</span></div></div>", L("ツールで使う", "Use in a tool"));
+  sbf(&b, "\"/><div class=\"tb\" onclick=\"ui_find\">\uf002</div><div class=\"tb\" onclick=\"ui_use\">\uf0ad<span class=\"word\">&nbsp;%s</span></div></div>", L("Use in a tool"));
   sbf(&b, "<div id=\"body\"><div id=\"side\">");
   window_for(A.page);
   int last = A.first + WIN < A.npg ? A.first + WIN : A.npg;
@@ -1185,7 +1187,7 @@ static void scroll_to(int p)
 static void undo(void)
 {
   if (!A.nundo) {
-    toast("%s", L("取り消す操作はありません", "Nothing to undo"));
+    toast("%s", L("Nothing to undo"));
     return;
   }
   Snap s = A.undo[--A.nundo];
@@ -1338,7 +1340,7 @@ static void field_check_length(int e)
   if (n <= A.field.limit) snprintf(A.field_valid, sizeof A.field_valid, "%s", v);
   else {
     luna_set_value(e, A.field_valid);
-    toast(L("%d 文字以内で入力してください", "Enter at most %d characters"), A.field.limit);
+    toast(L("Enter at most %d characters"), A.field.limit);
   }
 }
 static int field_finish(int commit)
@@ -1349,7 +1351,7 @@ static int field_finish(int commit)
     field_check_length(e);
     const char *v = luna_get_value(e);
     if (strcmp(v, A.field.value) && !field_apply(v, -1)) {
-      toast("%s", L("入力できませんでした", "Could not update field"));
+      toast("%s", L("Could not update field"));
       luna_focus_element(e);
       return 0;
     }
@@ -1396,7 +1398,7 @@ static void field_open(void)
     return;
   }
   if (strlen(f->value) >= LUNA_UI_TEXT_CAP) {
-    toast("%s", L("この欄の内容は長すぎて編集できません", "This value is too long to edit"));
+    toast("%s", L("This value is too long to edit"));
     bp_widget_free(f);
     return;
   }
@@ -1557,7 +1559,7 @@ static void copy_text(void)
     }
     if (s.n) {
       luna_clipboard_set(s.s);
-      toast("%s", L("コピーしました", "Copied"));
+      toast("%s", L("Copied"));
     }
     free(s.s);
   }
@@ -1695,7 +1697,7 @@ static void find_next(void)
     }
     free(c);
   }
-  toast("%s", L("見つかりませんでした", "Not found"));
+  toast("%s", L("Not found"));
 }
 
 /* ---- every frame */
@@ -1841,22 +1843,22 @@ static void draw_dialog(void)
     return;
   }
   sbf(&b, "<div id=\"dcard\"><div class=\"ph\">");
-  if (A.dlg == D_TEXT) sbf(&b, "%s</div><textarea id=\"dval\" class=\"in\" style=\"height:120px;\"></textarea>", L("入れる文字", "Text to add"));
+  if (A.dlg == D_TEXT) sbf(&b, "%s</div><textarea id=\"dval\" class=\"in\" style=\"height:120px;\"></textarea>", L("Text to add"));
   if (A.dlg == D_PASS) {
-    sbf(&b, "%s</div><div class=\"sub\">", L("パスワードが必要です", "A password is needed"));
+    sbf(&b, "%s</div><div class=\"sub\">", L("A password is needed"));
     sbe(&b, A.pend.name);
     sbf(&b, "</div><input id=\"dval\" class=\"in\" style=\"margin-top:10px;\" type=\"password\"/>");
   }
-  if (A.dlg == D_CLOSE) sbf(&b, "%s</div><div class=\"sub\">%s</div>", L("保存していない変更があります", "There are unsaved changes"), L("変更を捨てて別のファイルを開きますか？", "Discard them and open the other file?"));
+  if (A.dlg == D_CLOSE) sbf(&b, "%s</div><div class=\"sub\">%s</div>", L("There are unsaved changes"), L("Discard them and open the other file?"));
   if (A.dlg == D_STEP) {
-    sbf(&b, "%s</div>", L("手順を追加", "Add a step"));
+    sbf(&b, "%s</div>", L("Add a step"));
     int c = A.cat;
     A.cat = 0;
     tool_list(&b, "ui_stool", "");
     A.cat = c;
   }
-  sbf(&b, "<div id=\"dbtn\"><div id=\"dno\" class=\"btn\" onclick=\"ui_dno\">%s</div>", L("キャンセル", "Cancel"));
-  if (A.dlg != D_STEP) sbf(&b, "<div id=\"dok\" class=\"btn go\" style=\"margin:0;\" onclick=\"ui_dok\">%s</div>", A.dlg == D_CLOSE ? L("捨てて開く", "Discard and open") : "OK");
+  sbf(&b, "<div id=\"dbtn\"><div id=\"dno\" class=\"btn\" onclick=\"ui_dno\">%s</div>", L("Cancel"));
+  if (A.dlg != D_STEP) sbf(&b, "<div id=\"dok\" class=\"btn go\" style=\"margin:0;\" onclick=\"ui_dok\">%s</div>", A.dlg == D_CLOSE ? L("Discard and open") : "OK");
   sbf(&b, "</div></div>");
   luna_dom_set_inner_html(e, b.s);
   free(b.s);
@@ -2003,7 +2005,7 @@ static void run_now(void)
   if (A.busy) return;
   pull();
   if (!A.nfiles) {
-    toast("%s", L("ファイルを追加してください", "Add a file first"));
+    toast("%s", L("Add a file first"));
     return;
   }
   out_free();
@@ -2014,7 +2016,7 @@ static void run_now(void)
   bp_job_init(&A.job, A.from_flow ? NULL : &bp_tools[f->tool], A.files, A.nfiles);
   if (A.from_flow) {
     for (int i = 0; i < A.nstep; i++) for (int k = 0; k < MAXP; k++) if (A.step[i].file[k].data) {
-          snprintf(A.err, sizeof A.err, "%s", L("画像を使う手順はワークフローでは実行できません", "Steps with a picture cannot run in a workflow"));
+          snprintf(A.err, sizeof A.err, "%s", L("Steps with a picture cannot run in a workflow"));
           redo();
           return;
         }
@@ -2039,7 +2041,7 @@ static void job_end(void)
     A.job.out = NULL;
     A.job.nout = 0;
     A.note = A.job.note ? dup_s(A.job.note) : NULL;
-    if (!A.nout) snprintf(A.err, sizeof A.err, "%s", L("結果がありません", "There is no result"));
+    if (!A.nout) snprintf(A.err, sizeof A.err, "%s", L("There is no result"));
   }
   else snprintf(A.err, sizeof A.err, "%s", A.job.err);
   bp_job_free(&A.job);
@@ -2079,7 +2081,7 @@ static void ui_nav(LunaElement *e) {
 static void ui_lang(LunaElement *e) {
   (void)e;
   pull();
-  bp_lang = !bp_lang;
+  luna_lang_set(lang_is_ja() ? "en" : "ja");
   redo();
 }
 static void ui_dark(LunaElement *e) {
@@ -2102,7 +2104,7 @@ static void tool_open(int i) {
 }
 static void ui_tool(LunaElement *e) {
   if (A.busy) {
-    toast("%s", L("処理が終わるまでお待ちください", "Please wait until the tool has finished"));
+    toast("%s", L("Please wait until the tool has finished"));
     return;
   }
   tool_open(id_num(e));
@@ -2238,7 +2240,7 @@ static void ui_rnext(LunaElement *e)
   }
   out_free();
   A.view = V_HOME;
-  toast("%s", L("結果を引き継ぎました。次のツールを選んでください", "The result is ready as input: choose the next tool"));
+  toast("%s", L("The result is ready as input: choose the next tool"));
   redo();
 }
 static void ui_step(LunaElement *e) {
@@ -2342,7 +2344,7 @@ static void tool_set(int t)
   if (repaint && A.doc) for (int i = A.first; i < A.npg && i < A.first + WIN; i++) paint(i);
   snprintf(id, sizeof id, "tool%d", t);
   luna_add_class(el(id), "on");
-  toast("%s", tool_nm[t][bp_lang]);
+  toast("%s", L(tool_nm[t]));
   if (t == T_IMG) plat_pick(PICK_IMAGE, 0, 0);
 }
 static void ui_pen(LunaElement *e) {
@@ -2442,7 +2444,7 @@ static void ui_pdel(LunaElement *e)
 {
   (void)e;
   if (A.npg < 2) {
-    toast("%s", L("最後の 1 ページは削除できません", "The last page cannot be deleted"));
+    toast("%s", L("The last page cannot be deleted"));
     return;
   }
   snapshot();
@@ -2465,7 +2467,7 @@ static void ui_use(LunaElement *e)
   A.files[0].size = n;
   A.nfiles = 1;
   A.view = V_HOME;
-  toast("%s", L("ツールを選んでください", "Choose a tool"));
+  toast("%s", L("Choose a tool"));
   redo();
 }
 static void ui_choice(LunaElement *e)
@@ -2489,7 +2491,7 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
 {
   name = base_name(name);
   if (!data) {
-    toast("%s: %s", name, L("読み込めませんでした", "could not be read"));
+    toast("%s: %s", name, L("could not be read"));
     return;
   }
   if (purpose == PICK_ADD && A.view != V_TOOL && A.view != V_FLOW) purpose = PICK_OPEN; /* dropped on another page */
@@ -2531,7 +2533,7 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
     int w, h;
     if (!bp_image_size(data, size, &w, &h)) {
       free(data);
-      toast("%s", L("対応していない画像です", "This picture is not supported"));
+      toast("%s", L("This picture is not supported"));
       return;
     }
     file_free(&A.image);
@@ -2545,7 +2547,7 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
       snprintf(id, sizeof id, "tool%d", T_IMG);
       if (el(id) >= 0) luna_add_class(el(id), "on");
     }
-    toast("%s", L("置きたい場所をクリックするか、ドラッグで大きさを決めてください", "Click where it should go, or drag to set the size"));
+    toast("%s", L("Click where it should go, or drag to set the size"));
     break;
   }
   case PICK_FLOW: {
@@ -2553,7 +2555,7 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
     free(data);
     flow_parse(s);
     free(s);
-    if (!A.nstep) toast("%s", L("ワークフローのファイルではありません", "Not a workflow file"));
+    if (!A.nstep) toast("%s", L("Not a workflow file"));
     redo();
     break;
   }
@@ -2851,7 +2853,8 @@ static LunaAppConfig bpdf_config(void)
   c.frame_interval = 1.0 / 60;
 #ifdef __ANDROID__
   c.on_frame = an_frame;
-  bp_lang = !system_ja();
+  lang_start(system_ja() ? "ja" : "en");
+  bp_tr = lang_tr;
 #endif
 #ifdef BPDF_SCRIPT
   c.on_render = script_shot;
@@ -2873,7 +2876,7 @@ static int write_path(const char *path, const BpFile *f)
   FILE *o = open_utf8(path, "wb");
   int ok = o && fwrite(f->data, 1, f->size, o) == f->size;
   if (o && fclose(o)) ok = 0;
-  if (!ok) toast("%s: %s", L("保存できませんでした", "Could not save"), path);
+  if (!ok) toast("%s: %s", L("Could not save"), path);
   return ok;
 }
 static int write_all(const char *dir, const BpFile *f, int n) /* never replaces a file */
@@ -2893,7 +2896,7 @@ static int write_all(const char *dir, const BpFile *f, int n) /* never replaces 
     if (!write_path(p, &f[i])) return 1;
     c++;
   }
-  toast(L("%d 個のファイルを保存しました", "Saved %d files"), c);
+  toast(L("Saved %d files"), c);
   return 1;
 }
 static void on_drop(int n, const char **paths, void *u) {
@@ -2931,7 +2934,7 @@ static void plat_save(const BpFile *f)
       p.nameFieldStringValue = @(c.name) ?: @"bpdf.pdf";
       if ([p runModal] == NSModalResponseOK && write_path(p.URL.path.fileSystemRepresentation, &c)) {
         saved();
-        toast("%s", L("保存しました", "Saved"));
+        toast("%s", L("Saved"));
       }
       BpFile d = c;
       file_free(&d);
@@ -2946,7 +2949,7 @@ static int plat_save_all(const BpFile *f, int n)
     @autoreleasepool {
       NSOpenPanel *p = [NSOpenPanel openPanel];
       p.canChooseDirectories = YES; p.canChooseFiles = NO; p.canCreateDirectories = YES;
-      p.prompt = @(L("ここに保存", "Save here"));
+      p.prompt = @(L("Save here"));
       if ([p runModal] == NSModalResponseOK) write_all(p.URL.path.fileSystemRepresentation, A.out, A.nout);
     }
   });
@@ -3002,7 +3005,7 @@ static int system_ja(void) {
   (void)c;
   if (self.purpose < 0) {
     saved();
-    toast("%s", L("保存しました", "Saved"));
+    toast("%s", L("Saved"));
     return;
   }
   for (NSURL *u in urls) {
@@ -3098,7 +3101,7 @@ static void plat_save(const BpFile *f)
   narrow(buf, p, sizeof p);
   if (write_path(p, f)) {
     saved();
-    toast("%s", L("保存しました", "Saved"));
+    toast("%s", L("Saved"));
   }
 }
 static int plat_save_all(const BpFile *f, int n)
@@ -3340,7 +3343,7 @@ static char *lx_dialog(int kind, const char *name) /* 0 open, 1 open several, 2 
     k[5] = "--separate-output";
   }
   r = lx_run(k, &no);
-  if (no) toast("%s", L("ファイル選択には zenity か kdialog が必要です。ファイルはウィンドウへのドロップでも開けます", "Install zenity or kdialog to choose files; you can also drop them on the window"));
+  if (no) toast("%s", L("Install zenity or kdialog to choose files; you can also drop them on the window"));
   return r;
 }
 static void plat_pick(int purpose, int index, int multi)
@@ -3355,7 +3358,7 @@ static void plat_save(const BpFile *f)
   if (r) {
     if (write_path(r, f)) {
       saved();
-      toast("%s", L("保存しました", "Saved"));
+      toast("%s", L("Saved"));
     }
   }
   free(r);
@@ -3498,7 +3501,8 @@ static void script_frame(void)
 #ifndef __ANDROID__ /* there luna-ui's host calls bpdf_config() */
 int main(int argc, char **argv)
 {
-  bp_lang = !system_ja();
+  lang_start(NULL);
+  bp_tr = lang_tr;
 #if !defined(__EMSCRIPTEN__) && !defined(BPDF_IOS)
   int r = cli_main(argc, argv);
   if (r >= 0) return r;

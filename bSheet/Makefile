@@ -3,9 +3,14 @@ APP      := bSheet
 BUNDLE_ID ?= org.berryos.bsheet
 B        := build
 UI       := ../luna-ui
+# Languages: the texts are English in the source and translated by lang.csv
+.DEFAULT_GOAL := native
+LANG_CSV := $(wildcard lang.csv)
+LANG_OUT := build/lang.h
+include $(UI)/lang/lang.mk
 PLATFORM := $(UI)/examples/platform
 SRC      := main.c sheet.c
-DEP      := $(SRC) sheet.h $(wildcard ../common/*.h $(UI)/*.h)
+DEP      := $(SRC) sheet.h $(LANG_HEADER) $(wildcard ../common/*.h $(UI)/*.h)
 FONTS    := $(UI)/fonts/LunaSymbols-Solid.otf $(UI)/fonts/LunaSymbols-Brands.otf
 OPT      ?= -O2
 CFLAGS   ?= $(OPT) -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-missing-field-initializers
@@ -30,7 +35,7 @@ $(MAC)/MacOS/$(APP): $(DEP)
 	@$(PLIST) $(PLATFORM)/macos/Info.plist > $(MAC)/Info.plist
 	@cp $(FONTS) $(MAC)/Resources/fonts/
 	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -c sheet.c -o $(B)/macos/sheet.o
-	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION -I$(UI) -x objective-c -c main.c -o $(B)/macos/main.o
+	xcrun clang $(CFLAGS) -DGL_SILENCE_DEPRECATION $(LANG_FLAGS) -I$(UI) -x objective-c -c main.c -o $(B)/macos/main.o
 	xcrun clang $(B)/macos/main.o $(B)/macos/sheet.o -o $@ -framework Cocoa -framework OpenGL -framework CoreText -liconv
 	@codesign --force --sign - $(B)/macos/$(APP).app
 run: macos
@@ -41,7 +46,7 @@ linux: $(B)/linux/bsheet
 $(B)/linux/bsheet: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -49,7 +54,7 @@ windows: $(B)/windows/bsheet.exe
 $(B)/windows/bsheet.exe: $(DEP)
 	@mkdir -p $(B)/windows/fonts
 	@cp $(FONTS) $(B)/windows/fonts/
-	$(WINDOWS_CC) $(CFLAGS) -I$(UI) $(SRC) -o $@ -mwindows -static -lopengl32 -lgdi32 -luser32 -limm32 -lshell32 -lcomdlg32
+	$(WINDOWS_CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $(SRC) -o $@ -mwindows -static -lopengl32 -lgdi32 -luser32 -limm32 -lshell32 -lcomdlg32
 
 # Web (Emscripten). Browsers lend no font files, so one with Japanese is fetched
 # once at build time (BIZ UDPGothic, SIL Open Font License); WEB_CJK_FONT= builds without.
@@ -64,7 +69,7 @@ $(WEB)/$(notdir $(CURDIR)).html: $(DEP) $(WEB_CJK_FONT) Makefile ../pack_web.py 
 	@mkdir -p $(WEB) $(B)/webfs/fonts
 	@cp $(FONTS) $(UI)/fonts/Inter-Regular.ttf $(B)/webfs/fonts/
 	$(if $(WEB_CJK_FONT),@cp $(WEB_CJK_FONT) $(B)/webfs/fonts/CJK-Regular.ttf)
-	$(EMCC) $(CFLAGS) -I$(UI) $(SRC) -o $(WEB)/bsheet.js -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB \
+	$(EMCC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $(SRC) -o $(WEB)/bsheet.js -sUSE_WEBGL2=1 -sFULL_ES3=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB \
 		-sEXPORTED_FUNCTIONS=_main,_malloc,_free -sEXPORTED_RUNTIME_METHODS=FS --preload-file $(B)/webfs@/
 	@sed -e 's/luna-example/bsheet/' -e 's/Luna UI/$(APP)/' $(UI)/examples/index.html > $(WEB)/index.html
 	python3 ../pack_web.py $@
@@ -73,7 +78,7 @@ web-run: web
 
 # iOS
 IOS_MIN ?= 13.0
-IOS_FLAGS = $(OPT) -std=gnu11 -DGLES_SILENCE_DEPRECATION -I$(UI) -x objective-c $(SRC) -framework UIKit -framework QuartzCore -framework OpenGLES -framework CoreText -liconv
+IOS_FLAGS = $(OPT) -std=gnu11 -DGLES_SILENCE_DEPRECATION $(LANG_FLAGS) -I$(UI) -x objective-c $(SRC) -framework UIKit -framework QuartzCore -framework OpenGLES -framework CoreText -liconv
 ios ios-sim: $(DEP)
 	@mkdir -p $(B)/$@/$(APP).app/fonts
 	@$(PLIST) $(PLATFORM)/ios/Info.plist > $(B)/$@/$(APP).app/Info.plist
@@ -90,7 +95,7 @@ android: $(DEP)
 	@test -n "$(ANDROID_NDK_ROOT)" -a -n "$(ANDROID_SDK_ROOT)" || { echo 'set ANDROID_SDK_ROOT and ANDROID_NDK_ROOT'; exit 1; }
 	@mkdir -p $(AND)/assets/fonts
 	@cp $(FONTS) $(AND)/assets/fonts/
-	$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(ANDROID_HOST)/bin/aarch64-linux-android$(ANDROID_API)-clang $(OPT) -std=gnu11 -fPIC -shared -I$(UI) $(SRC) \
+	$(ANDROID_NDK_ROOT)/toolchains/llvm/prebuilt/$(ANDROID_HOST)/bin/aarch64-linux-android$(ANDROID_API)-clang $(OPT) -std=gnu11 -fPIC -shared $(LANG_FLAGS) -I$(UI) $(SRC) \
 		-o $(AND)/libluna-example.so -landroid -lEGL -lGLESv3 -ldl -llog -lm
 	@cp $(PLATFORM)/android/AndroidManifest.xml $(AND)/
 	@sed 's|--manifest|-A "$(abspath $(AND)/assets)" --manifest|' $(PLATFORM)/android/build-apk.sh > $(AND)/build-apk.sh

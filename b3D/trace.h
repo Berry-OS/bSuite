@@ -8,7 +8,7 @@ static const char trace_head[] =
   "#define sat(x) clamp(x, 0., 1.)\n#define LUM vec3(.2126, .7152, .0722)\n#define UNIT(h) min(float(h) / 4294967296., .99999994)\n"
   GLSL(
     struct N { vec3 lo; int at; vec3 hi; int n; };
-    struct T { vec3 p; int f; vec3 a; int o; vec3 b; int m; };             /* f: 1 stops all light, 2 glows */
+    struct T { vec3 p; int f; vec3 a; int o; vec3 b; int m; };             /* f: 1 stops all light, 2 glows, then 8 bits: not there, see skips() */
     struct Hit { float t, u, v; int i; };
     struct Rnd { uint i, seed; int d; };
     struct Cx { vec3 P, N, Ng, I, T, L, G; vec2 uv; vec4 col; float hand; int back, ray, isl, o; };
@@ -52,16 +52,16 @@ static const char trace_head[] =
     vec3 mdir(int m, vec3 p) { return vec3(dot(F3(m), p), dot(F3(m + 4), p), dot(F3(m + 8), p)); }
     vec3 mpt(int m, vec3 p) { return mdir(m, p) + vec3(F(m + 3), F(m + 7), F(m + 11)); }
 
-    Hit trace(vec3 O, vec3 R, float tmin, float best, bool any) {
+    Hit trace(vec3 O, vec3 R, float tmin, float best, bool any, int ray) {
       Hit h = Hit(best, 0., 0., -1);
-      int sp = int(gl_LocalInvocationIndex), cur = 0;
+      int sp = int(gl_LocalInvocationIndex), cur = ray > 0 ? H(49) : 0;
       vec3 I = 1. / mix(R, vec3(1e-20), lessThan(abs(R), vec3(1e-20)));
       for (;;) {
         int n = nodes[cur].n, at = nodes[cur].at;
         if (n > 0) for (int i = at; i < at + n; i++) {
           vec3 a = tris[i].a, b = tris[i].b, p = cross(R, b);
           float det = dot(a, p);
-          if (det == 0.) continue;
+          if (det == 0. || (tris[i].f >> ((det < 0. ? 6 : 2) + ray) & 1) != 0) continue;
           vec3 s = O - tris[i].p, q = cross(s, a);
           float inv = 1. / det, u = dot(s, p) * inv, v = dot(R, q) * inv, t = dot(b, q) * inv;
           if (u >= 0. && u <= 1. && v >= 0. && u + v <= 1.000001 && t > tmin && t < h.t) {
@@ -695,7 +695,7 @@ static const char trace_main[] =
       vec3 k = vec3(1.);
       float at = 0., e = 0.;
       for (int n = 0; n < 64; n++) {
-        Hit h = trace(o + d * at, d, e, t - at, true);
+        Hit h = trace(o + d * at, d, e, t - at, true, 1);
         if (h.i < 0) return k;
   ) "\n#ifdef CLEAR\n" GLSL(
         if ((tris[h.i].f & 1) != 0) break;
@@ -736,7 +736,7 @@ static const char trace_main[] =
       from = o = mpt(28, o); d = norm(mdir(28, d));
       rn.i += uint(H(6) * H(3));
       while (live) {                                         /* from one place to the next */
-        Hit h = trace(o, d, tmin, 1e30, false);
+        Hit h = trace(o, d, tmin, 1e30, false, ray);
         vec3 so, sd, sk = vec3(0.), e, f, w;
         float st = 0., all, lt, t, off;
         int hl = -1;

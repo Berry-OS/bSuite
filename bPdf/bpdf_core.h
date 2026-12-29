@@ -32,9 +32,9 @@ typedef enum { BP_TEXT, BP_NUM, BP_CHECK, BP_SELECT, BP_COLOR, BP_PASS, BP_AREA,
 typedef struct {
   const char *key;
   BpParamType type;
-  const char *ja, *en;
+  const char *en;     /* all texts are English and go through bp_tr() */
   const char *def;
-  const char *opts;   /* BP_SELECT: "value=日本語|English;value=..."; others: a hint "日本語|English" or NULL */
+  const char *opts;   /* BP_SELECT: "value=Label;value=..."; others: a hint or NULL */
 } BpParam;
 
 typedef struct BpJob BpJob;
@@ -42,7 +42,7 @@ typedef struct BpTool {
   const char *id;
   int cat;
   const char *icon;   /* a glyph of LunaSymbols-Solid, UTF-8 */
-  const char *ja, *en, *dja, *den;
+  const char *en, *den; /* name and description */
   int accept;         /* BP_IN_* */
   int min_files;      /* 1 = each file is processed on its own; 2 = needs several; 0 = takes any number as one job */
   const BpParam *params;
@@ -68,8 +68,8 @@ struct BpJob {
 
 extern const BpTool bp_tools[];
 extern const int bp_tool_count;
-extern const char *const bp_cat_names[BP_CAT_N][2]; /* ja, en */
-extern int bp_lang;                                 /* 0 Japanese, 1 English */
+extern const char *const bp_cat_names[BP_CAT_N];
+extern const char *(*bp_tr)(const char *);         /* the translation of a text; as written unless an app sets it */
 
 const BpTool *bp_tool_find(const char *id);
 void bp_job_init(BpJob *job, const BpTool *tool, const BpFile *in, int nin);

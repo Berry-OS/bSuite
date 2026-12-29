@@ -1116,6 +1116,11 @@ static void F(comp)(Doc *d, int lo, int hi, int depth, Rect r, SMP *buf) {
 #include <stdlib.h>
 #include <string.h>
 #include "ph.h"
+#include "../common/tr.h"
+static const char *as_written(const char *s) {
+  return s;
+}
+const char *(*text_tr)(const char *) = as_written;
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -1905,9 +1910,9 @@ static void doc_use(const Doc *d) {
 }
 
 /* ── blend modes ───────────────────────────────────────────────────── */
-const BlendInfo blend_info[BM_COUNT] = { {"通過", "pass"}, {"通常", "norm"}, {"ディザ合成", "diss"}, {"比較 (暗)", "dark"}, {"乗算", "mul "}, {"焼き込みカラー", "idiv"}, {"焼き込み (リニア)", "lbrn"}, {"カラー比較 (暗)", "dkCl"},
-  {"比較 (明)", "lite"}, {"スクリーン", "scrn"}, {"覆い焼きカラー", "div "}, {"覆い焼き (リニア) - 加算", "lddg"}, {"カラー比較 (明)", "lgCl"}, {"オーバーレイ", "over"}, {"ソフトライト", "sLit"}, {"ハードライト", "hLit"},
-  {"ビビッドライト", "vLit"}, {"リニアライト", "lLit"}, {"ピンライト", "pLit"}, {"ハードミックス", "hMix"}, {"差の絶対値", "diff"}, {"除外", "smud"}, {"減算", "fsub"}, {"除算", "fdiv"}, {"色相", "hue "}, {"彩度", "sat "}, {"カラー", "colr"}, {"輝度", "lum "}
+const BlendInfo blend_info[BM_COUNT] = { {"Pass through", "pass"}, {"Normal blend", "norm"}, {"Dissolve blend", "diss"}, {"Darken", "dark"}, {"Multiply", "mul "}, {"Colour burn", "idiv"}, {"Linear burn", "lbrn"}, {"Darker colour", "dkCl"},
+  {"Lighten", "lite"}, {"Screen blend", "scrn"}, {"Colour dodge", "div "}, {"Linear dodge (add)", "lddg"}, {"Lighter colour", "lgCl"}, {"Overlay", "over"}, {"Soft light", "sLit"}, {"Hard light", "hLit"},
+  {"Vivid light", "vLit"}, {"Linear light", "lLit"}, {"Pin light", "pLit"}, {"Hard mix", "hMix"}, {"Difference", "diff"}, {"Exclusion", "smud"}, {"Subtract", "fsub"}, {"Division", "fdiv"}, {"Hue", "hue "}, {"Saturation", "sat "}, {"Colour", "colr"}, {"Luminosity", "lum "}
 };
 static float lum(const float c[3]) {
   return .3f * c[0] + .59f * c[1] + .11f * c[2];
@@ -2386,14 +2391,14 @@ Doc *doc_blank(int w, int h) {
 }
 Doc *doc_new(int w, int h, uint32_t bg, int transparent) {
   Doc *d = doc_blank(w, h);
-  Layer *l = layer_add(d, L_PIXEL, transparent ? "レイヤー 1" : "背景");
+  Layer *l = layer_add(d, L_PIXEL, transparent ? _("Layer 1") : _("Background"));
   size_t i, n = (size_t)w * (size_t)h;
   l->px = img_new(0, 0, w, h, 4, 0);
   if (!transparent) for (i = 0; i < n; i++) {
       tint(l->px.d + i * 4, bg);
       l->px.d[i * 4 + 3] = 255;
     }
-  doc_commit(d, "新規");
+  doc_commit(d, _("New"));
   doc_saved(d);
   return d;
 }
@@ -2651,7 +2656,7 @@ void layer_dup(Doc *d, int i) {
   for (k = 0; k < n; k++) t[k] = layer_copy(d, &d->l[f + k]);
   {
     char s[96];
-    snprintf(s, sizeof s, "%.70s のコピー", t[n - 1].name);
+    snprintf(s, sizeof s, _("Copy of %.70s"), t[n - 1].name);
     snprintf(t[n - 1].name, sizeof t[0].name, "%s", s);
   }
   for (k = 0; k < n; k++) *insert(d, i + 1 + k) = t[k];
@@ -2752,7 +2757,7 @@ void layer_group(Doc *d) {
   dep = d->l[i].depth;
   for (k = f; k <= i; k++) d->l[k].depth++;
   d->cur = -1;
-  g = layer_add(d, L_GROUP, "グループ");
+  g = layer_add(d, L_GROUP, _("Layer group"));
   {
     Layer t = *g;
     memmove(d->l + i + 2, d->l + i + 1, sizeof(Layer) * (size_t)(d->n - i - 2));
@@ -2837,7 +2842,7 @@ void doc_flatten(Doc *d) {
   for (i = 0; i < d->n; i++) layer_clear(&d->l[i]);
   d->n = 0;
   d->cur = -1;
-  l = layer_add(d, L_PIXEL, "背景");
+  l = layer_add(d, L_PIXEL, _("Background"));
   l->px = m;
 }
 void doc_stamp(Doc *d) {
@@ -2847,7 +2852,7 @@ void doc_stamp(Doc *d) {
   Layer *l;
   d->cur = d->n - 1;
   if (d->cur >= 0 && d->l[d->cur].kind == L_GROUP) d->l[d->cur].open = 0;
-  l = layer_add(d, L_PIXEL, "表示レイヤーの結合");
+  l = layer_add(d, L_PIXEL, _("Merged visible layers"));
   l->px = m;
   img_trim(&l->px);
 }
@@ -3456,49 +3461,49 @@ void doc_histogram(Doc *d, int h[4][256]) {
 
 /* label, group, then label / low / high / default / step for every setting */
 const OpInfo op_info[OP_COUNT] = {
-  [OP_BRIGHT] = {"明るさ・コントラスト", 'a', 2, {{"明るさ", -150, 150, 0, 1}, {"コントラスト", -100, 100, 0, 1}}},
-  [OP_LEVELS] = {"レベル補正", 'a', 5, {{"入力 シャドウ", 0, 253, 0, 1}, {"入力 中間調", .1f, 9.99f, 1, .01f}, {"入力 ハイライト", 2, 255, 255, 1}, {"出力 シャドウ", 0, 255, 0, 1}, {"出力 ハイライト", 0, 255, 255, 1}}},
-  [OP_CURVES] = {"トーンカーブ", 'a', 0, {{0}}},
-  [OP_EXPOSURE] = {"露光量", 'a', 3, {{"露光量", -5, 5, 0, .01f}, {"オフセット", -.5f, .5f, 0, .001f}, {"ガンマ", .1f, 5, 1, .01f}}},
-  [OP_VIBRANCE] = {"自然な彩度", 'a', 2, {{"自然な彩度", -100, 100, 0, 1}, {"彩度", -100, 100, 0, 1}}},
-  [OP_HUESAT] = {"色相・彩度", 'a', 4, {{"色相", -180, 180, 0, 1}, {"彩度", -100, 100, 0, 1}, {"明度", -100, 100, 0, 1}, {"色彩の統一", 0, 1, 0, 0}}},
-  [OP_BALANCE] = {"カラーバランス", 'a', 10, {{"シャドウ C-R", -100, 100, 0, 1}, {"シャドウ M-G", -100, 100, 0, 1}, {"シャドウ Y-B", -100, 100, 0, 1}, {"中間調 C-R", -100, 100, 0, 1}, {"中間調 M-G", -100, 100, 0, 1}, {"中間調 Y-B", -100, 100, 0, 1}, {"ハイライト C-R", -100, 100, 0, 1}, {"ハイライト M-G", -100, 100, 0, 1}, {"ハイライト Y-B", -100, 100, 0, 1}, {"輝度を保持", 0, 1, 1, 0}}},
-  [OP_BW] = {"白黒", 'a', 6, {{"レッド系", -200, 300, 40, 1}, {"イエロー系", -200, 300, 60, 1}, {"グリーン系", -200, 300, 40, 1}, {"シアン系", -200, 300, 60, 1}, {"ブルー系", -200, 300, 20, 1}, {"マゼンタ系", -200, 300, 80, 1}}},
-  [OP_PHOTO] = {"レンズフィルター", 'a', 2, {{"適用量", 1, 100, 25, 1}, {"輝度を保持", 0, 1, 1, 0}}},
-  [OP_MIXER] = {"チャンネルミキサー", 'a', 12, {{"赤 ← 赤", -200, 200, 100, 1}, {"赤 ← 緑", -200, 200, 0, 1}, {"赤 ← 青", -200, 200, 0, 1}, {"赤 平行調整", -200, 200, 0, 1}, {"緑 ← 赤", -200, 200, 0, 1}, {"緑 ← 緑", -200, 200, 100, 1}, {"緑 ← 青", -200, 200, 0, 1}, {"緑 平行調整", -200, 200, 0, 1}, {"青 ← 赤", -200, 200, 0, 1}, {"青 ← 緑", -200, 200, 0, 1}, {"青 ← 青", -200, 200, 100, 1}, {"青 平行調整", -200, 200, 0, 1}}},
-  [OP_TEMP] = {"色温度・色かぶり", 'a', 2, {{"色温度", -100, 100, 0, 1}, {"色かぶり", -100, 100, 0, 1}}},
-  [OP_INVERT] = {"階調の反転", 'a', 0, {{0}}},
-  [OP_POSTERIZE] = {"ポスタリゼーション", 'a', 1, {{"階調数", 2, 64, 4, 1}}},
-  [OP_THRESHOLD] = {"2 階調化", 'a', 1, {{"しきい値", 1, 255, 128, 1}}},
-  [OP_GRADMAP] = {"グラデーションマップ", 'a', 1, {{"逆方向", 0, 1, 0, 0}}},
-  [OP_SHADOWS] = {"シャドウ・ハイライト", 'a', 3, {{"シャドウを明るく", 0, 100, 35, 1}, {"ハイライトを暗く", 0, 100, 0, 1}, {"半径", 1, 200, 30, 1}}},
-  [OP_GAUSS] = {"ぼかし (ガウス)", 'b', 1, {{"半径", .1f, 250, 4, .1f}}},
-  [OP_BOX] = {"ぼかし (ボックス)", 'b', 1, {{"半径", 1, 250, 6, 1}}},
-  [OP_MOTION] = {"ぼかし (移動)", 'b', 2, {{"距離", 1, 400, 30, 1}, {"角度", -180, 180, 0, 1}}},
-  [OP_ZOOMBLUR] = {"ぼかし (ズーム)", 'b', 3, {{"量", 1, 100, 20, 1}, {"中心 X %", 0, 100, 50, 1}, {"中心 Y %", 0, 100, 50, 1}}},
-  [OP_SPINBLUR] = {"ぼかし (回転)", 'b', 3, {{"角度", 1, 90, 10, 1}, {"中心 X %", 0, 100, 50, 1}, {"中心 Y %", 0, 100, 50, 1}}},
-  [OP_SURFACE] = {"ぼかし (表面)", 'b', 2, {{"半径", 1, 40, 6, 1}, {"しきい値", 2, 255, 30, 1}}},
-  [OP_MEDIAN] = {"中間値 (ノイズ除去)", 'n', 1, {{"半径", 1, 30, 2, 1}}},
-  [OP_SHARPEN] = {"シャープ", 's', 1, {{"量", 1, 200, 50, 1}}},
-  [OP_UNSHARP] = {"アンシャープマスク", 's', 3, {{"半径", .1f, 100, 2, .1f}, {"量 %", 1, 500, 100, 1}, {"しきい値", 0, 100, 0, 1}}},
-  [OP_HIGHPASS] = {"ハイパス", 's', 1, {{"半径", .1f, 250, 10, .1f}}},
-  [OP_NOISE] = {"ノイズを加える", 'n', 3, {{"量 %", .1f, 200, 12, .1f}, {"グレースケールノイズ", 0, 1, 0, 0}, {"パターン", 1, 99, 1, 1}}},
-  [OP_CLARITY] = {"明瞭度", 's', 2, {{"半径", 5, 150, 40, 1}, {"量", -100, 100, 40, 1}}},
-  [OP_EMBOSS] = {"エンボス", 'y', 3, {{"高さ", 1, 30, 3, 1}, {"角度", -180, 180, 135, 1}, {"量 %", 1, 500, 100, 1}}},
-  [OP_EDGES] = {"輪郭検出", 'y', 1, {{"反転", 0, 1, 0, 0}}},
-  [OP_OIL] = {"油彩", 'y', 2, {{"筆の大きさ", 1, 12, 4, 1}, {"細かさ", 4, 40, 16, 1}}},
-  [OP_MOSAIC] = {"モザイク", 'x', 1, {{"セルの大きさ", 2, 200, 12, 1}}},
-  [OP_CRYSTAL] = {"水晶", 'x', 1, {{"セルの大きさ", 3, 200, 16, 1}}},
-  [OP_HALFTONE] = {"カラーハーフトーン", 'x', 2, {{"網点の大きさ", 3, 60, 8, 1}, {"白黒", 0, 1, 0, 0}}},
-  [OP_TWIRL] = {"渦巻き", 'd', 1, {{"角度", -999, 999, 120, 1}}},
-  [OP_PINCH] = {"つまむ・膨張", 'd', 1, {{"量", -100, 100, 50, 1}}},
-  [OP_RIPPLE] = {"波紋", 'd', 3, {{"振幅", 1, 100, 8, 1}, {"波長", 4, 400, 60, 1}, {"同心円", 0, 1, 0, 0}}},
-  [OP_POLAR] = {"極座標", 'd', 1, {{"極座標を直交座標に", 0, 1, 0, 0}}},
-  [OP_MAXIMUM] = {"明るさの最大値", 'o', 1, {{"半径", 1, 100, 2, 1}}},
-  [OP_MINIMUM] = {"明るさの最小値", 'o', 1, {{"半径", 1, 100, 2, 1}}},
-  [OP_CLOUDS] = {"雲模様", 'r', 2, {{"大きさ", 8, 1000, 200, 1}, {"パターン", 1, 99, 1, 1}}},
-  [OP_VIGNETTE] = {"周辺光量", 'r', 3, {{"量", -100, 100, -50, 1}, {"中心点", 0, 100, 50, 1}, {"ぼかし", 1, 100, 60, 1}}},
-  [OP_OFFSET] = {"スクロール", 'o', 2, {{"水平 %", -100, 100, 50, 1}, {"垂直 %", -100, 100, 50, 1}}},
+  [OP_BRIGHT] = {"Brightness/contrast", 'a', 2, {{"Brightness", -150, 150, 0, 1}, {"Contrast", -100, 100, 0, 1}}},
+  [OP_LEVELS] = {"Levels", 'a', 5, {{"Input shadows", 0, 253, 0, 1}, {"Input midtones", .1f, 9.99f, 1, .01f}, {"Input highlights", 2, 255, 255, 1}, {"Output shadows", 0, 255, 0, 1}, {"Output highlights", 0, 255, 255, 1}}},
+  [OP_CURVES] = {"Curves", 'a', 0, {{0}}},
+  [OP_EXPOSURE] = {"Exposure", 'a', 3, {{"Exposure", -5, 5, 0, .01f}, {"Offset", -.5f, .5f, 0, .001f}, {"Gamma", .1f, 5, 1, .01f}}},
+  [OP_VIBRANCE] = {"Vibrance", 'a', 2, {{"Vibrance", -100, 100, 0, 1}, {"Saturation", -100, 100, 0, 1}}},
+  [OP_HUESAT] = {"Hue/saturation", 'a', 4, {{"Hue", -180, 180, 0, 1}, {"Saturation", -100, 100, 0, 1}, {"Lightness", -100, 100, 0, 1}, {"Colourise", 0, 1, 0, 0}}},
+  [OP_BALANCE] = {"Colour balance", 'a', 10, {{"Shadows C-R", -100, 100, 0, 1}, {"Shadows M-G", -100, 100, 0, 1}, {"Shadows Y-B", -100, 100, 0, 1}, {"Midtones C-R", -100, 100, 0, 1}, {"Midtones M-G", -100, 100, 0, 1}, {"Midtones Y-B", -100, 100, 0, 1}, {"Highlights C-R", -100, 100, 0, 1}, {"Highlights M-G", -100, 100, 0, 1}, {"Highlights Y-B", -100, 100, 0, 1}, {"Keep luminosity", 0, 1, 1, 0}}},
+  [OP_BW] = {"Black and white", 'a', 6, {{"Reds", -200, 300, 40, 1}, {"Yellows", -200, 300, 60, 1}, {"Greens", -200, 300, 40, 1}, {"Cyans", -200, 300, 60, 1}, {"Blues", -200, 300, 20, 1}, {"Magentas", -200, 300, 80, 1}}},
+  [OP_PHOTO] = {"Photo filter", 'a', 2, {{"Density", 1, 100, 25, 1}, {"Keep luminosity", 0, 1, 1, 0}}},
+  [OP_MIXER] = {"Channel mixer", 'a', 12, {{"Red ← red", -200, 200, 100, 1}, {"Red ← green", -200, 200, 0, 1}, {"Red ← blue", -200, 200, 0, 1}, {"Red constant", -200, 200, 0, 1}, {"Green ← red", -200, 200, 0, 1}, {"Green ← green", -200, 200, 100, 1}, {"Green ← blue", -200, 200, 0, 1}, {"Green constant", -200, 200, 0, 1}, {"Blue ← red", -200, 200, 0, 1}, {"Blue ← green", -200, 200, 0, 1}, {"Blue ← blue", -200, 200, 100, 1}, {"Blue constant", -200, 200, 0, 1}}},
+  [OP_TEMP] = {"Temperature and tint", 'a', 2, {{"Temperature", -100, 100, 0, 1}, {"Colour cast", -100, 100, 0, 1}}},
+  [OP_INVERT] = {"Invert colours", 'a', 0, {{0}}},
+  [OP_POSTERIZE] = {"Posterise", 'a', 1, {{"Tone steps", 2, 64, 4, 1}}},
+  [OP_THRESHOLD] = {"Two tones", 'a', 1, {{"Threshold", 1, 255, 128, 1}}},
+  [OP_GRADMAP] = {"Gradient map", 'a', 1, {{"Reversed", 0, 1, 0, 0}}},
+  [OP_SHADOWS] = {"Shadows/highlights", 'a', 3, {{"Lighten shadows", 0, 100, 35, 1}, {"Darken highlights", 0, 100, 0, 1}, {"Radius", 1, 200, 30, 1}}},
+  [OP_GAUSS] = {"Gaussian blur", 'b', 1, {{"Radius", .1f, 250, 4, .1f}}},
+  [OP_BOX] = {"Box blur", 'b', 1, {{"Radius", 1, 250, 6, 1}}},
+  [OP_MOTION] = {"Motion blur", 'b', 2, {{"Distance", 1, 400, 30, 1}, {"Angle", -180, 180, 0, 1}}},
+  [OP_ZOOMBLUR] = {"Zoom blur", 'b', 3, {{"Amount", 1, 100, 20, 1}, {"Centre X %", 0, 100, 50, 1}, {"Centre Y %", 0, 100, 50, 1}}},
+  [OP_SPINBLUR] = {"Spin blur", 'b', 3, {{"Angle", 1, 90, 10, 1}, {"Centre X %", 0, 100, 50, 1}, {"Centre Y %", 0, 100, 50, 1}}},
+  [OP_SURFACE] = {"Surface blur", 'b', 2, {{"Radius", 1, 40, 6, 1}, {"Threshold", 2, 255, 30, 1}}},
+  [OP_MEDIAN] = {"Median (removes noise)", 'n', 1, {{"Radius", 1, 30, 2, 1}}},
+  [OP_SHARPEN] = {"Sharpen", 's', 1, {{"Amount", 1, 200, 50, 1}}},
+  [OP_UNSHARP] = {"Unsharp mask", 's', 3, {{"Radius", .1f, 100, 2, .1f}, {"Amount %", 1, 500, 100, 1}, {"Threshold", 0, 100, 0, 1}}},
+  [OP_HIGHPASS] = {"High pass", 's', 1, {{"Radius", .1f, 250, 10, .1f}}},
+  [OP_NOISE] = {"Add noise", 'n', 3, {{"Amount %", .1f, 200, 12, .1f}, {"Grey noise", 0, 1, 0, 0}, {"Pattern", 1, 99, 1, 1}}},
+  [OP_CLARITY] = {"Clarity", 's', 2, {{"Radius", 5, 150, 40, 1}, {"Amount", -100, 100, 40, 1}}},
+  [OP_EMBOSS] = {"Emboss", 'y', 3, {{"Height", 1, 30, 3, 1}, {"Angle", -180, 180, 135, 1}, {"Amount %", 1, 500, 100, 1}}},
+  [OP_EDGES] = {"Find edges", 'y', 1, {{"Invert", 0, 1, 0, 0}}},
+  [OP_OIL] = {"Oil paint", 'y', 2, {{"Stroke size", 1, 12, 4, 1}, {"Fineness", 4, 40, 16, 1}}},
+  [OP_MOSAIC] = {"Mosaic", 'x', 1, {{"Cell size", 2, 200, 12, 1}}},
+  [OP_CRYSTAL] = {"Crystals", 'x', 1, {{"Cell size", 3, 200, 16, 1}}},
+  [OP_HALFTONE] = {"Colour halftone", 'x', 2, {{"Dot size", 3, 60, 8, 1}, {"Black and white", 0, 1, 0, 0}}},
+  [OP_TWIRL] = {"Twirl", 'd', 1, {{"Angle", -999, 999, 120, 1}}},
+  [OP_PINCH] = {"Pinch/bloat", 'd', 1, {{"Amount", -100, 100, 50, 1}}},
+  [OP_RIPPLE] = {"Ripple", 'd', 3, {{"Amplitude", 1, 100, 8, 1}, {"Wavelength", 4, 400, 60, 1}, {"Concentric rings", 0, 1, 0, 0}}},
+  [OP_POLAR] = {"Polar coordinates", 'd', 1, {{"Polar to rectangular", 0, 1, 0, 0}}},
+  [OP_MAXIMUM] = {"Maximum brightness", 'o', 1, {{"Radius", 1, 100, 2, 1}}},
+  [OP_MINIMUM] = {"Minimum brightness", 'o', 1, {{"Radius", 1, 100, 2, 1}}},
+  [OP_CLOUDS] = {"Clouds", 'r', 2, {{"Extent", 8, 1000, 200, 1}, {"Pattern", 1, 99, 1, 1}}},
+  [OP_VIGNETTE] = {"Vignette", 'r', 3, {{"Amount", -100, 100, -50, 1}, {"Middle", 0, 100, 50, 1}, {"Blur", 1, 100, 60, 1}}},
+  [OP_OFFSET] = {"Scroll offset", 'o', 2, {{"Horizontal %", -100, 100, 50, 1}, {"Vertical %", -100, 100, 50, 1}}},
 };
 void adj_init(Adj *a, int op) {
   int i, k;
@@ -5129,14 +5134,14 @@ Doc *smart_open(const Layer *l, char *err, size_t cap) {
   Layer *q;
   if (s->b) return doc_load(s->b, s->n, err, cap);
   if (s->im.w > PH_MAX || s->im.h > PH_MAX || s->im.w < 1 || s->im.h < 1) {
-    snprintf(err, cap, "中身が大きすぎます。");
+    snprintf(err, cap, _("The content is too large."));
     return NULL;
   }
   d = doc_blank(s->im.w, s->im.h);
-  q = layer_add(d, L_PIXEL, "中身");
+  q = layer_add(d, L_PIXEL, _("Content data"));
   q->px = img_dup(&s->im);
   q->px.x = q->px.y = 0;
-  doc_commit(d, "開く");
+  doc_commit(d, _("Open"));
   doc_saved(d);
   return d;
 }
@@ -6179,7 +6184,7 @@ static int ext_is(const char *a, const char *b) {
 static void lose(Doc *d, const char *what) {
   size_t n = strlen(d->lost);
   if (!strstr(d->lost, what) && n + strlen(what) + 8 < sizeof d->lost) {
-    if (n) strcat(d->lost, "、");
+    if (n) strcat(d->lost, _(", "));
     strcat(d->lost, what);
   }
 }
@@ -7163,7 +7168,7 @@ static void icc_px(const Icc *c, uint8_t *p, size_t n) {
   icc_img(c, &m);
 }
 static void icc_note(Doc *d, const Icc *c) {
-  snprintf(d->note, sizeof d->note, "カラープロファイル「%s」から sRGB に変換しました", *c->name ? c->name : "名前なし");
+  snprintf(d->note, sizeof d->note, _("Converted from the colour profile “%s” to sRGB"), *c->name ? c->name : _("unnamed"));
 }
 static Icc *icc_find(const uint8_t *b, size_t n) {               /* the profile inside of a PNG or JPEG file */
   Icc *c = NULL;
@@ -8227,7 +8232,7 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
   double res;
   if (!tif_open(&t, b, n) || !(ifd = t4(&t, 4))) return NULL;
   if (!(s = tif_pixels(&t, ifd, &j, 1))) {
-    snprintf(err, cap, "この TIFF の形式 (圧縮 %d、%d ビット) には対応していません。", (int)tif_num(&t, ifd, 259, 0, 1), (int)tif_num(&t, ifd, 258, 0, 1));
+    snprintf(err, cap, _("This kind of TIFF (compression %d, %d bits) is not supported."), (int)tif_num(&t, ifd, 259, 0, 1), (int)tif_num(&t, ifd, 258, 0, 1));
     return NULL;
   }
   ph = (int)tif_num(&t, ifd, 262, 0, 1);
@@ -8237,7 +8242,7 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
   ex = j.spp > base ? (int)tif_num(&t, ifd, 338, 0, 0) : 0;
   if (j.spp < base || ph > 6 || ph == 4 || ph == 6) {
     free(s);
-    snprintf(err, cap, "この TIFF の色の形式には対応していません。");
+    snprintf(err, cap, _("The colour format of this TIFF is not supported."));
     return NULL;
   }
   deep = ph == 5 ? 2 : wide_ ? 1 : 0;
@@ -8245,7 +8250,7 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
   d->deep = deep;
   res = tif_num(&t, ifd, 282, 0, 0) * (tif_num(&t, ifd, 296, 0, 2) == 3 ? 2.54 : 1);
   if (res >= 1 && res < 10000) d->res = res;
-  l = layer_add(d, L_PIXEL, "背景");
+  l = layer_add(d, L_PIXEL, _("Background"));
   m = &l->px;
   *m = img_new(0, 0, j.w, j.h, 4, 0);
   if (deep) {
@@ -8255,7 +8260,7 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
   at = tif_tag(&t, ifd, 34675, &c, &ty);
   if (deep == 2) {
     d->ink = ink_from(at ? b + at : NULL, c);
-    if (wide_) lose(d, "CMYK の 16 ビットの階調 (8 ビットに変換しました)");
+    if (wide_) lose(d, _("16-bit tones of CMYK (converted to 8 bits)"));
   }
   else if (at) icc = icc_read(b + at, c);
   at = tif_tag(&t, ifd, 320, &c, &ty);
@@ -8292,7 +8297,7 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
   if (deep == 2) {
     doc_use(d);
     ink_view(d->ink, m->ex, m->d, px);
-    snprintf(d->note, sizeof d->note, "CMYK として開きました (%s)", d->ink->name);
+    snprintf(d->note, sizeof d->note, _("Opened as CMYK (%s)"), d->ink->name);
   }
   if (icc) {
     if (icc->n < 4) {
@@ -8301,10 +8306,10 @@ static Doc *tiff_read(const uint8_t *b, size_t n, char *err, size_t cap) {
     }
     icc_free(icc);
   }
-  if (j.bad) lose(d, "壊れた部分の画素");
+  if (j.bad) lose(d, _("pixels of damaged parts"));
   k = (int)tif_num(&t, ifd, 274, 0, 1);
   if (k > 1 && k < 9) doc_orient(d, k);
-  if (tif_num(&t, ifd, 254, 0, 0) == 0 && t4(&t, ifd + 2 + (size_t)t2(&t, ifd) * 12)) lose(d, "2 ページ目から");
+  if (tif_num(&t, ifd, 254, 0, 0) == 0 && t4(&t, ifd + 2 + (size_t)t2(&t, ifd) * 12)) lose(d, _("pages after the first"));
   return d;
 }
 
@@ -8436,7 +8441,7 @@ static void adj_read(Doc *d, Layer *l, const uint8_t *key, Rd q) {
     a.p[2] = rf4(&q);
   }
   if (q.bad) {
-    lose(d, "一部の調整レイヤー");
+    lose(d, _("some adjustment layers"));
     return;
   }
   for (k = 0; k < (op == OP_LEVELS ? 20 : op_info[op].n); k++) {
@@ -8662,11 +8667,11 @@ static void psd_layers(Doc *d, Rd *r, int mode, int depth, int big, const uint8_
           if (bk) for (k = 0; k < BM_COUNT; k++) if (key_is(bk, blend_info[k].key)) l->mode = k;
         }
       }
-      else if (key_is(kk, "TySh")) lose(d, "文字レイヤーの編集情報 (画像として読み込みました)");
+      else if (key_is(kk, "TySh")) lose(d, _("editable text of text layers (read as pictures)"));
       else if (key_is(kk, "lfx2") || key_is(kk, "lrFX") || key_is(kk, "lmfx")) {
-        if (len > 100 || key_is(kk, "lmfx")) lose(d, "レイヤー効果");
+        if (len > 100 || key_is(kk, "lmfx")) lose(d, _("Layer effects"));
       }
-      else if (key_is(kk, "SoLd") || key_is(kk, "PlLd") || key_is(kk, "SoLE")) lose(d, "スマートオブジェクト (画像として読み込みました)");
+      else if (key_is(kk, "SoLd") || key_is(kk, "PlLd") || key_is(kk, "SoLE")) lose(d, _("smart objects (read as pictures)"));
       else if (key_is(kk, "vmsk") || key_is(kk, "vsms")) {
         int off;
         r4(&q);
@@ -8674,7 +8679,7 @@ static void psd_layers(Doc *d, Rd *r, int mode, int depth, int big, const uint8_
         path_drop(&in[i].path);
         in[i].path = psd_path(q, d->w, d->h, &in[i].nz);
         if (off & 4) path_drop(&in[i].path);
-        if (off & 1) lose(d, "ベクトルマスクの反転");
+        if (off & 1) lose(d, _("inverted vector masks"));
       }
       else if (key_is(kk, "SoCo") && psd_color(q, &in[i].color)) in[i].fill = 1;
       else if (key_is(kk, "vstk")) in[i].stroke = q;
@@ -8682,7 +8687,7 @@ static void psd_layers(Doc *d, Rd *r, int mode, int depth, int big, const uint8_
       (char)kk[0], (char)kk[1], (char)kk[2], (char)kk[3], 0
       }))) {
         if (!l->px.w) in[i].skip = 1;
-        lose(d, kk[2] == 'F' ? "塗りつぶしレイヤー" : "一部の調整レイヤー");
+        lose(d, kk[2] == 'F' ? _("fill layers") : _("some adjustment layers"));
       }
       else adj_read(d, l, kk, q);
     }
@@ -8707,12 +8712,12 @@ static void psd_layers(Doc *d, Rd *r, int mode, int depth, int big, const uint8_
         if (!l->has_mask) continue;
         img_free(&l->mask);
         l->mask = img_new(in[i].mx, in[i].my, in[i].mw, in[i].mh, 1, in[i].mdef);
-        if (!planes(&q, cm, in[i].mw, in[i].mh, 1, depth, big, l->mask.d, NULL)) lose(d, "壊れたマスク");
+        if (!planes(&q, cm, in[i].mw, in[i].mh, 1, depth, big, l->mask.d, NULL)) lose(d, _("damaged masks"));
         continue;
       }
       if (!px || c->id > 3 || c->id < -1 || (c->id >= 0 && pl[c->id]) || (c->id == -1 && al)) continue;
       o = xalloc(px * (two ? 2 : 1));
-      if (!planes(&q, cm, l->px.w, l->px.h, 1, depth, big, o, two ? o + px : NULL)) lose(d, "壊れたレイヤーの画素");
+      if (!planes(&q, cm, l->px.w, l->px.h, 1, depth, big, o, two ? o + px : NULL)) lose(d, _("pixels of damaged layers"));
       if (c->id < 0) {
         al = o;
         ax = two ? o + px : NULL;
@@ -8768,7 +8773,7 @@ static void psd_layers(Doc *d, Rd *r, int mode, int depth, int big, const uint8_
       img_free(&l->mask);
       l->mask = m;
       l->has_mask = l->mask_on = 1;
-      snprintf(d->note, sizeof d->note, "ベクトルマスクをレイヤーマスクに変えました");
+      snprintf(d->note, sizeof d->note, _("vector masks were turned into layer masks"));
     }
     path_drop(&in[i].path);
     if (in[i].sect == 3) dep++;
@@ -8815,7 +8820,7 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
   mode = (int)r2(r);
   big = ver == 2;
   if (r->bad || w < 1 || h < 1 || w > PH_MAX || h > PH_MAX || (double)w * h > PH_MAXPIX || nc < 1 || nc > 56 || (depth != 1 && depth != 8 && depth != 16 && depth != 32)) {
-    snprintf(err, cap, "この PSD の大きさ・形式には対応していません。");
+    snprintf(err, cap, _("The size or kind of this PSD is not supported."));
     return NULL;
   }
   d = doc_blank(w, h);
@@ -8839,7 +8844,7 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
     }
     else if (id >= 2000 && id < 2998 && !q.bad) {
       if (!d->work) d->work = psd_path(q, w, h, NULL);
-      else lose(d, "2 つ目からの保存済みパス");
+      else lose(d, _("saved paths after the first"));
     }
     else if (id == 1039 && !q.bad) prof = q;
     if (id == 1005 && !q.bad) {
@@ -8850,7 +8855,7 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
   d->deep = mode == 4 ? 2 : depth > 8 && (mode == 3 || mode == 1) ? 1 : 0;
   if (mode == 4) {
     d->ink = ink_from(prof.p, prof.n);
-    snprintf(d->note, sizeof d->note, "CMYK として開きました (%s)", d->ink->name);
+    snprintf(d->note, sizeof d->note, _("Opened as CMYK (%s)"), d->ink->name);
   }
   else if (prof.p) icc = icc_read(prof.p, prof.n);
   doc_use(d);
@@ -8887,7 +8892,7 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
       free(t);
       doc_free(d);
       icc_free(icc);
-      snprintf(err, cap, "PSD の画像データを読めません。");
+      snprintf(err, cap, _("The image data of the PSD cannot be read."));
       return NULL;
     }
     if (cm == 1) {
@@ -8911,7 +8916,7 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
       if (two) xl[i] = lo + (size_t)i * px;
     }
     d->cur = d->n - 1;
-    l = layer_add(d, L_PIXEL, "背景");
+    l = layer_add(d, L_PIXEL, _("Background"));
     l->px = img_new(0, 0, w, h, 4, 0);
     if (d->deep) {
       l->px.deep = d->deep;
@@ -8944,9 +8949,9 @@ static Doc *psd_read(Rd *r, char *err, size_t cap) {
   }
   icc_free(icc);
   d->cur = d->n - 1;
-  if (depth > 8 && d->deep != 1) lose(d, "16 / 32 ビットの階調 (8 ビットに変換しました)");
-  else if (depth == 32) lose(d, "32 ビットの階調 (16 ビットに変換しました)");
-  if (mode == 9) lose(d, "Lab カラー (RGB に変換しました)");
+  if (depth > 8 && d->deep != 1) lose(d, _("16 / 32-bit tones (converted to 8 bits)"));
+  else if (depth == 32) lose(d, _("32-bit tones (converted to 16 bits)"));
+  if (mode == 9) lose(d, _("Lab colours (converted to RGB)"));
   return d;
 }
 static size_t pack(const uint8_t *s, size_t n, uint8_t *o) {       /* o holds n + n / 128 + 1 */
@@ -9152,13 +9157,13 @@ const char *save_loses(const Doc *d, const char *ext) {
     f |= layer_fx(&d->l[i]);
     a |= d->l[i].kind == L_ADJ && !psd_adj(NULL, &d->l[i].adj);
   }
-  snprintf(t, sizeof t, "%s%s%s%s%s", x ? "文字の編集情報 (画像になります)" : "", x && f ? "、" : "", f ? "レイヤー効果の編集情報 (画像になります)" : "", (x || f) && a ? "、" : "", a ? "PSD にない調整レイヤー (外れます)" : "");
+  snprintf(t, sizeof t, "%s%s%s%s%s", x ? _("editable text (becomes a picture)") : "", x && f ? _(", ") : "", f ? _("editable layer effects (become a picture)") : "", (x || f) && a ? _(", ") : "", a ? _("adjustment layers unknown to PSD (left out)") : "");
   for (i = f = x = 0; i < d->n; i++) {
     x |= d->l[i].kind == L_SMART;
     f |= d->l[i].kind == L_SHAPE && !layer_fx(&d->l[i]) && !psd_vector(d, &d->l[i]);
   }
-  if (x) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%s", *t ? "、" : "", "スマートオブジェクトの中身 (画像になります)");
-  if (f) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%s", *t ? "、" : "", "シェイプの線 (画像になります)");
+  if (x) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%s", *t ? _(", ") : "", _("contents of smart objects (become a picture)"));
+  if (f) snprintf(t + strlen(t), sizeof t - strlen(t), "%s%s", *t ? _(", ") : "", _("lines of shapes (become a picture)"));
   return t;
 }
 typedef struct {
@@ -10385,13 +10390,13 @@ static Doc *raw_read(const uint8_t *b, size_t n, int *is, char *err, size_t cap)
   if (!*is) return NULL;
   if (!raw_decode(&r)) {
     free(r.px);
-    snprintf(err, cap, "この RAW の記録方式 (圧縮 %d) には対応していません。DNG に変換すると開けることがあります。", (int)tif_num(&r.t, r.ifd, 259, 0, 1));
+    snprintf(err, cap, _("This kind of RAW (compression %d) is not supported. It may open after conversion to DNG."), (int)tif_num(&r.t, r.ifd, 259, 0, 1));
     return NULL;
   }
   raw_frame(&r);
   if (r.crop.w < 16 || r.crop.h < 16) {
     free(r.px);
-    snprintf(err, cap, "ファイルが壊れています。");
+    snprintf(err, cap, _("The file is damaged."));
     return NULL;
   }
   for (i = 0; i < 4; i++) k.gain[i] = 1;
@@ -10459,7 +10464,7 @@ static Doc *raw_read(const uint8_t *b, size_t n, int *is, char *err, size_t cap)
   }
   d = doc_blank(r.crop.w, r.crop.h);
   d->deep = 1;
-  l = layer_add(d, L_PIXEL, "背景");
+  l = layer_add(d, L_PIXEL, _("Background"));
   l->px = img_new(0, 0, d->w, d->h, 4, 0);
   l->px.ex = xalloc(BYTES(&l->px));
   l->px.deep = 1;
@@ -10470,7 +10475,7 @@ static Doc *raw_read(const uint8_t *b, size_t n, int *is, char *err, size_t cap)
   free(enc);
   t = (int)tif_num(&r.t, t4(&r.t, 4), 274, 0, 1);
   if (t > 1 && t < 9) doc_orient(d, t);
-  snprintf(d->note, sizeof d->note, "RAW を 16 bit で現像しました (%s)", matrix ? "ファイルの色行列を使用" : fit <= .12f ? "色はカメラの内蔵プレビューに合わせました" : "色は推定です");
+  snprintf(d->note, sizeof d->note, _("Developed the RAW in 16 bits (%s)"), matrix ? _("using the colour matrix of the file") : fit <= .12f ? _("colours match the preview made by the camera") : _("colours are estimated"));
   free(r.px);
   return d;
 }
@@ -10496,12 +10501,12 @@ Doc *doc_load(const uint8_t *b, size_t n, char *err, size_t cap) {
   int is = 0;
   Icc *icc = NULL;
   Rd r = { b, n, 0, 0 };
-  snprintf(err, cap, "この形式の画像は読めません。");
+  snprintf(err, cap, _("Images of this kind cannot be read."));
   if (n < 8) return NULL;
   if (!memcmp(b, "BPH1", 4) || !memcmp(b, "BPH2", 4)) {
     d = bph_read(&r);
     if (!d) {
-      snprintf(err, cap, "ファイルが壊れています。");
+      snprintf(err, cap, _("The file is damaged."));
       return NULL;
     }
   }
@@ -10509,7 +10514,7 @@ Doc *doc_load(const uint8_t *b, size_t n, char *err, size_t cap) {
     if (!(d = psd_read(&r, err, cap))) return NULL;
   }
   else if ((oth = raw_other(b, n))) {
-    snprintf(err, cap, "RAW の %s には対応していません。DNG に変換すると開けます。", oth);
+    snprintf(err, cap, _("RAW with %s is not supported. It opens after conversion to DNG."), oth);
     return NULL;
   }
   else if (tif_open(&tf, b, n)) {
@@ -10521,16 +10526,16 @@ Doc *doc_load(const uint8_t *b, size_t n, char *err, size_t cap) {
     Layer *l;
     if (n > 0x7FFFFFF0 || !stbi_info_from_memory(b, (int)n, &w, &h, &c)) return NULL;
     if (w > PH_MAX || h > PH_MAX || (double)w * h > PH_MAXPIX) {
-      snprintf(err, cap, "画像が大きすぎます (%d × %d)。", w, h);
+      snprintf(err, cap, _("The image is too large (%d × %d)."), w, h);
       return NULL;
     }
     two = b[0] == 0x89 && stbi_is_16_bit_from_memory(b, (int)n);
     if (!(p = two ? (uint8_t *)stbi_load_16_from_memory(b, (int)n, &w, &h, &c, 4) : stbi_load_from_memory(b, (int)n, &w, &h, &c, 4))) {
-      snprintf(err, cap, "画像が壊れています。");
+      snprintf(err, cap, _("The image is damaged."));
       return NULL;
     }
     d = doc_blank(w, h);
-    l = layer_add(d, L_PIXEL, "背景");
+    l = layer_add(d, L_PIXEL, _("Background"));
     l->px = img_new(0, 0, 0, 0, 4, 0);
     free(l->px.d);
     l->px.w = w;
@@ -10550,7 +10555,7 @@ Doc *doc_load(const uint8_t *b, size_t n, char *err, size_t cap) {
     }
     if (b[0] == 0xFF && b[1] == 0xD8 && (t = exif_turn(b, n)) > 1) doc_orient(d, t);
   }
-  doc_commit(d, "開く");
+  doc_commit(d, _("Open"));
   doc_saved(d);
   return d;
 }
@@ -10559,7 +10564,7 @@ Doc *doc_open(const char *path, char *err, size_t cap) {
   unsigned char *b = file_read(path, &n);
   Doc *d;
   if (!b) {
-    snprintf(err, cap, "ファイルを読めません。");
+    snprintf(err, cap, _("Cannot read the file."));
     return NULL;
   }
   if ((d = doc_load(b, n, err, cap))) snprintf(d->path, sizeof d->path, "%s", path);
@@ -10633,11 +10638,11 @@ int doc_export(Doc *d, const char *path, int quality, int bits_, int profile, ch
       }
     }
   } else {
-    snprintf(err, cap, "保存できる形式は bph、psd、png、jpg、tif、bmp、tga です。");
+    snprintf(err, cap, _("Images can be saved as bph, psd, png, jpg, tif, bmp and tga."));
     return 0;
   }
-  if (!ok || !b.n) snprintf(err, cap, "画像を作れませんでした。");
-  else if (!(ok = file_write(path, b.p, b.n))) snprintf(err, cap, "ファイルに書き込めません。");
+  if (!ok || !b.n) snprintf(err, cap, _("Could not make the image."));
+  else if (!(ok = file_write(path, b.p, b.n))) snprintf(err, cap, _("Cannot write the file."));
   free(b.p);
   return ok;
 }

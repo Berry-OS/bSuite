@@ -82,6 +82,34 @@ You’ll need GCC, GNU Make, binutils, pkg-config, and development files for GLF
   <a href="samples/friends.py"><img src="shots/b3D.png" width="49%" alt="b3D with two little people on an island seen through the camera"></a>
 </p>
 
+### Paperwork for the festival
+
+Even a summer festival needs a quote and a newsletter. Both files below come straight out of `--convert`, with no window opened.
+
+<p align="center">
+  <a href="samples/festival-quote.xlsx"><img src="shots/print-quote.png" width="49%" alt="A Japanese quote printed by bSheet, with evenly spread headings, vertical group labels and dotted, dash-dot and double borders"></a>
+  <a href="samples/newsletter.docx"><img src="shots/print-newsletter.png" width="49%" alt="A Japanese newsletter printed by bWord, with a table in its header, a boxed phrase, a picture and a programme"></a>
+</p>
+
+- [**bSheet · Quote**](samples/festival-quote.xlsx) — Era dates, text in several looks inside one cell, vertical labels, merged cells, a header and a footer. Order 500 fans in D20 and the total in red follows.
+- [**bWord · Newsletter**](samples/newsletter.docx) — A masthead made of a table, a shaded title, a boxed phrase and a programme with three kinds of rules.
+
+```sh
+./bsuite bSheet --convert samples/festival-quote.xlsx quote.pdf
+./bsuite bWord --convert samples/newsletter.docx newsletter.pdf
+```
+
+Opening `.doc`, `.docx`, `.xls` and `.xlsx` files aims at the line breaks, page breaks, borders and row heights that other office programs print. Most ordinary documents come very close. Floating tables, WMF pictures and some chart styles still differ.
+
+### English or Japanese
+
+<p align="center">
+  <img src="shots/bSheet-en.png" width="49%" alt="bSheet with its ribbon in English">
+  <img src="shots/bSheet-ja.png" width="49%" alt="The same workbook with the ribbon in Japanese">
+</p>
+
+All nine apps follow the language of your system. Set `LUNA_LANG=en` or `LUNA_LANG=ja` to choose one. Their texts live in one `lang.csv` per app: add a column to translate an app into another language, then rebuild.
+
 ### From a dimension to an animation
 
 <p align="center">

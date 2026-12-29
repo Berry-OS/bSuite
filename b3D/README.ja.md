@@ -38,7 +38,7 @@ Copyright (c) 2026 Yuichiro Nakada / MPL-2.0
 - 読み込み: Blender (2.4 〜 5 の `.blend`)、glTF / GLB、VRM、VRoid Studio(`.vroid`。同じフォルダーに同じ名前で書き出した `.vrm` が必要)、FBX、OBJ、STL、PLY、3MF、COLLADA (DAE)、3DS、OFF、STEP、FreeCAD (FCStd)、bCad
 - 書き出し: GLB、glTF、`.blend`、FBX、OBJ、STL、PLY、3MF、COLLADA (DAE)、OFF、PNG
 
-保存形式 `.b3d` は gzip で圧縮した JSON です (`zcat 作品.b3d` で読めます)。形状の数値は小さくまとめて入れます。4096 頂点以上の形状の座標は Blender と同じくらいの細かさ (24 ビット) に丸め、ほかは一切変えません。圧縮していない以前の `.b3d` も開けますが、新しい `.b3d` は以前の b3D では開けません。
+保存形式 `.b3d` は gzip で圧縮した JSON です (`zcat 作品.b3d` で読めます)。形状の数値は小さくまとめて入れます。4096 頂点以上の形状の座標は Blender と同じくらいの細かさ (24 ビット) に丸め、ほかは一切変えません。同じ画像は、何度使っていても 1 回だけ入れます。1 コマずつ形状を持つアニメーションでは、面や UV など各コマで同じものは 1 回だけ、頂点は前のコマからの差だけを入れます (`"like"` が基にする形状の data の id。そのファイルは先頭が `"b3d"` でなく `"b3d2"`)。スクリプトで data を消したり並べ替えたりするときは、`"like"` が指すものを先に残してください。圧縮していない以前の `.b3d` も開けますが、新しい `.b3d` は以前の b3D では開けません。
 
 ## AI から使う (MCP)
 

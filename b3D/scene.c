@@ -12,6 +12,8 @@
 #undef B
 #undef FAIL
 #include "scene.h"
+#include "../common/tr.h"
+#include <stdatomic.h>
 #if !defined(__EMSCRIPTEN__)
 #include <pthread.h>
 #define THREADS 1
@@ -45,7 +47,7 @@ static inline double sq_(double x) { return x * x; }
 #define V3A(a) v3((a)[0], (a)[1], (a)[2])
 static unsigned g_stamp;
 static unsigned stamp(void) {
-  return ++g_stamp;
+  return __atomic_add_fetch(&g_stamp, 1, __ATOMIC_RELAXED);
 }
 static double comp(V3 v, int i) {
   return i == 0 ? v.x : i == 1 ? v.y : v.z;
@@ -162,7 +164,7 @@ J *j_parse(const char *p, size_t n, char *err, size_t cap) {
   J *o = xalloc(sizeof *o);
   j_value(&s, o);
   if (s.bad) {
-    if (err) snprintf(err, cap, "JSON として読めません (%zu 文字目)", (size_t)(s.p - p));
+    if (err) snprintf(err, cap, _("Not valid JSON (character %zu)"), (size_t)(s.p - p));
     j_free(o);
     return NULL;
   }
@@ -245,15 +247,13 @@ static void b64_put(Buf *o, const void *p, size_t n) {
   o->n = (size_t)(w - o->p);
 }
 static unsigned char *b64_get(const char *s, size_t *n) {
-  static signed char t[256];
+  signed char t[256];
   size_t l = strlen(s), k = 0;
   unsigned char *o = xalloc(l / 4 * 3 + 4);
   unsigned v = 0;
   int b = 0;
-  if (!t['B']) {
-    memset(t, -1, sizeof t);
-    FOR(i, 64) t[(unsigned char)b64c[i]] = (signed char)i;
-  }
+  memset(t, -1, sizeof t);
+  FOR(i, 64) t[(unsigned char)b64c[i]] = (signed char)i;
   for (; *s; s++) {
     int c = t[(unsigned char)*s];
     if (c < 0) continue;
@@ -263,11 +263,57 @@ static unsigned char *b64_get(const char *s, size_t *n) {
   *n = k;
   return o;
 }
+/* ── threads ───────────────────────────────────────────────────────── */
+static int cores(int real) {                                 /* real: two threads on one core count as one */
+  int n = 0;
+#ifdef _WIN32
+  DWORD z = 0;
+  SYSTEM_LOGICAL_PROCESSOR_INFORMATION *p;
+  GetLogicalProcessorInformation(NULL, &z);
+  p = xalloc(z + 1);
+  if (GetLogicalProcessorInformation(p, &z)) FOR(i, (int)(z / sizeof *p)) if (p[i].Relationship == RelationProcessorCore) {
+        if (real) n++;
+        else for (ULONG_PTR k = p[i].ProcessorMask; k; k &= k - 1) n++;
+      }
+  free(p);
+#elif !defined __EMSCRIPTEN__
+  FILE *f = real ? fopen("/sys/devices/system/cpu/smt/active", "r") : NULL;      /* Linux; the others have none, or do not say */
+  n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+  if (f && fgetc(f) == '1') n /= 2;
+  if (f) fclose(f);
+#endif
+  return CLAMP(n, 1, 64);
+}
+static void run_all(void *(*f)(void *), void *p, int n) {    /* f in n threads; without threads it is done one after the other */
+#ifdef __EMSCRIPTEN__
+  FOR(i, n) f(p);
+#else
+  pthread_t t[64];
+  int m = 0;
+  FOR(i, n) if (pthread_create(&t[m], NULL, f, p)) f(p);
+    else m++;
+  FOR(i, m) pthread_join(t[i], NULL);
+#endif
+}
+typedef struct { void (*f)(void *, int); void *p; int h; atomic_int y; } Rows;
+static void *rows_work(void *p) {
+  Rows *r = p;
+  int y;
+  while ((y = atomic_fetch_add(&r->y, 1)) < r->h) r->f(r->p, y);
+  return NULL;
+}
+void side_by_side(void (*f)(void *, int), void *p, int n) {   /* f for 0 to n - 1, side by side */
+  Rows r = { f, p, n, 0 };
+  if (n < 2) rows_work(&r);
+  else run_all(rows_work, &r, MIN(n, cores(1)));
+}
 /* ── small files ───────────────────────────────────────────────────── */
 /* Numbers of a mesh are close to the ones a few rows before.  "#" + base64 of: bytes per number, numbers per row, rows
    back, how often the difference is taken, exponent of the grid (127: none), count (4 bytes), deflate of the
    differences, first all lowest bytes, then the next ones.  On a grid, doubles become whole numbers of 24 bits and
-   a sign, as fine as the floats other programs keep; only big meshes are put on one, all else stays exact. */
+   a sign, as fine as the floats other programs keep; only big meshes are put on one, all else stays exact.
+   The poses of a film: when "how often" has 16 or 32 added, what the pose before, or the way from the one before that,
+   lets expect has been taken off first. */
 enum { PACK_HEAD = 9, PACK_GRID = 4096, PACK_NONE = 127 };
 static uint64_t pack_load(const unsigned char *p, int size) {
   uint64_t v = 0;
@@ -284,32 +330,55 @@ static uint64_t pack_diff(const uint64_t *u, size_t i, size_t back, int times) {
   }
   return d;
 }
-static void pack_put(Buf *o, const char *key, const void *p, size_t bytes, int size, int row, int grid) {
+static double pack_unit(const double *p, size_t n, int *e) {  /* steps in 1 of the grid for these numbers, or 0 */
+  double most = 0;
+  for (size_t i = 0; i < n; i++) most = isfinite(p[i]) ? fmax(most, fabs(p[i])) : INFINITY;
+  if (!(most > 1e-20 && most < 1e20)) return 0;
+  if (frexp(most, e) == .5) --*e;
+  return ldexp(1, 24 - *e);
+}
+/* what the poses before let expect, in steps of the grid; a and b are on grids of their own, as they will be read */
+static uint64_t pack_guess(const double *a, const double *b, double ua, double ub, size_t i, double unit) {
+  uint64_t x = (uint64_t)llrint((ua ? (double)llrint(a[i] * ua) / ua : a[i]) * unit);
+  return b ? 2 * x - (uint64_t)llrint((ub ? (double)llrint(b[i] * ub) / ub : b[i]) * unit) : x;
+}
+static void pack_put(Buf *o, const char *key, const void *p, size_t bytes, int size, int row, int grid, const double *was, const double *was2) {
   size_t n = bytes / (size_t)size, rows = n / (size_t)row, k = PACK_HEAD, step;
-  uint64_t *u = xalloc(8 * (n + 1));
+  uint64_t *u = xalloc(8 * (n + 1)), *w = NULL;
   unsigned char *raw, *z;
-  double most = 0, best = 1e300;
-  int e = PACK_NONE, back = 1, times = 0;
+  double best = 1e300, unit = 0, ua = 0, ub = 0;
+  int e = PACK_NONE, back = 1, times = 0, guess = 0;
   buf_fmt(o, ",\"%s\":\"#", key);
   if (grid && size == 8 && rows >= PACK_GRID) {
-    FOR(i, (int)n) most = isfinite(((const double *)p)[i]) ? fmax(most, fabs(((const double *)p)[i])) : INFINITY;
-    if (most > 1e-20 && most < 1e20) {
-      if (frexp(most, &e) == .5) e--;
-      FOR(i, (int)n) u[i] = (uint64_t)(int64_t)llrint(ldexp(((const double *)p)[i], 24 - e));
+    if ((unit = pack_unit(p, n, &e))) {
+      FOR(i, (int)n) u[i] = (uint64_t)(int64_t)llrint(((const double *)p)[i] * unit);
       size = 4;
+    }
+    else e = PACK_NONE;
+    if (unit && was) {
+      int t;
+      ua = pack_unit(was, n, &t), ub = was2 ? pack_unit(was2, n, &t) : 0;
+      w = ua ? xalloc(8 * (n + 1)) : NULL;
+      if (!ub) was2 = NULL;
     }
   }
   if (e == PACK_NONE) FOR(i, (int)n) u[i] = pack_wide(pack_load((const unsigned char *)p + (size_t)i * (size_t)size, size), size);
   step = MAX(1, rows / 20000) * (size_t)row;
-  for (int t = 0; t < 3; t++) for (int b = 1; b <= (t ? 16 : 1); b++) {      /* what leaves the fewest bits */
-    double c = 0;
-    for (size_t i = 0; i < n; i += step) FOR(q, row) if (i + (size_t)q < n) {
-      uint64_t d = pack_wide(pack_diff(u, i + (size_t)q, (size_t)(b * row), t) & pack_mask(size), size);
-      d = d << 1 ^ (0 - (d >> 63));
-      c += d ? 64 - __builtin_clzll(d) : 0;
+  for (int g = 0; g < (w ? was2 ? 3 : 2 : 1); g++) {
+    const uint64_t *x = g ? w : u;
+    if (g) FOR(i, (int)n) w[i] = u[i] - pack_guess(was, g > 1 ? was2 : NULL, ua, ub, (size_t)i, unit);
+    for (int t = 0; t < 3; t++) for (int b = 1; b <= (t ? 16 : 1); b++) {    /* what leaves the fewest bits */
+      double c = 0;
+      for (size_t i = 0; i < n; i += step) FOR(q, row) if (i + (size_t)q < n) {
+        uint64_t d = pack_wide(pack_diff(x, i + (size_t)q, (size_t)(b * row), t) & pack_mask(size), size);
+        d = d << 1 ^ (0 - (d >> 63));
+        c += d ? 64 - __builtin_clzll(d) : 0;
+      }
+      if (c < best) best = c, back = b, times = t, guess = g;
     }
-    if (c < best) best = c, back = b, times = t;
   }
+  if (guess) FOR(i, (int)n) u[i] -= pack_guess(was, guess > 1 ? was2 : NULL, ua, ub, (size_t)i, unit);
+  free(w);
   raw = xalloc(n * (size_t)size + 1);
   FOR(i, (int)n) {
     uint64_t d = pack_wide(pack_diff(u, (size_t)i, (size_t)(back * row), times) & pack_mask(size), size);
@@ -318,41 +387,46 @@ static void pack_put(Buf *o, const char *key, const void *p, size_t bytes, int s
     FOR(b, size) raw[(size_t)b * n + at] = (unsigned char)(d >> 8 * b);
   }
   z = xalloc(PACK_HEAD + DF_BOUND(n * (size_t)size));
-  z[0] = (unsigned char)size, z[1] = (unsigned char)row, z[2] = (unsigned char)back, z[3] = (unsigned char)times, z[4] = (unsigned char)(signed char)e;
+  z[0] = (unsigned char)size, z[1] = (unsigned char)row, z[2] = (unsigned char)back, z[3] = (unsigned char)(times | guess << 4), z[4] = (unsigned char)(signed char)e;
   FOR(b, 4) z[5 + b] = (unsigned char)(n >> 8 * b);
   k += df_raw(z + k, raw, n * (size_t)size, 1);
   b64_put(o, z, k);
   buf_str(o, "\"");
   free(u), free(raw), free(z);
 }
-static void *pack_get(const char *s, int want, int *count) {
-  size_t l, n, rows;
-  unsigned char *z = b64_get(s, &l), *out = NULL;
-  Buf raw = {0};
-  int size, row, back, times, e;
+/* guess: NULL, or where to put how many poses before are needed: then these are only the steps to add, as int, and e is their grid */
+static void *pack_get(const char *s, int want, int *count, int *guess, int *grid) {
+  size_t l, n, rows, k = 0;
+  unsigned char *z = b64_get(s, &l), *raw = NULL;
+  char *out = NULL;
+  int size, row, back, times, e, g;
   *count = 0;
   if (l > PACK_HEAD) {
-    size = z[0], row = z[1], back = z[2], times = z[3], e = (signed char)z[4], n = pack_load(z + 5, 4);
-    if ((size == 1 || size == 2 || size == 4 || size == 8) && (e == PACK_NONE ? size == want : size == 4 && want == 8) && row && back && times < 3 && n < 1u << 28 && n % (size_t)row == 0 &&
-        inflate_(z + PACK_HEAD, l - PACK_HEAD, n * (size_t)size, &raw) && raw.n == n * (size_t)size) {
-      uint64_t *u = xalloc(8 * (n + 1));
+    size = z[0], row = z[1], back = z[2], times = z[3] & 15, g = z[3] >> 4, e = (signed char)z[4], n = pack_load(z + 5, 4);
+    if ((size == 1 || size == 2 || size == 4 || size == 8) && (e == PACK_NONE ? size == want && !g : size == 4 && want == 8) && g <= (guess ? 2 : 0) && row && back && times < 3 && n < 1u << 28 && n % (size_t)row == 0 &&
+        (raw = cats_inflate(z + PACK_HEAD, l - PACK_HEAD, 0, n * (size_t)size, n * (size_t)size + 1, &k)) && k == n * (size_t)size) {
+      uint64_t *u = xalloc(8 * (n + 1)), m = pack_mask(size);
+      double unit = e == PACK_NONE ? 0 : ldexp(1, e - 24);
       out = xalloc(n * (size_t)want + 8);
       rows = n / (size_t)row, back *= row;
+      FOR(b, size) for (size_t q = 0; q < (size_t)row; q++) {
+        const unsigned char *r = raw + (size_t)b * n + q * rows;
+        for (size_t i = 0; i < rows; i++) u[i * (size_t)row + q] |= (uint64_t)r[i] << 8 * b;
+      }
       for (size_t i = 0; i < n; i++) {
-        uint64_t d = 0;
-        size_t at = i % (size_t)row * rows + i / (size_t)row;
-        FOR(b, size) d |= (uint64_t)(unsigned char)raw.p[(size_t)b * n + at] << 8 * b;
-        d = d >> 1 ^ (0 - (d & 1));
+        uint64_t d = u[i] >> 1 ^ (0 - (u[i] & 1));
         if (times && i >= (size_t)back) d += u[i - (size_t)back] + (times > 1 ? u[i - (size_t)back] - (i >= 2 * (size_t)back ? u[i - 2 * (size_t)back] : 0) : 0);
-        u[i] = d = pack_wide(d & pack_mask(size), size);
-        if (e != PACK_NONE) ((double *)(void *)out)[i] = ldexp((double)(int64_t)d, e - 24);
-        else FOR(b, size) out[i * (size_t)size + (size_t)b] = (unsigned char)(d >> 8 * b);
+        u[i] = d = pack_wide(d & m, size);
+        if (g) ((int *)(void *)out)[i] = (int)(int64_t)d;
+        else if (unit) ((double *)(void *)out)[i] = (double)(int64_t)d * unit;
+        else FOR(b, size) out[i * (size_t)size + (size_t)b] = (char)(d >> 8 * b);
       }
       *count = (int)n;
+      if (guess) *guess = g, *grid = e;
       free(u);
     }
   }
-  free(raw.p), free(z);
+  free(raw), free(z);
   return out;
 }
 /* The whole text as a .gz file, and back; anything else stays as it is.  0: damaged. */
@@ -367,20 +441,14 @@ static void gz_put(Buf *o, const char *s, size_t n) {
 }
 static int gz_open(unsigned char **f, size_t *n) {
   const unsigned char *p = *f;
-  Buf o = {0};
-  size_t at = 10;
+  unsigned char *o;
+  size_t k;
   if (*n < 18 || p[0] != 31 || p[1] != 139) return 1;
   if (p[2] != 8 || p[3] & 0xE6) return 0;
-  for (int k = 3; k < 5; k++) if (p[3] & 1 << k) {           /* a name or a remark: "gzip" writes one */
-    while (at < *n && p[at]) at++;
-    at++;
-  }
-  if (at + 8 > *n) return 0;
-  buf_add(&o, "", 0);
-  if (!inflate_(p + at, *n - 8 - at, 1u << 30, &o) || pack_load(p + *n - 8, 4) != df_crc32(0, o.p, o.n) || pack_load(p + *n - 4, 4) != (uint32_t)o.n) return free(o.p), 0;
-  buf_add(&o, "", 1), o.n--;
+  o = cats_inflate(p, *n, 2, pack_load(p + *n - 4, 4), 1u << 30, &k);
+  if (!o || pack_load(p + *n - 8, 4) != df_crc32(0, o, k) || pack_load(p + *n - 4, 4) != (uint32_t)k) return free(o), 0;
   free(*f);
-  *f = (unsigned char *)o.p, *n = o.n;
+  *f = o, *n = k;
   return 1;
 }
 /* an array of numbers in a member: base64 of the raw type, packed, or a plain JSON array; every element is counted before use */
@@ -391,7 +459,7 @@ static void *j_raw(const J *j, const char *key, int size, int *n) {
   if (k->t == J_STR) {
     size_t l;
     unsigned char *p;
-    if (*k->s == '#') return pack_get(k->s + 1, size, n);
+    if (*k->s == '#') return pack_get(k->s + 1, size, n, NULL, NULL);
     p = b64_get(k->s, &l);
     *n = (int)(l / (size_t)size);
     return p;
@@ -424,7 +492,9 @@ PMesh *pm_ref(PMesh *m) {
   return m;
 }
 static void pm_drop(PMesh *m) {
-  free(m->v), free(m->vf), free(m->ff), free(m->fo), free(m->c), free(m->fm), free(m->uv), free(m->col), free(m->e);
+  free(m->v);
+  if (m->from) return pm_free(m->from);
+  free(m->vf), free(m->ff), free(m->fo), free(m->c), free(m->fm), free(m->uv), free(m->col), free(m->e);
 }
 void pm_free(PMesh *m) {
   if (!m || --m->ref) return;
@@ -434,7 +504,7 @@ void pm_free(PMesh *m) {
 PMesh *pm_copy(const PMesh *a) {
   PMesh *m = xalloc(sizeof *m);
   *m = *a;
-  m->ref = 1;
+  m->ref = 1, m->from = NULL;
   m->cv = a->nv, m->cf = a->nf, m->cc = a->nc, m->cem = a->ne;
   m->v = xdup(a->v, sizeof(V3) * (size_t)a->nv);
   m->vf = xdup(a->vf, (size_t)a->nv);
@@ -447,6 +517,28 @@ PMesh *pm_copy(const PMesh *a) {
   m->e = xdup(a->e, sizeof(Ed) * (size_t)a->ne);
   m->gen = stamp();
   return m;
+}
+/* the same but for the places of the vertices? */
+static int pm_same(const PMesh *a, const PMesh *b) {
+  if (a->nv != b->nv || a->nf != b->nf || a->nc != b->nc || a->ne != b->ne || !a->uv != !b->uv || !a->col != !b->col) return 0;
+  if (a->c == b->c) return 1;
+#define SAME(p, n) !memcmp(a->p, b->p, sizeof *a->p * (size_t)(n))
+  if (!(SAME(fo, a->nf + 1) && (!a->nc || SAME(c, a->nc)) && (!a->nf || (SAME(ff, a->nf) && SAME(fm, a->nf))) && (!a->nv || SAME(vf, a->nv)) && (!a->uv || SAME(uv, a->nc)) && (!a->col || SAME(col, 4 * a->nc)))) return 0;
+#undef SAME
+  FOR(i, a->ne) if (a->e[i].a != b->e[i].a || a->e[i].b != b->e[i].b || a->e[i].f != b->e[i].f || a->e[i].crease != b->e[i].crease) return 0;
+  return 1;
+}
+static void pm_share(PMesh *m, PMesh *with) {                /* m, which is the same, takes over the arrays of the other one */
+  PMesh *own = with->from ? with->from : with;
+  V3 *v = m->v;
+  int ref = m->ref, cv = m->cv;
+  unsigned gen = m->gen;
+  if (m->c == own->c) return;
+  pm_ref(own);
+  m->v = NULL;
+  pm_drop(m);
+  *m = *own;
+  m->v = v, m->ref = ref, m->cv = cv, m->gen = gen, m->from = own;
 }
 /* the contents of b, which is gone afterwards */
 static void pm_take(PMesh *m, PMesh *b) {
@@ -3229,10 +3321,10 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     m->gen = stamp();
     return 1;
   }
-  if (IS("edge_face_add")) return pm_fill(m) ? 1 : (snprintf(err, cap, "頂点を 2 つ以上、または閉じた辺のならびを選んでください"), 0);
+  if (IS("edge_face_add")) return pm_fill(m) ? 1 : (snprintf(err, cap, _("Select 2 or more vertices, or a closed row of edges")), 0);
   if (IS("uv_smart_project") || IS("uv_unwrap") || IS("uv_pack")) {
     int sel = (int)j_num(g, "selected", 0);
-    if (!m->nf) NO("面がありません");
+    if (!m->nf) NO(_("There are no faces"));
     if (op[3] == 's') uv_smart(m, j_num(g, "angle", 66 * DEG), sel, j_num(g, "margin", .01));
     else if (op[3] == 'u') uv_unwrap(m, sel, j_num(g, "margin", .01));
     else {
@@ -3278,12 +3370,12 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     m->gen = stamp();
     return 1;
   }
-  if (IS("convex_hull")) return pm_hull(m) ? 1 : (snprintf(err, cap, "立体になる点がありません"), 0);
+  if (IS("convex_hull")) return pm_hull(m) ? 1 : (snprintf(err, cap, _("There are no points that make a solid")), 0);
   if (IS("decimate")) {
     pm_decimate(m, j_num(g, "ratio", .5));
     return 1;
   }
-  if (IS("remesh")) return pm_remesh(m, j_num(g, "voxel_size", .1)) ? 1 : (snprintf(err, cap, "閉じた形がありません"), 0);
+  if (IS("remesh")) return pm_remesh(m, j_num(g, "voxel_size", .1)) ? 1 : (snprintf(err, cap, _("There is no closed shape")), 0);
   if (IS("subsurf")) {
     FOR(i, (int)CLAMP(j_num(g, "levels", 1), 0, 6)) pm_subsurf(m, (int)j_num(g, "simple", 0));
     return 1;
@@ -3324,7 +3416,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
   if (IS("loopcut")) {
     int e = (int)j_num(g, "edge", -1), *cut, v0 = m->nv, nc = (int)CLAMP(j_num(g, "cuts", 1), 1, 100);
     unsigned char *mk;
-    if (e < 0 || e >= m->ne) NO("切る辺がありません");
+    if (e < 0 || e >= m->ne) NO(_("There are no edges to cut"));
     a = adj_make(m);
     mk = xalloc((size_t)m->ne + 1), cut = xalloc(sizeof(int) * (size_t)(m->ne + 1));
     if (EN_(&a, e)) pm_ring(m, &a, e, mk);
@@ -3342,7 +3434,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     return 1;
   }
   if (IS("remove_doubles") && !j_num(g, "selected", 1)) return pm_weld(m, j_num(g, "threshold", 1e-4), 0) || 1;
-  if (!ns) NO("何も選ばれていません");
+  if (!ns) NO(_("Nothing is selected"));
   if (IS("extrude") || IS("extrude_faces")) {
     double d[3] = {0};
     V3 q = v3(0, 0, 0), *vn;
@@ -3362,7 +3454,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
   }
   else if (IS("inset")) {
     FOR(f, m->nf) n += m->ff[f] & SEL;
-    if (!n) NO("面を選んでください");
+    if (!n) NO(_("Select faces"));
     pm_inset(m, j_num(g, "thickness", .1), j_num(g, "depth", 0), (int)j_num(g, "use_individual", 0), (int)j_num(g, "use_even_offset", 1));
   }
   else if (IS("bevel")) {
@@ -3372,7 +3464,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     else FOR(i, m->ne) mk[i] = m->e[i].f & SEL;
     ok = pm_bevel(m, mk, j_num(g, "offset", .1), (int)j_num(g, "segments", 1), j_num(g, "profile", .5), verts, (int)j_num(g, "clamp_overlap", 1));
     free(mk);
-    if (!ok) NO("面にはさまれた辺を選んでください");
+    if (!ok) NO(_("Select edges between faces"));
   }
   else if (IS("subdivide")) {
     int *cut = xalloc(sizeof(int) * (size_t)(m->ne + 1));
@@ -3382,7 +3474,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
       pm_flush(m, 0);
     }
     free(cut);
-    if (!n) NO("辺を選んでください");
+    if (!n) NO(_("Select edges"));
   }
   else if (IS("merge") || IS("edge_collapse")) {
     const char *t = IS("merge") ? j_str(g, "type", "CENTER") : "COLLAPSE";
@@ -3420,7 +3512,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
   else if (IS("remove_doubles")) {
     n = pm_weld(m, j_num(g, "threshold", 1e-4), 1);
     pm_flush(m, 0);
-    snprintf(err, cap, "%d 個の頂点を結合しました", n);
+    snprintf(err, cap, _("Vertices merged: %d"), n);
   }
   else if (IS("delete")) {
     const char *t = j_str(g, "type", "VERT");
@@ -3466,7 +3558,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     pm_flush(m, IS("dissolve_faces") ? 2 : 0);
   }
   else if (IS("bridge_edge_loops")) {
-    if (!pm_bridge(m)) NO("辺のならびを 2 組選んでください");
+    if (!pm_bridge(m)) NO(_("Select 2 rows of edges"));
     pm_flush(m, 0);
   }
   else if (IS("quads_convert_to_tris")) pm_triangulate(m, 1, 3), pm_flush(m, 2);
@@ -3509,7 +3601,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     Mat x;
     double r = j_num(g, "radius", 0);
     int kind = (int)j_num(g, "falloff", 0);
-    if (!j_mat(g, "m", &x)) NO("行列がありません");
+    if (!j_mat(g, "m", &x)) NO(_("The matrix is missing"));
     if (r > 0) {
       V3 *sp = NULL;
       FOR(i, m->nv) if (m->vf[i] & SEL) PUSH(sp, n, m->v[i]);
@@ -3561,7 +3653,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
       pm_flush(m, 0);
     }
     free(kf);
-    if (!n) NO("面を選んでください");
+    if (!n) NO(_("Select faces"));
   }
   else if (IS("vert_connect_path")) {                        /* two selected corners of a face that are no neighbours */
     int nf = m->nf;
@@ -3592,7 +3684,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     pm_link(o, m, NULL);
     pm_take(m, o);
     pm_flush(m, 0);
-    if (!n) NO("同じ面の、となり合わない 2 つの頂点を選んでください");
+    if (!n) NO(_("Select 2 vertices of the same face that are not neighbours"));
   }
   else if (IS("mark_seam") || IS("mark_sharp")) {
     int bit = op[6] == 'e' ? SEAM : SHARP;
@@ -3613,7 +3705,7 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
     FOR(f, m->nf) for (k = m->fo[f]; k < m->fo[f + 1]; k++) if (m->vf[m->c[k]] & HIDE) m->ff[f] |= HIDE;
     pm_sel_all(m, 0);
   }
-  else NO("知らない操作です: %s", op);
+  else NO(_("Unknown operation: %s"), op);
 #undef IS
   m->gen = stamp();
   return ok;
@@ -3622,37 +3714,37 @@ int mesh_op(PMesh *m, const char *op, const J *g, char *err, size_t cap) {
 /* ── tables ────────────────────────────────────────────────────────── */
 #define AXES3 "X|Y|Z"
 const TypeD mod_def[] = {
-  { "SUBSURF", "サブディビジョン", { { "levels", "ビューポート", P_INT, 1, 0 }, { "render_levels", "レンダー", P_INT, 2, 0 }, { "subdivision_type", "種類", P_ENUM, 0, "CATMULL_CLARK|SIMPLE" } } },
-  { "MIRROR", "ミラー", { { "use_axis[0]", "X", P_BOOL, 1, 0 }, { "use_axis[1]", "Y", P_BOOL, 0, 0 }, { "use_axis[2]", "Z", P_BOOL, 0, 0 }, { "mirror_object", "対象", P_OBJ, 0, 0 }, { "use_mirror_merge", "結合", P_BOOL, 1, 0 }, { "merge_threshold", "結合距離", P_FLOAT, .001, 0 }, { "use_bisect_axis[0]", "二等分 X", P_BOOL, 0, 0 }, { "use_bisect_axis[1]", "二等分 Y", P_BOOL, 0, 0 }, { "use_bisect_axis[2]", "二等分 Z", P_BOOL, 0, 0 }, { "use_clip", "クリップ", P_BOOL, 0, 0 } } },
-  { "ARRAY", "配列", { { "count", "数", P_INT, 2, 0 }, { "use_relative_offset", "相対", P_BOOL, 1, 0 }, { "relative_offset_displace[0]", "相対 X", P_FLOAT, 1, 0 }, { "relative_offset_displace[1]", "相対 Y", P_FLOAT, 0, 0 }, { "relative_offset_displace[2]", "相対 Z", P_FLOAT, 0, 0 }, { "use_constant_offset", "一定", P_BOOL, 0, 0 }, { "constant_offset_displace[0]", "一定 X", P_FLOAT, 1, 0 }, { "constant_offset_displace[1]", "一定 Y", P_FLOAT, 0, 0 }, { "constant_offset_displace[2]", "一定 Z", P_FLOAT, 0, 0 }, { "use_object_offset", "オブジェクト", P_BOOL, 0, 0 }, { "offset_object", "対象", P_OBJ, 0, 0 }, { "use_merge_vertices", "結合", P_BOOL, 0, 0 }, { "merge_threshold", "結合距離", P_FLOAT, .01, 0 } } },
-  { "BEVEL", "ベベル", { { "width", "幅", P_FLOAT, .1, 0 }, { "segments", "分割", P_INT, 1, 0 }, { "limit_method", "対象の辺", P_ENUM, 1, "NONE|ANGLE|WEIGHT|VGROUP" }, { "angle_limit", "角度", P_ANGLE, .523599, 0 }, { "affect", "種類", P_ENUM, 1, "VERTICES|EDGES" }, { "profile", "形", P_FLOAT, .5, 0 }, { "use_clamp_overlap", "重なり防止", P_BOOL, 1, 0 } } },
-  { "SOLIDIFY", "厚み付け", { { "thickness", "厚み", P_FLOAT, .01, 0 }, { "offset", "オフセット", P_FLOAT, -1, 0 }, { "use_even_offset", "均一", P_BOOL, 0, 0 }, { "use_rim", "ふち", P_BOOL, 1, 0 }, { "use_rim_only", "ふちだけ", P_BOOL, 0, 0 } } },
-  { "BOOLEAN", "ブーリアン", { { "operation", "演算", P_ENUM, 2, "INTERSECT|UNION|DIFFERENCE" }, { "object", "対象", P_OBJ, 0, 0 } } },
-  { "DECIMATE", "ポリゴン数削減", { { "decimate_type", "方法", P_ENUM, 0, "COLLAPSE|DISSOLVE" }, { "ratio", "比率", P_FLOAT, 1, 0 }, { "angle_limit", "角度", P_ANGLE, .087266, 0 } } },
-  { "TRIANGULATE", "三角面化", { { "min_vertices", "最小頂点数", P_INT, 4, 0 } } },
-  { "SMOOTH", "スムーズ", { { "factor", "係数", P_FLOAT, .5, 0 }, { "iterations", "繰り返し", P_INT, 1, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 }, { "use_z", "Z", P_BOOL, 1, 0 } } },
-  { "DISPLACE", "ディスプレイス", { { "strength", "強さ", P_FLOAT, 1, 0 }, { "mid_level", "中間レベル", P_FLOAT, .5, 0 }, { "direction", "方向", P_ENUM, 3, "X|Y|Z|NORMAL|RGB_TO_XYZ" }, { "texture_type", "模様", P_ENUM, 0, "NONE|CLOUDS|VORONOI|WOOD|MARBLE|MUSGRAVE|STUCCI" }, { "texture_size", "大きさ", P_FLOAT, .25, 0 }, { "texture_depth", "細かさ", P_INT, 2, 0 }, { "texture_coords", "座標", P_ENUM, 0, "LOCAL|GLOBAL" } } },
-  { "SIMPLE_DEFORM", "シンプル変形", { { "deform_method", "方法", P_ENUM, 0, "TWIST|BEND|TAPER|STRETCH" }, { "angle", "角度", P_ANGLE, .785398, 0 }, { "factor", "係数", P_FLOAT, .785398, 0 }, { "deform_axis", "軸", P_ENUM, 0, AXES3 }, { "limits[0]", "下限", P_FLOAT, 0, 0 }, { "limits[1]", "上限", P_FLOAT, 1, 0 } } },
-  { "SCREW", "スクリュー", { { "angle", "角度", P_ANGLE, 6.283185, 0 }, { "steps", "分割", P_INT, 16, 0 }, { "screw_offset", "送り", P_FLOAT, 0, 0 }, { "axis", "軸", P_ENUM, 2, AXES3 }, { "iterations", "回数", P_INT, 1, 0 }, { "use_merge_vertices", "結合", P_BOOL, 1, 0 } } },
-  { "WELD", "溶接", { { "merge_threshold", "距離", P_FLOAT, .001, 0 } } },
-  { "REMESH", "リメッシュ", { { "mode", "方法", P_ENUM, 3, "BLOCKS|SMOOTH|SHARP|VOXEL" }, { "voxel_size", "ボクセル", P_FLOAT, .1, 0 }, { "use_smooth_shade", "なめらか", P_BOOL, 0, 0 } } },
-  { "WIREFRAME", "ワイヤーフレーム", { { "thickness", "厚み", P_FLOAT, .02, 0 }, { "use_replace", "元の面を消す", P_BOOL, 1, 0 } } },
-  { "CAST", "キャスト", { { "cast_type", "形", P_ENUM, 0, "SPHERE|CYLINDER|CUBOID" }, { "factor", "係数", P_FLOAT, .5, 0 }, { "radius", "範囲", P_FLOAT, 0, 0 }, { "size", "サイズ", P_FLOAT, 0, 0 } } },
-  { "WAVE", "波", { { "height", "高さ", P_FLOAT, .5, 0 }, { "width", "幅", P_FLOAT, 1.5, 0 }, { "narrowness", "細さ", P_FLOAT, 1.5, 0 }, { "speed", "速さ", P_FLOAT, .25, 0 }, { "time_offset", "開始", P_FLOAT, 0, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 } } },
-  { "EDGE_SPLIT", "辺分離", { { "split_angle", "角度", P_ANGLE, .523599, 0 }, { "use_edge_angle", "角度で", P_BOOL, 1, 0 }, { "use_edge_sharp", "シャープで", P_BOOL, 1, 0 } } },
-  { "CURVE", "カーブ変形", { { "object", "カーブ", P_OBJ, 0, 0 }, { "deform_axis", "軸", P_ENUM, 0, "POS_X|POS_Y|POS_Z|NEG_X|NEG_Y|NEG_Z" } } },
-  { "SHRINKWRAP", "シュリンクラップ", { { "target", "対象", P_OBJ, 0, 0 }, { "offset", "すき間", P_FLOAT, 0, 0 } } },
-  { "CLOTH", "布と髪の揺れ", { { "stiffness", "形を保つ力", P_FLOAT, 9, 0 }, { "damping", "減衰", P_FLOAT, .3, 0 }, { "gravity", "重力", P_FLOAT, 1, 0 }, { "air_damping", "空気", P_FLOAT, .6, 0 }, { "wind[0]", "風 X", P_FLOAT, 0, 0 }, { "wind[1]", "風 Y", P_FLOAT, 0, 0 }, { "wind[2]", "風 Z", P_FLOAT, 0, 0 }, { "turbulence", "風のむら", P_FLOAT, .6, 0 }, { "pin_top", "固定する高さ", P_FLOAT, 1, 0 }, { "pin_bottom", "自由になる高さ", P_FLOAT, 0, 0 }, { "pin_both", "下も固定", P_BOOL, 0, 0 }, { "use_collision", "体に当てる", P_BOOL, 1, 0 }, { "resolution", "細かさ", P_INT, 14, 0 }, { "use_fit", "体にぴったり当てる", P_BOOL, 0, 0 } } }
+  { "SUBSURF", "Subdivision", { { "levels", "Viewport", P_INT, 1, 0 }, { "render_levels", "Render", P_INT, 2, 0 }, { "subdivision_type", "Kind", P_ENUM, 0, "CATMULL_CLARK|SIMPLE" } } },
+  { "MIRROR", "Mirrored repeat", { { "use_axis[0]", "X", P_BOOL, 1, 0 }, { "use_axis[1]", "Y", P_BOOL, 0, 0 }, { "use_axis[2]", "Z", P_BOOL, 0, 0 }, { "mirror_object", "Target", P_OBJ, 0, 0 }, { "use_mirror_merge", "Join by distance", P_BOOL, 1, 0 }, { "merge_threshold", "Merge distance", P_FLOAT, .001, 0 }, { "use_bisect_axis[0]", "Bisect X", P_BOOL, 0, 0 }, { "use_bisect_axis[1]", "Bisect Y", P_BOOL, 0, 0 }, { "use_bisect_axis[2]", "Bisect Z", P_BOOL, 0, 0 }, { "use_clip", "Clip at the mirror", P_BOOL, 0, 0 } } },
+  { "ARRAY", "Array", { { "count", "How many", P_INT, 2, 0 }, { "use_relative_offset", "Relative", P_BOOL, 1, 0 }, { "relative_offset_displace[0]", "Relative X", P_FLOAT, 1, 0 }, { "relative_offset_displace[1]", "Relative Y", P_FLOAT, 0, 0 }, { "relative_offset_displace[2]", "Relative Z", P_FLOAT, 0, 0 }, { "use_constant_offset", "Constant", P_BOOL, 0, 0 }, { "constant_offset_displace[0]", "Constant X", P_FLOAT, 1, 0 }, { "constant_offset_displace[1]", "Constant Y", P_FLOAT, 0, 0 }, { "constant_offset_displace[2]", "Constant Z", P_FLOAT, 0, 0 }, { "use_object_offset", "Object", P_BOOL, 0, 0 }, { "offset_object", "Target", P_OBJ, 0, 0 }, { "use_merge_vertices", "Join by distance", P_BOOL, 0, 0 }, { "merge_threshold", "Merge distance", P_FLOAT, .01, 0 } } },
+  { "BEVEL", "Bevel", { { "width", "Width", P_FLOAT, .1, 0 }, { "segments", "Segments", P_INT, 1, 0 }, { "limit_method", "Affected edges", P_ENUM, 1, "NONE|ANGLE|WEIGHT|VGROUP" }, { "angle_limit", "Angle", P_ANGLE, .523599, 0 }, { "affect", "Kind", P_ENUM, 1, "VERTICES|EDGES" }, { "profile", "Form", P_FLOAT, .5, 0 }, { "use_clamp_overlap", "Prevent overlap", P_BOOL, 1, 0 } } },
+  { "SOLIDIFY", "Solidify", { { "thickness", "Wall thickness", P_FLOAT, .01, 0 }, { "offset", "Offset", P_FLOAT, -1, 0 }, { "use_even_offset", "Even", P_BOOL, 0, 0 }, { "use_rim", "Rim", P_BOOL, 1, 0 }, { "use_rim_only", "Only the rim", P_BOOL, 0, 0 } } },
+  { "BOOLEAN", "Boolean", { { "operation", "Boolean operation", P_ENUM, 2, "INTERSECT|UNION|DIFFERENCE" }, { "object", "Target", P_OBJ, 0, 0 } } },
+  { "DECIMATE", "Decimate", { { "decimate_type", "How", P_ENUM, 0, "COLLAPSE|DISSOLVE" }, { "ratio", "Share", P_FLOAT, 1, 0 }, { "angle_limit", "Angle", P_ANGLE, .087266, 0 } } },
+  { "TRIANGULATE", "Triangulation", { { "min_vertices", "Minimum vertices", P_INT, 4, 0 } } },
+  { "SMOOTH", "Smooth", { { "factor", "Factor", P_FLOAT, .5, 0 }, { "iterations", "Iterations", P_INT, 1, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 }, { "use_z", "Z", P_BOOL, 1, 0 } } },
+  { "DISPLACE", "Displace", { { "strength", "Strength", P_FLOAT, 1, 0 }, { "mid_level", "Mid level", P_FLOAT, .5, 0 }, { "direction", "Direction", P_ENUM, 3, "X|Y|Z|NORMAL|RGB_TO_XYZ" }, { "texture_type", "Texture pattern", P_ENUM, 0, "NONE|CLOUDS|VORONOI|WOOD|MARBLE|MUSGRAVE|STUCCI" }, { "texture_size", "Size", P_FLOAT, .25, 0 }, { "texture_depth", "Fineness", P_INT, 2, 0 }, { "texture_coords", "Coordinates", P_ENUM, 0, "LOCAL|GLOBAL" } } },
+  { "SIMPLE_DEFORM", "Simple deform", { { "deform_method", "How", P_ENUM, 0, "TWIST|BEND|TAPER|STRETCH" }, { "angle", "Angle", P_ANGLE, .785398, 0 }, { "factor", "Factor", P_FLOAT, .785398, 0 }, { "deform_axis", "Axis", P_ENUM, 0, AXES3 }, { "limits[0]", "Lower limit", P_FLOAT, 0, 0 }, { "limits[1]", "Upper limit", P_FLOAT, 1, 0 } } },
+  { "SCREW", "Screw", { { "angle", "Angle", P_ANGLE, 6.283185, 0 }, { "steps", "Segments", P_INT, 16, 0 }, { "screw_offset", "Advance", P_FLOAT, 0, 0 }, { "axis", "Axis", P_ENUM, 2, AXES3 }, { "iterations", "Times to repeat", P_INT, 1, 0 }, { "use_merge_vertices", "Join by distance", P_BOOL, 1, 0 } } },
+  { "WELD", "Weld", { { "merge_threshold", "Distance", P_FLOAT, .001, 0 } } },
+  { "REMESH", "Remesh", { { "mode", "How", P_ENUM, 3, "BLOCKS|SMOOTH|SHARP|VOXEL" }, { "voxel_size", "Voxel", P_FLOAT, .1, 0 }, { "use_smooth_shade", "Smoothed", P_BOOL, 0, 0 } } },
+  { "WIREFRAME", "Wireframe", { { "thickness", "Wall thickness", P_FLOAT, .02, 0 }, { "use_replace", "Remove the original faces", P_BOOL, 1, 0 } } },
+  { "CAST", "Cast", { { "cast_type", "Form", P_ENUM, 0, "SPHERE|CYLINDER|CUBOID" }, { "factor", "Factor", P_FLOAT, .5, 0 }, { "radius", "Range", P_FLOAT, 0, 0 }, { "size", "Extent", P_FLOAT, 0, 0 } } },
+  { "WAVE", "Wave", { { "height", "Height", P_FLOAT, .5, 0 }, { "width", "Width", P_FLOAT, 1.5, 0 }, { "narrowness", "Narrowness", P_FLOAT, 1.5, 0 }, { "speed", "Speed", P_FLOAT, .25, 0 }, { "time_offset", "Start", P_FLOAT, 0, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 } } },
+  { "EDGE_SPLIT", "Edge split", { { "split_angle", "Angle", P_ANGLE, .523599, 0 }, { "use_edge_angle", "By angle", P_BOOL, 1, 0 }, { "use_edge_sharp", "By sharp edges", P_BOOL, 1, 0 } } },
+  { "CURVE", "Curve deform", { { "object", "Curve", P_OBJ, 0, 0 }, { "deform_axis", "Axis", P_ENUM, 0, "POS_X|POS_Y|POS_Z|NEG_X|NEG_Y|NEG_Z" } } },
+  { "SHRINKWRAP", "Shrinkwrap", { { "target", "Target", P_OBJ, 0, 0 }, { "offset", "Gap", P_FLOAT, 0, 0 } } },
+  { "CLOTH", "Swinging cloth and hair", { { "stiffness", "Stiffness", P_FLOAT, 9, 0 }, { "damping", "Damping", P_FLOAT, .3, 0 }, { "gravity", "Gravity", P_FLOAT, 1, 0 }, { "air_damping", "Air", P_FLOAT, .6, 0 }, { "wind[0]", "Wind X", P_FLOAT, 0, 0 }, { "wind[1]", "Wind Y", P_FLOAT, 0, 0 }, { "wind[2]", "Wind Z", P_FLOAT, 0, 0 }, { "turbulence", "Gusts", P_FLOAT, .6, 0 }, { "pin_top", "Fixed above", P_FLOAT, 1, 0 }, { "pin_bottom", "Free below", P_FLOAT, 0, 0 }, { "pin_both", "Fix the lower end", P_BOOL, 0, 0 }, { "use_collision", "Collide with the body", P_BOOL, 1, 0 }, { "resolution", "Fineness", P_INT, 14, 0 }, { "use_fit", "Collide closely with the body", P_BOOL, 0, 0 } } }
 };
 const int n_mod_def = COUNT(mod_def);
 #define TRACK "TRACK_X|TRACK_Y|TRACK_Z|TRACK_NEGATIVE_X|TRACK_NEGATIVE_Y|TRACK_NEGATIVE_Z"
 const TypeD con_def[] = {
-  { "TRACK_TO", "トラック", { { "target", "対象", P_OBJ, 0, 0 }, { "track_axis", "向ける軸", P_ENUM, 5, TRACK }, { "up_axis", "上", P_ENUM, 1, "UP_X|UP_Y|UP_Z" }, { "influence", "影響", P_FLOAT, 1, 0 } } },
-  { "DAMPED_TRACK", "減衰トラック", { { "target", "対象", P_OBJ, 0, 0 }, { "track_axis", "向ける軸", P_ENUM, 1, TRACK }, { "influence", "影響", P_FLOAT, 1, 0 } } },
-  { "COPY_LOCATION", "位置コピー", { { "target", "対象", P_OBJ, 0, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 }, { "use_z", "Z", P_BOOL, 1, 0 }, { "use_offset", "オフセット", P_BOOL, 0, 0 }, { "influence", "影響", P_FLOAT, 1, 0 } } },
-  { "COPY_ROTATION", "回転コピー", { { "target", "対象", P_OBJ, 0, 0 }, { "influence", "影響", P_FLOAT, 1, 0 } } },
-  { "COPY_SCALE", "拡縮コピー", { { "target", "対象", P_OBJ, 0, 0 }, { "influence", "影響", P_FLOAT, 1, 0 } } },
-  { "FOLLOW_PATH", "パスに追従", { { "target", "カーブ", P_OBJ, 0, 0 }, { "offset", "オフセット", P_FLOAT, 0, 0 }, { "offset_factor", "位置 0-1", P_FLOAT, 0, 0 }, { "use_fixed_location", "位置を固定", P_BOOL, 0, 0 }, { "use_curve_follow", "向きも", P_BOOL, 0, 0 }, { "influence", "影響", P_FLOAT, 1, 0 } } }
+  { "TRACK_TO", "Track to", { { "target", "Target", P_OBJ, 0, 0 }, { "track_axis", "Axis to point", P_ENUM, 5, TRACK }, { "up_axis", "Up axis", P_ENUM, 1, "UP_X|UP_Y|UP_Z" }, { "influence", "Influence", P_FLOAT, 1, 0 } } },
+  { "DAMPED_TRACK", "Damped track", { { "target", "Target", P_OBJ, 0, 0 }, { "track_axis", "Axis to point", P_ENUM, 1, TRACK }, { "influence", "Influence", P_FLOAT, 1, 0 } } },
+  { "COPY_LOCATION", "Copy location", { { "target", "Target", P_OBJ, 0, 0 }, { "use_x", "X", P_BOOL, 1, 0 }, { "use_y", "Y", P_BOOL, 1, 0 }, { "use_z", "Z", P_BOOL, 1, 0 }, { "use_offset", "Offset", P_BOOL, 0, 0 }, { "influence", "Influence", P_FLOAT, 1, 0 } } },
+  { "COPY_ROTATION", "Copy rotation", { { "target", "Target", P_OBJ, 0, 0 }, { "influence", "Influence", P_FLOAT, 1, 0 } } },
+  { "COPY_SCALE", "Copy scale", { { "target", "Target", P_OBJ, 0, 0 }, { "influence", "Influence", P_FLOAT, 1, 0 } } },
+  { "FOLLOW_PATH", "Follow path", { { "target", "Curve", P_OBJ, 0, 0 }, { "offset", "Offset", P_FLOAT, 0, 0 }, { "offset_factor", "Position 0-1", P_FLOAT, 0, 0 }, { "use_fixed_location", "Fixed position", P_BOOL, 0, 0 }, { "use_curve_follow", "Follow the direction", P_BOOL, 0, 0 }, { "influence", "Influence", P_FLOAT, 1, 0 } } }
 };
 const int n_con_def = COUNT(con_def);
 #define BLEND "MIX|DARKEN|MULTIPLY|BURN|LIGHTEN|SCREEN|DODGE|ADD|OVERLAY|SOFT_LIGHT|LINEAR_LIGHT|DIFFERENCE|EXCLUSION|SUBTRACT|DIVIDE|HUE|SATURATION|COLOR|VALUE"
@@ -3660,67 +3752,67 @@ const int n_con_def = COUNT(con_def);
 #define VEC_ { "Vector", P_VEC, {0} }
 #define NRM_ { "Normal", P_VEC, {0} }
 const NodeD node_def[] = {
-  { "ShaderNodeOutputMaterial", "OUTPUT_MATERIAL", "マテリアル出力", "", { { "Surface", P_SHADER, {0} }, { "Volume", P_SHADER, {0} }, { "Displacement", P_VEC, {0} } }, {{0}} },
-  { "ShaderNodeOutputWorld", "OUTPUT_WORLD", "ワールド出力", "", { { "Surface", P_SHADER, {0} }, { "Volume", P_SHADER, {0} } }, {{0}} },
+  { "ShaderNodeOutputMaterial", "OUTPUT_MATERIAL", "Material output", "", { { "Surface", P_SHADER, {0} }, { "Volume", P_SHADER, {0} }, { "Displacement", P_VEC, {0} } }, {{0}} },
+  { "ShaderNodeOutputWorld", "OUTPUT_WORLD", "World output", "", { { "Surface", P_SHADER, {0} }, { "Volume", P_SHADER, {0} } }, {{0}} },
   { "ShaderNodeBsdfPrincipled", "BSDF_PRINCIPLED", "Principled BSDF", "BSDF", { { "Base Color", P_COLOR, GREY(.8) }, { "Metallic", P_FLOAT, {0} }, { "Roughness", P_FLOAT, { .5 } }, { "IOR", P_FLOAT, { 1.5 } }, { "Alpha", P_FLOAT, { 1 } }, NRM_, { "Diffuse Roughness", P_FLOAT, {0} }, { "Subsurface Weight", P_FLOAT, {0} }, { "Subsurface Radius", P_VEC, { 1, .2, .1 } }, { "Subsurface Scale", P_FLOAT, { .05 } }, { "Specular IOR Level", P_FLOAT, { .5 } }, { "Specular Tint", P_COLOR, GREY(1) }, { "Anisotropic", P_FLOAT, {0} }, { "Anisotropic Rotation", P_FLOAT, {0} }, { "Transmission Weight", P_FLOAT, {0} }, { "Coat Weight", P_FLOAT, {0} }, { "Coat Roughness", P_FLOAT, { .03 } }, { "Coat IOR", P_FLOAT, { 1.5 } }, { "Coat Tint", P_COLOR, GREY(1) }, { "Sheen Weight", P_FLOAT, {0} }, { "Sheen Roughness", P_FLOAT, { .5 } }, { "Sheen Tint", P_COLOR, GREY(1) }, { "Emission Color", P_COLOR, GREY(1) }, { "Emission Strength", P_FLOAT, {0} } }, {{0}} },
-  { "ShaderNodeEmission", "EMISSION", "放射", "Emission", { { "Color", P_COLOR, GREY(1) }, { "Strength", P_FLOAT, { 1 } } }, {{0}} },
-  { "ShaderNodeBackground", "BACKGROUND", "背景", "Background", { { "Color", P_COLOR, GREY(.8) }, { "Strength", P_FLOAT, { 1 } } }, {{0}} },
-  { "ShaderNodeBsdfDiffuse", "BSDF_DIFFUSE", "ディフューズ", "BSDF", { { "Color", P_COLOR, GREY(.8) }, { "Roughness", P_FLOAT, {0} }, NRM_ }, {{0}} },
-  { "ShaderNodeBsdfAnisotropic", "BSDF_GLOSSY", "光沢", "BSDF", { { "Color", P_COLOR, GREY(.8) }, { "Roughness", P_FLOAT, { .5 } }, { "Anisotropy", P_FLOAT, {0} }, { "Rotation", P_FLOAT, {0} }, NRM_ }, {{0}} },
-  { "ShaderNodeBsdfGlass", "BSDF_GLASS", "グラス", "BSDF", { { "Color", P_COLOR, GREY(1) }, { "Roughness", P_FLOAT, {0} }, { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
-  { "ShaderNodeBsdfRefraction", "BSDF_REFRACTION", "屈折", "BSDF", { { "Color", P_COLOR, GREY(1) }, { "Roughness", P_FLOAT, {0} }, { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
-  { "ShaderNodeBsdfTranslucent", "BSDF_TRANSLUCENT", "半透明", "BSDF", { { "Color", P_COLOR, GREY(.8) }, NRM_ }, {{0}} },
-  { "ShaderNodeBsdfTransparent", "BSDF_TRANSPARENT", "透過", "BSDF", { { "Color", P_COLOR, GREY(1) } }, {{0}} },
+  { "ShaderNodeEmission", "EMISSION", "Emission", "Emission", { { "Color", P_COLOR, GREY(1) }, { "Strength", P_FLOAT, { 1 } } }, {{0}} },
+  { "ShaderNodeBackground", "BACKGROUND", "Background", "Background", { { "Color", P_COLOR, GREY(.8) }, { "Strength", P_FLOAT, { 1 } } }, {{0}} },
+  { "ShaderNodeBsdfDiffuse", "BSDF_DIFFUSE", "Diffuse", "BSDF", { { "Color", P_COLOR, GREY(.8) }, { "Roughness", P_FLOAT, {0} }, NRM_ }, {{0}} },
+  { "ShaderNodeBsdfAnisotropic", "BSDF_GLOSSY", "Glossy", "BSDF", { { "Color", P_COLOR, GREY(.8) }, { "Roughness", P_FLOAT, { .5 } }, { "Anisotropy", P_FLOAT, {0} }, { "Rotation", P_FLOAT, {0} }, NRM_ }, {{0}} },
+  { "ShaderNodeBsdfGlass", "BSDF_GLASS", "Glass", "BSDF", { { "Color", P_COLOR, GREY(1) }, { "Roughness", P_FLOAT, {0} }, { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
+  { "ShaderNodeBsdfRefraction", "BSDF_REFRACTION", "Refraction", "BSDF", { { "Color", P_COLOR, GREY(1) }, { "Roughness", P_FLOAT, {0} }, { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
+  { "ShaderNodeBsdfTranslucent", "BSDF_TRANSLUCENT", "Translucent", "BSDF", { { "Color", P_COLOR, GREY(.8) }, NRM_ }, {{0}} },
+  { "ShaderNodeBsdfTransparent", "BSDF_TRANSPARENT", "Transmission", "BSDF", { { "Color", P_COLOR, GREY(1) } }, {{0}} },
   { "ShaderNodeSubsurfaceScattering", "SUBSURFACE_SCATTERING", "SSS", "BSSRDF", { { "Color", P_COLOR, GREY(.8) }, { "Scale", P_FLOAT, { .05 } }, { "Radius", P_VEC, { 1, .2, .1 } }, NRM_ }, {{0}} },
-  { "ShaderNodeMixShader", "MIX_SHADER", "シェーダーミックス", "Shader", { { "Fac", P_FLOAT, { .5 } }, { "Shader", P_SHADER, {0} }, { "Shader", P_SHADER, {0} } }, {{0}} },
-  { "ShaderNodeAddShader", "ADD_SHADER", "シェーダー加算", "Shader", { { "Shader", P_SHADER, {0} }, { "Shader", P_SHADER, {0} } }, {{0}} },
-  { "ShaderNodeTexImage", "TEX_IMAGE", "画像テクスチャ", "Color|Alpha", { VEC_ }, { { "interpolation", "補間", P_ENUM, 0, "Linear|Closest|Cubic|Smart" }, { "extension", "範囲外", P_ENUM, 0, "REPEAT|EXTEND|CLIP|MIRROR" }, { "projection", "投影", P_ENUM, 0, "FLAT|BOX|SPHERE|TUBE" }, { "non_color", "数値として読む", P_BOOL, 0, 0 } } },
-  { "ShaderNodeTexEnvironment", "TEX_ENVIRONMENT", "環境テクスチャ", "Color", { VEC_ }, { { "projection", "投影", P_ENUM, 0, "EQUIRECTANGULAR|MIRROR_BALL" } } },
-  { "ShaderNodeTexSky", "TEX_SKY", "空", "Color", { VEC_ }, { { "sky_type", "種類", P_ENUM, 0, "NISHITA|PREETHAM|HOSEK_WILKIE" }, { "sun_elevation", "太陽の高さ", P_ANGLE, .261799, 0 }, { "sun_rotation", "太陽の向き", P_ANGLE, 0, 0 }, { "sun_intensity", "太陽の強さ", P_FLOAT, 1, 0 }, { "sun_disc", "太陽を描く", P_BOOL, 1, 0 }, { "sun_size", "太陽の大きさ", P_ANGLE, .009512, 0 } } },
-  { "ShaderNodeTexNoise", "TEX_NOISE", "ノイズ", "Fac|Color", { VEC_, { "W", P_FLOAT, {0} }, { "Scale", P_FLOAT, { 5 } }, { "Detail", P_FLOAT, { 2 } }, { "Roughness", P_FLOAT, { .5 } }, { "Lacunarity", P_FLOAT, { 2 } }, { "Distortion", P_FLOAT, {0} } }, { { "noise_dimensions", "次元", P_ENUM, 2, "1D|2D|3D|4D" }, { "normalize", "正規化", P_BOOL, 1, 0 }, { "noise_type", "種類", P_ENUM, 0, "FBM|MULTIFRACTAL|HYBRID_MULTIFRACTAL|RIDGED_MULTIFRACTAL|HETERO_TERRAIN" } } },
-  { "ShaderNodeTexVoronoi", "TEX_VORONOI", "ボロノイ", "Distance|Color|Position", { VEC_, { "W", P_FLOAT, {0} }, { "Scale", P_FLOAT, { 5 } }, { "Detail", P_FLOAT, {0} }, { "Roughness", P_FLOAT, { .5 } }, { "Randomness", P_FLOAT, { 1 } } }, { { "feature", "特徴", P_ENUM, 0, "F1|F2|SMOOTH_F1|DISTANCE_TO_EDGE|N_SPHERE_RADIUS" }, { "distance", "距離", P_ENUM, 0, "EUCLIDEAN|MANHATTAN|CHEBYCHEV|MINKOWSKI" }, { "voronoi_dimensions", "次元", P_ENUM, 2, "1D|2D|3D|4D" } } },
-  { "ShaderNodeTexWave", "TEX_WAVE", "波", "Color|Fac", { VEC_, { "Scale", P_FLOAT, { 5 } }, { "Distortion", P_FLOAT, {0} }, { "Detail", P_FLOAT, { 2 } }, { "Detail Scale", P_FLOAT, { 1 } }, { "Detail Roughness", P_FLOAT, { .5 } }, { "Phase Offset", P_FLOAT, {0} } }, { { "wave_type", "種類", P_ENUM, 0, "BANDS|RINGS" }, { "bands_direction", "向き", P_ENUM, 0, "X|Y|Z|DIAGONAL" }, { "rings_direction", "輪の軸", P_ENUM, 0, "X|Y|Z|SPHERICAL" }, { "wave_profile", "形", P_ENUM, 0, "SIN|SAW|TRI" } } },
-  { "ShaderNodeTexChecker", "TEX_CHECKER", "チェッカー", "Color|Fac", { VEC_, { "Color1", P_COLOR, GREY(.8) }, { "Color2", P_COLOR, GREY(.2) }, { "Scale", P_FLOAT, { 5 } } }, {{0}} },
-  { "ShaderNodeTexGradient", "TEX_GRADIENT", "グラデーション", "Color|Fac", { VEC_ }, { { "gradient_type", "種類", P_ENUM, 0, "LINEAR|QUADRATIC|EASING|DIAGONAL|SPHERICAL|QUADRATIC_SPHERE|RADIAL" } } },
-  { "ShaderNodeTexBrick", "TEX_BRICK", "れんが", "Color|Fac", { VEC_, { "Color1", P_COLOR, GREY(.8) }, { "Color2", P_COLOR, GREY(.2) }, { "Mortar", P_COLOR, { 0, 0, 0, 1 } }, { "Scale", P_FLOAT, { 5 } }, { "Mortar Size", P_FLOAT, { .02 } }, { "Mortar Smooth", P_FLOAT, { .1 } }, { "Bias", P_FLOAT, {0} }, { "Brick Width", P_FLOAT, { .5 } }, { "Row Height", P_FLOAT, { .25 } } }, { { "offset", "ずれ", P_FLOAT, .5, 0 } } },
-  { "ShaderNodeTexMagic", "TEX_MAGIC", "マジック", "Color|Fac", { VEC_, { "Scale", P_FLOAT, { 5 } }, { "Distortion", P_FLOAT, { 1 } } }, { { "turbulence_depth", "深さ", P_INT, 2, 0 } } },
-  { "ShaderNodeTexWhiteNoise", "TEX_WHITE_NOISE", "ホワイトノイズ", "Value|Color", { VEC_ }, {{0}} },
-  { "ShaderNodeTexCoord", "TEX_COORD", "テクスチャ座標", "Generated|Normal|UV|Object|Camera|Window|Reflection", {{0}}, {{0}} },
-  { "ShaderNodeUVMap", "UVMAP", "UV マップ", "UV", {{0}}, {{0}} },
-  { "ShaderNodeMapping", "MAPPING", "マッピング", "Vector", { VEC_, { "Location", P_VEC, {0} }, { "Rotation", P_VEC, {0} }, { "Scale", P_VEC, { 1, 1, 1 } } }, { { "vector_type", "種類", P_ENUM, 0, "POINT|TEXTURE|VECTOR|NORMAL" } } },
-  { "ShaderNodeValToRGB", "VALTORGB", "カラーランプ", "Color|Alpha", { { "Fac", P_FLOAT, { .5 } } }, { { "interpolation", "補間", P_ENUM, 0, "LINEAR|EASE|CONSTANT|B_SPLINE|CARDINAL" } } },
-  { "ShaderNodeMix", "MIX", "ミックス", "Result|Result|Result", { { "Factor", P_FLOAT, { .5 } }, { "Factor", P_VEC, { .5, .5, .5 } }, { "A", P_FLOAT, {0} }, { "B", P_FLOAT, {0} }, { "A", P_VEC, {0} }, { "B", P_VEC, {0} }, { "A", P_COLOR, GREY(.5) }, { "B", P_COLOR, GREY(.5) } }, { { "data_type", "型", P_ENUM, 0, "FLOAT|VECTOR|RGBA|ROTATION" }, { "blend_type", "合成", P_ENUM, 0, BLEND }, { "clamp_factor", "係数を制限", P_BOOL, 1, 0 }, { "clamp_result", "結果を制限", P_BOOL, 0, 0 } } },
-  { "ShaderNodeMixRGB", "MIX_RGB", "カラーミックス", "Color", { { "Fac", P_FLOAT, { .5 } }, { "Color1", P_COLOR, GREY(.5) }, { "Color2", P_COLOR, GREY(.5) } }, { { "blend_type", "合成", P_ENUM, 0, BLEND }, { "use_clamp", "制限", P_BOOL, 0, 0 } } },
-  { "ShaderNodeMath", "MATH", "数式", "Value", { { "Value", P_FLOAT, { .5 } }, { "Value", P_FLOAT, { .5 } }, { "Value", P_FLOAT, { .5 } } }, { { "operation", "演算", P_ENUM, 0, "ADD|SUBTRACT|MULTIPLY|DIVIDE|MULTIPLY_ADD|POWER|LOGARITHM|SQRT|INVERSE_SQRT|ABSOLUTE|EXPONENT|MINIMUM|MAXIMUM|LESS_THAN|GREATER_THAN|SIGN|COMPARE|SMOOTH_MIN|SMOOTH_MAX|ROUND|FLOOR|CEIL|TRUNC|FRACT|MODULO|WRAP|SNAP|PINGPONG|SINE|COSINE|TANGENT|ARCSINE|ARCCOSINE|ARCTANGENT|ARCTAN2|SINH|COSH|TANH|RADIANS|DEGREES" }, { "use_clamp", "制限", P_BOOL, 0, 0 } } },
-  { "ShaderNodeVectorMath", "VECT_MATH", "ベクトル演算", "Vector|Value", { VEC_, VEC_, VEC_, { "Scale", P_FLOAT, { 1 } } }, { { "operation", "演算", P_ENUM, 0, "ADD|SUBTRACT|MULTIPLY|DIVIDE|CROSS_PRODUCT|DOT_PRODUCT|DISTANCE|LENGTH|SCALE|NORMALIZE|ABSOLUTE|MINIMUM|MAXIMUM|FLOOR|CEIL|FRACTION|MODULO|SINE|COSINE|REFLECT|MULTIPLY_ADD" } } },
-  { "ShaderNodeMapRange", "MAP_RANGE", "範囲マッピング", "Result", { { "Value", P_FLOAT, { 1 } }, { "From Min", P_FLOAT, {0} }, { "From Max", P_FLOAT, { 1 } }, { "To Min", P_FLOAT, {0} }, { "To Max", P_FLOAT, { 1 } }, { "Steps", P_FLOAT, { 4 } } }, { { "clamp", "制限", P_BOOL, 1, 0 }, { "interpolation_type", "補間", P_ENUM, 0, "LINEAR|STEPPED|SMOOTHSTEP|SMOOTHERSTEP" } } },
-  { "ShaderNodeClamp", "CLAMP", "範囲制限", "Result", { { "Value", P_FLOAT, { 1 } }, { "Min", P_FLOAT, {0} }, { "Max", P_FLOAT, { 1 } } }, {{0}} },
+  { "ShaderNodeMixShader", "MIX_SHADER", "Mix shader", "Shader", { { "Fac", P_FLOAT, { .5 } }, { "Shader", P_SHADER, {0} }, { "Shader", P_SHADER, {0} } }, {{0}} },
+  { "ShaderNodeAddShader", "ADD_SHADER", "Add shader", "Shader", { { "Shader", P_SHADER, {0} }, { "Shader", P_SHADER, {0} } }, {{0}} },
+  { "ShaderNodeTexImage", "TEX_IMAGE", "Image texture", "Color|Alpha", { VEC_ }, { { "interpolation", "Interpolation", P_ENUM, 0, "Linear|Closest|Cubic|Smart" }, { "extension", "Out of range", P_ENUM, 0, "REPEAT|EXTEND|CLIP|MIRROR" }, { "projection", "Projection", P_ENUM, 0, "FLAT|BOX|SPHERE|TUBE" }, { "non_color", "Read as data", P_BOOL, 0, 0 } } },
+  { "ShaderNodeTexEnvironment", "TEX_ENVIRONMENT", "Environment texture", "Color", { VEC_ }, { { "projection", "Projection", P_ENUM, 0, "EQUIRECTANGULAR|MIRROR_BALL" } } },
+  { "ShaderNodeTexSky", "TEX_SKY", "Sky", "Color", { VEC_ }, { { "sky_type", "Kind", P_ENUM, 0, "NISHITA|PREETHAM|HOSEK_WILKIE" }, { "sun_elevation", "Sun elevation", P_ANGLE, .261799, 0 }, { "sun_rotation", "Sun direction", P_ANGLE, 0, 0 }, { "sun_intensity", "Sun strength", P_FLOAT, 1, 0 }, { "sun_disc", "Draw the sun", P_BOOL, 1, 0 }, { "sun_size", "Sun size", P_ANGLE, .009512, 0 } } },
+  { "ShaderNodeTexNoise", "TEX_NOISE", "Noise", "Fac|Color", { VEC_, { "W", P_FLOAT, {0} }, { "Scale", P_FLOAT, { 5 } }, { "Detail", P_FLOAT, { 2 } }, { "Roughness", P_FLOAT, { .5 } }, { "Lacunarity", P_FLOAT, { 2 } }, { "Distortion", P_FLOAT, {0} } }, { { "noise_dimensions", "Dimensions", P_ENUM, 2, "1D|2D|3D|4D" }, { "normalize", "Normalise", P_BOOL, 1, 0 }, { "noise_type", "Kind", P_ENUM, 0, "FBM|MULTIFRACTAL|HYBRID_MULTIFRACTAL|RIDGED_MULTIFRACTAL|HETERO_TERRAIN" } } },
+  { "ShaderNodeTexVoronoi", "TEX_VORONOI", "Voronoi", "Distance|Color|Position", { VEC_, { "W", P_FLOAT, {0} }, { "Scale", P_FLOAT, { 5 } }, { "Detail", P_FLOAT, {0} }, { "Roughness", P_FLOAT, { .5 } }, { "Randomness", P_FLOAT, { 1 } } }, { { "feature", "Feature", P_ENUM, 0, "F1|F2|SMOOTH_F1|DISTANCE_TO_EDGE|N_SPHERE_RADIUS" }, { "distance", "Distance", P_ENUM, 0, "EUCLIDEAN|MANHATTAN|CHEBYCHEV|MINKOWSKI" }, { "voronoi_dimensions", "Dimensions", P_ENUM, 2, "1D|2D|3D|4D" } } },
+  { "ShaderNodeTexWave", "TEX_WAVE", "Wave", "Color|Fac", { VEC_, { "Scale", P_FLOAT, { 5 } }, { "Distortion", P_FLOAT, {0} }, { "Detail", P_FLOAT, { 2 } }, { "Detail Scale", P_FLOAT, { 1 } }, { "Detail Roughness", P_FLOAT, { .5 } }, { "Phase Offset", P_FLOAT, {0} } }, { { "wave_type", "Kind", P_ENUM, 0, "BANDS|RINGS" }, { "bands_direction", "Orientation", P_ENUM, 0, "X|Y|Z|DIAGONAL" }, { "rings_direction", "Ring axis", P_ENUM, 0, "X|Y|Z|SPHERICAL" }, { "wave_profile", "Form", P_ENUM, 0, "SIN|SAW|TRI" } } },
+  { "ShaderNodeTexChecker", "TEX_CHECKER", "Checker", "Color|Fac", { VEC_, { "Color1", P_COLOR, GREY(.8) }, { "Color2", P_COLOR, GREY(.2) }, { "Scale", P_FLOAT, { 5 } } }, {{0}} },
+  { "ShaderNodeTexGradient", "TEX_GRADIENT", "Gradient", "Color|Fac", { VEC_ }, { { "gradient_type", "Kind", P_ENUM, 0, "LINEAR|QUADRATIC|EASING|DIAGONAL|SPHERICAL|QUADRATIC_SPHERE|RADIAL" } } },
+  { "ShaderNodeTexBrick", "TEX_BRICK", "Bricks", "Color|Fac", { VEC_, { "Color1", P_COLOR, GREY(.8) }, { "Color2", P_COLOR, GREY(.2) }, { "Mortar", P_COLOR, { 0, 0, 0, 1 } }, { "Scale", P_FLOAT, { 5 } }, { "Mortar Size", P_FLOAT, { .02 } }, { "Mortar Smooth", P_FLOAT, { .1 } }, { "Bias", P_FLOAT, {0} }, { "Brick Width", P_FLOAT, { .5 } }, { "Row Height", P_FLOAT, { .25 } } }, { { "offset", "Row shift", P_FLOAT, .5, 0 } } },
+  { "ShaderNodeTexMagic", "TEX_MAGIC", "Magic", "Color|Fac", { VEC_, { "Scale", P_FLOAT, { 5 } }, { "Distortion", P_FLOAT, { 1 } } }, { { "turbulence_depth", "Depth", P_INT, 2, 0 } } },
+  { "ShaderNodeTexWhiteNoise", "TEX_WHITE_NOISE", "White noise", "Value|Color", { VEC_ }, {{0}} },
+  { "ShaderNodeTexCoord", "TEX_COORD", "Texture coordinate", "Generated|Normal|UV|Object|Camera|Window|Reflection", {{0}}, {{0}} },
+  { "ShaderNodeUVMap", "UVMAP", "UV map", "UV", {{0}}, {{0}} },
+  { "ShaderNodeMapping", "MAPPING", "Mapping", "Vector", { VEC_, { "Location", P_VEC, {0} }, { "Rotation", P_VEC, {0} }, { "Scale", P_VEC, { 1, 1, 1 } } }, { { "vector_type", "Kind", P_ENUM, 0, "POINT|TEXTURE|VECTOR|NORMAL" } } },
+  { "ShaderNodeValToRGB", "VALTORGB", "Colour ramp", "Color|Alpha", { { "Fac", P_FLOAT, { .5 } } }, { { "interpolation", "Interpolation", P_ENUM, 0, "LINEAR|EASE|CONSTANT|B_SPLINE|CARDINAL" } } },
+  { "ShaderNodeMix", "MIX", "Mix", "Result|Result|Result", { { "Factor", P_FLOAT, { .5 } }, { "Factor", P_VEC, { .5, .5, .5 } }, { "A", P_FLOAT, {0} }, { "B", P_FLOAT, {0} }, { "A", P_VEC, {0} }, { "B", P_VEC, {0} }, { "A", P_COLOR, GREY(.5) }, { "B", P_COLOR, GREY(.5) } }, { { "data_type", "Data type", P_ENUM, 0, "FLOAT|VECTOR|RGBA|ROTATION" }, { "blend_type", "Blending", P_ENUM, 0, BLEND }, { "clamp_factor", "Clamp the factor", P_BOOL, 1, 0 }, { "clamp_result", "Clamp the result", P_BOOL, 0, 0 } } },
+  { "ShaderNodeMixRGB", "MIX_RGB", "Colour mix", "Color", { { "Fac", P_FLOAT, { .5 } }, { "Color1", P_COLOR, GREY(.5) }, { "Color2", P_COLOR, GREY(.5) } }, { { "blend_type", "Blending", P_ENUM, 0, BLEND }, { "use_clamp", "Clamp", P_BOOL, 0, 0 } } },
+  { "ShaderNodeMath", "MATH", "Arithmetic", "Value", { { "Value", P_FLOAT, { .5 } }, { "Value", P_FLOAT, { .5 } }, { "Value", P_FLOAT, { .5 } } }, { { "operation", "Boolean operation", P_ENUM, 0, "ADD|SUBTRACT|MULTIPLY|DIVIDE|MULTIPLY_ADD|POWER|LOGARITHM|SQRT|INVERSE_SQRT|ABSOLUTE|EXPONENT|MINIMUM|MAXIMUM|LESS_THAN|GREATER_THAN|SIGN|COMPARE|SMOOTH_MIN|SMOOTH_MAX|ROUND|FLOOR|CEIL|TRUNC|FRACT|MODULO|WRAP|SNAP|PINGPONG|SINE|COSINE|TANGENT|ARCSINE|ARCCOSINE|ARCTANGENT|ARCTAN2|SINH|COSH|TANH|RADIANS|DEGREES" }, { "use_clamp", "Clamp", P_BOOL, 0, 0 } } },
+  { "ShaderNodeVectorMath", "VECT_MATH", "Vector math", "Vector|Value", { VEC_, VEC_, VEC_, { "Scale", P_FLOAT, { 1 } } }, { { "operation", "Boolean operation", P_ENUM, 0, "ADD|SUBTRACT|MULTIPLY|DIVIDE|CROSS_PRODUCT|DOT_PRODUCT|DISTANCE|LENGTH|SCALE|NORMALIZE|ABSOLUTE|MINIMUM|MAXIMUM|FLOOR|CEIL|FRACTION|MODULO|SINE|COSINE|REFLECT|MULTIPLY_ADD" } } },
+  { "ShaderNodeMapRange", "MAP_RANGE", "Map range", "Result", { { "Value", P_FLOAT, { 1 } }, { "From Min", P_FLOAT, {0} }, { "From Max", P_FLOAT, { 1 } }, { "To Min", P_FLOAT, {0} }, { "To Max", P_FLOAT, { 1 } }, { "Steps", P_FLOAT, { 4 } } }, { { "clamp", "Clamp", P_BOOL, 1, 0 }, { "interpolation_type", "Interpolation", P_ENUM, 0, "LINEAR|STEPPED|SMOOTHSTEP|SMOOTHERSTEP" } } },
+  { "ShaderNodeClamp", "CLAMP", "Clamp range", "Result", { { "Value", P_FLOAT, { 1 } }, { "Min", P_FLOAT, {0} }, { "Max", P_FLOAT, { 1 } } }, {{0}} },
   { "ShaderNodeRGB", "RGB", "RGB", "Color", { { "Color", P_COLOR, GREY(.5) } }, {{0}} },
-  { "ShaderNodeValue", "VALUE", "値", "Value", { { "Value", P_FLOAT, { .5 } } }, {{0}} },
-  { "ShaderNodeRGBToBW", "RGBTOBW", "RGB を白黒に", "Val", { { "Color", P_COLOR, GREY(.5) } }, {{0}} },
-  { "ShaderNodeSeparateXYZ", "SEPXYZ", "XYZ 分離", "X|Y|Z", { VEC_ }, {{0}} },
-  { "ShaderNodeCombineXYZ", "COMBXYZ", "XYZ 合成", "Vector", { { "X", P_FLOAT, {0} }, { "Y", P_FLOAT, {0} }, { "Z", P_FLOAT, {0} } }, {{0}} },
-  { "ShaderNodeSeparateColor", "SEPARATE_COLOR", "カラー分離", "Red|Green|Blue", { { "Color", P_COLOR, GREY(.8) } }, { { "mode", "方式", P_ENUM, 0, "RGB|HSV|HSL" } } },
-  { "ShaderNodeCombineColor", "COMBINE_COLOR", "カラー合成", "Color", { { "Red", P_FLOAT, {0} }, { "Green", P_FLOAT, {0} }, { "Blue", P_FLOAT, {0} } }, { { "mode", "方式", P_ENUM, 0, "RGB|HSV|HSL" } } },
-  { "ShaderNodeSeparateRGB", "SEPRGB", "RGB 分離", "R|G|B", { { "Image", P_COLOR, GREY(.8) } }, {{0}} },
-  { "ShaderNodeCombineRGB", "COMBRGB", "RGB 合成", "Image", { { "R", P_FLOAT, {0} }, { "G", P_FLOAT, {0} }, { "B", P_FLOAT, {0} } }, {{0}} },
-  { "ShaderNodeHueSaturation", "HUE_SAT", "色相/彩度", "Color", { { "Hue", P_FLOAT, { .5 } }, { "Saturation", P_FLOAT, { 1 } }, { "Value", P_FLOAT, { 1 } }, { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, GREY(.8) } }, {{0}} },
-  { "ShaderNodeInvert", "INVERT", "反転", "Color", { { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, { 0, 0, 0, 1 } } }, {{0}} },
-  { "ShaderNodeBrightContrast", "BRIGHTCONTRAST", "明るさ/コントラスト", "Color", { { "Color", P_COLOR, GREY(1) }, { "Bright", P_FLOAT, {0} }, { "Contrast", P_FLOAT, {0} } }, {{0}} },
-  { "ShaderNodeGamma", "GAMMA", "ガンマ", "Color", { { "Color", P_COLOR, GREY(1) }, { "Gamma", P_FLOAT, { 1 } } }, {{0}} },
-  { "ShaderNodeRGBCurve", "CURVE_RGB", "RGB カーブ", "Color", { { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, GREY(1) } }, {{0}} },
-  { "ShaderNodeBlackbody", "BLACKBODY", "黒体", "Color", { { "Temperature", P_FLOAT, { 1500 } } }, {{0}} },
-  { "ShaderNodeBump", "BUMP", "バンプ", "Normal", { { "Strength", P_FLOAT, { 1 } }, { "Distance", P_FLOAT, { 1 } }, { "Filter Width", P_FLOAT, { .1 } }, { "Height", P_FLOAT, { 1 } }, NRM_ }, { { "invert", "反転", P_BOOL, 0, 0 } } },
-  { "ShaderNodeNormalMap", "NORMAL_MAP", "ノーマルマップ", "Normal", { { "Strength", P_FLOAT, { 1 } }, { "Color", P_COLOR, { .5, .5, 1, 1 } } }, { { "space", "空間", P_ENUM, 0, "TANGENT|OBJECT|WORLD" } } },
-  { "ShaderNodeDisplacement", "DISPLACEMENT", "ディスプレイスメント", "Displacement", { { "Height", P_FLOAT, {0} }, { "Midlevel", P_FLOAT, { .5 } }, { "Scale", P_FLOAT, { 1 } }, NRM_ }, {{0}} },
-  { "ShaderNodeFresnel", "FRESNEL", "フレネル", "Fac", { { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
-  { "ShaderNodeLayerWeight", "LAYER_WEIGHT", "レイヤーウェイト", "Fresnel|Facing", { { "Blend", P_FLOAT, { .5 } }, NRM_ }, {{0}} },
-  { "ShaderNodeNewGeometry", "NEW_GEOMETRY", "ジオメトリ", "Position|Normal|Tangent|True Normal|Incoming|Parametric|Backfacing|Pointiness|Random Per Island", {{0}}, {{0}} },
-  { "ShaderNodeObjectInfo", "OBJECT_INFO", "オブジェクト情報", "Location|Color|Alpha|Object Index|Material Index|Random", {{0}}, {{0}} },
-  { "ShaderNodeVertexColor", "VERTEX_COLOR", "カラー属性", "Color|Alpha", {{0}}, {{0}} },
-  { "ShaderNodeAttribute", "ATTRIBUTE", "属性", "Color|Vector|Fac|Alpha", {{0}}, {{0}} },
-  { "ShaderNodeLightPath", "LIGHT_PATH", "ライトパス", "Is Camera Ray|Is Shadow Ray|Is Diffuse Ray|Is Glossy Ray", {{0}}, {{0}} },
-  { "NodeReroute", "REROUTE", "リルート", "Output", { { "Input", P_COLOR, {0} } }, {{0}} }
+  { "ShaderNodeValue", "VALUE", "Value", "Value", { { "Value", P_FLOAT, { .5 } } }, {{0}} },
+  { "ShaderNodeRGBToBW", "RGBTOBW", "RGB to grey", "Val", { { "Color", P_COLOR, GREY(.5) } }, {{0}} },
+  { "ShaderNodeSeparateXYZ", "SEPXYZ", "Separate XYZ", "X|Y|Z", { VEC_ }, {{0}} },
+  { "ShaderNodeCombineXYZ", "COMBXYZ", "Combine XYZ", "Vector", { { "X", P_FLOAT, {0} }, { "Y", P_FLOAT, {0} }, { "Z", P_FLOAT, {0} } }, {{0}} },
+  { "ShaderNodeSeparateColor", "SEPARATE_COLOR", "Separate colour", "Red|Green|Blue", { { "Color", P_COLOR, GREY(.8) } }, { { "mode", "Method", P_ENUM, 0, "RGB|HSV|HSL" } } },
+  { "ShaderNodeCombineColor", "COMBINE_COLOR", "Combine colour", "Color", { { "Red", P_FLOAT, {0} }, { "Green", P_FLOAT, {0} }, { "Blue", P_FLOAT, {0} } }, { { "mode", "Method", P_ENUM, 0, "RGB|HSV|HSL" } } },
+  { "ShaderNodeSeparateRGB", "SEPRGB", "Separate RGB", "R|G|B", { { "Image", P_COLOR, GREY(.8) } }, {{0}} },
+  { "ShaderNodeCombineRGB", "COMBRGB", "Combine RGB", "Image", { { "R", P_FLOAT, {0} }, { "G", P_FLOAT, {0} }, { "B", P_FLOAT, {0} } }, {{0}} },
+  { "ShaderNodeHueSaturation", "HUE_SAT", "Hue/saturation", "Color", { { "Hue", P_FLOAT, { .5 } }, { "Saturation", P_FLOAT, { 1 } }, { "Value", P_FLOAT, { 1 } }, { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, GREY(.8) } }, {{0}} },
+  { "ShaderNodeInvert", "INVERT", "Invert", "Color", { { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, { 0, 0, 0, 1 } } }, {{0}} },
+  { "ShaderNodeBrightContrast", "BRIGHTCONTRAST", "Bright/contrast", "Color", { { "Color", P_COLOR, GREY(1) }, { "Bright", P_FLOAT, {0} }, { "Contrast", P_FLOAT, {0} } }, {{0}} },
+  { "ShaderNodeGamma", "GAMMA", "Gamma", "Color", { { "Color", P_COLOR, GREY(1) }, { "Gamma", P_FLOAT, { 1 } } }, {{0}} },
+  { "ShaderNodeRGBCurve", "CURVE_RGB", "RGB curves", "Color", { { "Fac", P_FLOAT, { 1 } }, { "Color", P_COLOR, GREY(1) } }, {{0}} },
+  { "ShaderNodeBlackbody", "BLACKBODY", "Blackbody", "Color", { { "Temperature", P_FLOAT, { 1500 } } }, {{0}} },
+  { "ShaderNodeBump", "BUMP", "Bump", "Normal", { { "Strength", P_FLOAT, { 1 } }, { "Distance", P_FLOAT, { 1 } }, { "Filter Width", P_FLOAT, { .1 } }, { "Height", P_FLOAT, { 1 } }, NRM_ }, { { "invert", "Invert", P_BOOL, 0, 0 } } },
+  { "ShaderNodeNormalMap", "NORMAL_MAP", "Normal map", "Normal", { { "Strength", P_FLOAT, { 1 } }, { "Color", P_COLOR, { .5, .5, 1, 1 } } }, { { "space", "Space", P_ENUM, 0, "TANGENT|OBJECT|WORLD" } } },
+  { "ShaderNodeDisplacement", "DISPLACEMENT", "Displacement", "Displacement", { { "Height", P_FLOAT, {0} }, { "Midlevel", P_FLOAT, { .5 } }, { "Scale", P_FLOAT, { 1 } }, NRM_ }, {{0}} },
+  { "ShaderNodeFresnel", "FRESNEL", "Fresnel", "Fac", { { "IOR", P_FLOAT, { 1.5 } }, NRM_ }, {{0}} },
+  { "ShaderNodeLayerWeight", "LAYER_WEIGHT", "Layer weight", "Fresnel|Facing", { { "Blend", P_FLOAT, { .5 } }, NRM_ }, {{0}} },
+  { "ShaderNodeNewGeometry", "NEW_GEOMETRY", "Geometry", "Position|Normal|Tangent|True Normal|Incoming|Parametric|Backfacing|Pointiness|Random Per Island", {{0}}, {{0}} },
+  { "ShaderNodeObjectInfo", "OBJECT_INFO", "Object info", "Location|Color|Alpha|Object Index|Material Index|Random", {{0}}, {{0}} },
+  { "ShaderNodeVertexColor", "VERTEX_COLOR", "Colour attribute", "Color|Alpha", {{0}}, {{0}} },
+  { "ShaderNodeAttribute", "ATTRIBUTE", "Attribute", "Color|Vector|Fac|Alpha", {{0}}, {{0}} },
+  { "ShaderNodeLightPath", "LIGHT_PATH", "Light path", "Is Camera Ray|Is Shadow Ray|Is Diffuse Ray|Is Glossy Ray", {{0}}, {{0}} },
+  { "NodeReroute", "REROUTE", "Reroute", "Output", { { "Input", P_COLOR, {0} } }, {{0}} }
 };
 const int n_node_def = COUNT(node_def);
 enum { N_OUTPUT, N_WOUTPUT, N_PRINCIPLED, N_EMISSION, N_BACKGROUND, N_DIFFUSE, N_GLOSSY, N_GLASS, N_REFRACT, N_TRANSLUCENT, N_TRANSPARENT, N_SSS, N_MIXSH, N_ADDSH, N_IMAGE, N_ENV, N_SKY, N_NOISE, N_VORONOI, N_WAVE, N_CHECKER, N_GRADIENT, N_BRICK, N_MAGIC, N_WHITE, N_COORD, N_UVMAP, N_MAPPING, N_RAMP, N_MIX, N_MIXRGB, N_MATH, N_VMATH, N_RANGE, N_CLAMP, N_RGB, N_VALUE, N_BW, N_SEPXYZ, N_COMBXYZ, N_SEPCOL, N_COMBCOL, N_SEPRGB, N_COMBRGB, N_HSV, N_INVERT, N_BRIGHT, N_GAMMA, N_CURVES, N_BLACKBODY, N_BUMP, N_NORMALMAP, N_DISPLACEMENT, N_FRESNEL, N_LAYER, N_GEOMETRY, N_OBJINFO, N_VCOLOR, N_ATTRIBUTE, N_PATH, N_REROUTE };
@@ -4058,7 +4150,7 @@ void scene_purge(Scene *s) {
   s->gen = stamp();
 }
 PMesh *data_own(Data *d) {
-  if (d->m->ref > 1) {
+  if (d->m->ref > 1 || d->m->from) {
     PMesh *m = pm_copy(d->m);
     pm_free(d->m);
     d->m = m;
@@ -4155,8 +4247,8 @@ int img_load(Scene *s, const char *path, char *err, size_t cap) {
   unsigned char *f;
   int id;
   FOR(i, s->nim) if (!strcmp(s->im[i]->path, path)) return s->im[i]->id;
-  if (!(f = file_read(path, &n))) NO("画像を開けません: %s", path);
-  if (!(id = img_add(s, base_of(path), path, f, n))) NO("画像として読めません: %s", path);
+  if (!(f = file_read(path, &n))) NO(_("Cannot open the image: %s"), path);
+  if (!(id = img_add(s, base_of(path), path, f, n))) NO(_("Not an image: %s"), path);
   return id;
 }
 void mat_texture(Mtl *m, int type, double scale, int img) {
@@ -4651,7 +4743,7 @@ static void bool_op(PMesh *m, const PMesh *b, const Mat *x, int op, char *err, s
     pm_take(m, o);
   }
   else if (op == OP_AND || op == OP_CUT) o = pm_new(), pm_take(m, o);
-  else if (cap) snprintf(err, cap, "ブーリアンに失敗しました");
+  else if (cap) snprintf(err, cap, _("The boolean failed"));
   if (R) mesh_free(R);
   mesh_free(A), mesh_free(B);
   pm_free(t);
@@ -5540,13 +5632,21 @@ static void put_raw(Buf *o, const char *key, const void *p, size_t n) {
   b64_put(o, p, n);
   buf_str(o, "\"");
 }
-static void mesh_text(Buf *o, const PMesh *m, int small) {
+/* Meshes of a file that are the same but for the places of their vertices, as the poses of a film, are written once: the others
+   say "like" whom they are, by the id of the data, which come before them. */
+static void mesh_text(Buf *o, const PMesh *m, int small, int like, const PMesh *was, const PMesh *was2) {
+  if (like) {
+    buf_fmt(o, "{\"gen\":%u,\"like\":%d", m->gen, like);
+    if (memcmp(m->v, was->v, sizeof(V3) * (size_t)m->nv)) pack_put(o, "v", m->v, sizeof(V3) * (size_t)m->nv, 8, 3, 1, &was->v->x, was2 ? &was2->v->x : NULL);
+    buf_str(o, "}");
+    return;
+  }
   int *e = xalloc(8 * (size_t)(m->ne + 1));
   unsigned char *ef = xalloc((size_t)m->ne + 1);
   float *cr = xalloc(4 * (size_t)(m->ne + 1));
   FOR(i, m->ne) e[i * 2] = m->e[i].a, e[i * 2 + 1] = m->e[i].b, ef[i] = m->e[i].f, cr[i] = m->e[i].crease;
   buf_fmt(o, "{\"gen\":%u", m->gen);
-#define NUMS(key, p, count, size, row, grid) do { if (small) pack_put(o, key, p, (size_t)(size) * (size_t)(count), size, row, grid); else put_raw(o, key, p, (size_t)(size) * (size_t)(count)); } while (0)
+#define NUMS(key, p, count, size, row, grid) do { if (small) pack_put(o, key, p, (size_t)(size) * (size_t)(count), size, row, grid, NULL, NULL); else put_raw(o, key, p, (size_t)(size) * (size_t)(count)); } while (0)
   NUMS("v", m->v, m->nv * 3, 8, 3, 1); NUMS("vf", m->vf, m->nv, 1, 1, 0);
   NUMS("fo", m->fo, m->nf + 1, 4, 1, 0); NUMS("c", m->c, m->nc, 4, 1, 0); NUMS("fm", m->fm, m->nf, 2, 1, 0); NUMS("ff", m->ff, m->nf, 1, 1, 0);
   if (m->uv) NUMS("uv", m->uv, m->nc * 2, 8, 2, 0);
@@ -5590,6 +5690,66 @@ static PMesh *mesh_read(const J *j) {                        /* everything is ch
   pm_link(m, NULL, NULL);
   free(v), free(uv), free(vf), free(ff), free(ef), free(fo), free(c), free(e), free(fm), free(col), free(ec), free(t);
   return m;
+}
+/* the meshes of a file: each for itself in all threads, then what needs the ones before */
+typedef struct {
+  const J *j;                                                /* read from */
+  const PMesh *src;                                          /* or written */
+  int id, like;                                              /* like: which one of these, or -1 */
+  PMesh *m;
+  int *step, n, guess, grid;                                 /* the way from the pose before */
+  Buf o;
+} MeshIO;
+static void mesh_in(void *p, int i) {
+  MeshIO *q = (MeshIO *)p + i;
+  const J *v = j_get(q->j, "v");
+  if (!j_get(q->j, "like")) q->m = mesh_read(q->j);
+  else if (v && v->t == J_STR && *v->s == '#') {
+    q->step = pack_get(v->s + 1, 8, &q->n, &q->guess, &q->grid);
+    if (!q->step) q->n = -1;
+  }
+  else if (v) q->n = -1;
+}
+static int mesh_join(MeshIO *a, int i) {                     /* 0: damaged */
+  MeshIO *q = &a[i];
+  int like = (int)j_num(q->j, "like", 0);
+  const PMesh *b, *b2 = NULL;
+  q->like = -1;
+  if (q->m) {                                                /* files of older versions repeat everything */
+    if (q->m->nc >= PACK_GRID) for (int k = i - 1; k >= 0; k--) if (a[k].m && pm_same(q->m, a[k].m)) {
+          pm_share(q->m, a[k].m);
+          break;
+        }
+    return 1;
+  }
+  q->m = pm_new();
+  for (int k = i - 1; k >= 0 && q->like < 0; k--) if (a[k].id == like) q->like = k;
+  if (q->like < 0 || q->n < 0 || !(b = a[q->like].m) || (q->step && q->n != b->nv * 3)) return 0;
+  if (q->guess > 1) b2 = a[q->like].like >= 0 ? a[a[q->like].like].m : NULL;
+  if (q->guess > 1 && (!b2 || b2->nv != b->nv)) return 0;
+  q->m->v = xalloc(sizeof(V3) * (size_t)(b->nv + 1)), q->m->cv = b->nv;
+  if (!b->nv) return 1;
+  if (!q->step) memcpy(q->m->v, b->v, sizeof(V3) * (size_t)b->nv);
+  else if (!q->guess) FOR(k, b->nv) {
+      V3 p = V3A((const double *)(const void *)q->step + k * 3);
+      q->m->v[k] = isfinite(p.x + p.y + p.z) ? p : v3(0, 0, 0);
+    }
+  else {
+    double unit = ldexp(1, 24 - q->grid), back = ldexp(1, q->grid - 24), *w = &q->m->v->x;
+    FOR(k, q->n) w[k] = (double)(int)((uint32_t)q->step[k] + (uint32_t)pack_guess(&b->v->x, b2 ? &b2->v->x : NULL, 0, 0, (size_t)k, unit)) * back;
+  }
+  pm_share(q->m, a[q->like].m);
+  return 1;
+}
+static void mesh_out(void *p, int i) {
+  MeshIO *q = (MeshIO *)p + i, *b = q->like >= 0 ? q - i + q->like : NULL;
+  mesh_text(&q->o, q->src, 1, b ? b->id : 0, b ? b->src : NULL, b && b->like >= 0 ? (q - i + b->like)->src : NULL);
+}
+static void mesh_likes(MeshIO *a, int n) {                   /* only big ones: small ones are not worth it */
+  FOR(i, n) {
+    a[i].like = -1;
+    if (a[i].src->nc >= PACK_GRID) for (int k = i - 1; k >= 0 && a[i].like < 0; k--) if (pm_same(a[i].src, a[k].src)) a[i].like = k;
+  }
 }
 static void mtl_text(Buf *o, const Mtl *m) {
   put_name(o, m->id, m->name);
@@ -5635,7 +5795,16 @@ static void mods_text(Buf *o, const char *key, const TypeD *t, const Mod *m, int
   buf_str(o, "]");
 }
 void scene_text(Buf *o, const Scene *s, int whole) {
-  buf_fmt(o, "{\"b3d\":1,\"gen\":%u,\"next\":%d,\"active\":%d,\"camera\":%d,\"coll\":%d,\"name\":", s->gen, s->next, s->active, s->camera, s->coll);
+  MeshIO *ms = whole > 1 ? xalloc(sizeof *ms * (size_t)(s->nd + 1)) : NULL;
+  int nms = 0, like = 0;
+  if (ms) {
+    FOR(i, s->nd) if (s->d[i].kind == D_MESH) ms[nms].id = s->d[i].id, ms[nms++].src = s->d[i].m;
+    mesh_likes(ms, nms);
+    FOR(i, nms) like |= ms[i].like >= 0;
+    side_by_side(mesh_out, ms, nms);
+    nms = 0;
+  }
+  buf_fmt(o, "{\"%s\":1,\"gen\":%u,\"next\":%d,\"active\":%d,\"camera\":%d,\"coll\":%d,\"name\":", like ? "b3d2" : "b3d", s->gen, s->next, s->active, s->camera, s->coll);
   j_text(o, s->name);
   if (!whole) {
     buf_str(o, ",\"filepath\":");
@@ -5659,7 +5828,12 @@ void scene_text(Buf *o, const Scene *s, int whole) {
     buf_str(o, ",\"path\":");
     j_text(o, m->path);
     buf_fmt(o, ",\"w\":%d,\"h\":%d,\"hdr\":%d", m->w, m->h, m->hdr);
-    if (whole) put_raw(o, "file", m->file, m->nfile);
+    if (whole) {                                             /* the same picture under another name goes in once */
+      int k = 0;
+      while (k < i && (s->im[k]->nfile != m->nfile || memcmp(s->im[k]->file, m->file, m->nfile))) k++;
+      if (k < i && m->nfile) buf_fmt(o, ",\"same\":%d", s->im[k]->id);
+      else put_raw(o, "file", m->file, m->nfile);
+    }
     buf_str(o, "}");
   }
   buf_str(o, "],\n\"materials\":[");
@@ -5683,7 +5857,8 @@ void scene_text(Buf *o, const Scene *s, int whole) {
     if (d->kind == D_MESH) {
       if (whole) {
         buf_str(o, ",\"mesh\":");
-        mesh_text(o, d->m, whole > 1);
+        if (ms) buf_add(o, ms[nms].o.p, ms[nms].o.n), free(ms[nms++].o.p);
+        else mesh_text(o, d->m, 0, 0, NULL, NULL);
       }
       else buf_fmt(o, ",\"mesh_gen\":%u,\"counts\":[%d,%d,%d]", d->m->gen, d->m->nv, d->m->ne, d->m->nf);
     }
@@ -5751,6 +5926,7 @@ void scene_text(Buf *o, const Scene *s, int whole) {
   buf_str(o, "]");
   if (s->extra) buf_fmt(o, ",\"extra\":%s", s->extra);
   buf_str(o, "}\n");
+  free(ms);
 }
 static void get_name(char *o, const J *j) {
   const char *n = j_str(j, "name", NULL);
@@ -5858,7 +6034,9 @@ static void drop_ids(Scene *s, const J *j) {
 }
 int scene_apply(Scene *s, const J *j, char *err, size_t cap) {
   const J *a;
-  if (!j || j->t != J_OBJ) NO("シーンのデータではありません");
+  MeshIO *ms = NULL;
+  int nms = 0;
+  if (!j || j->t != J_OBJ) NO(_("Not scene data"));
   if ((a = j_get(j, "delete"))) drop_ids(s, a);
   get_name(s->name, j);
   s->next = MAX(s->next, (int)CLAMP(j_num(j, "next", 0), 0, 1e9));
@@ -5909,6 +6087,7 @@ int scene_apply(Scene *s, const J *j, char *err, size_t cap) {
       unsigned char *p = b64_get(f, &n);
       k = img_add(s, j_str(&a->a[i], "name", "Image"), j_str(&a->a[i], "path", ""), p, n);
     }
+    else if ((m = img_get(s, (int)j_num(&a->a[i], "same", 0))) && m->nfile) k = img_add(s, j_str(&a->a[i], "name", "Image"), j_str(&a->a[i], "path", ""), xdup(m->file, m->nfile), m->nfile);
     else k = img_load(s, j_str(&a->a[i], "path", ""), e, sizeof e);
     if (k && id > 0) img_get(s, k)->id = id, s->next = MAX(s->next, id);
     if (k) get_name(img_get(s, id > 0 ? id : k)->name, &a->a[i]);
@@ -5924,15 +6103,29 @@ int scene_apply(Scene *s, const J *j, char *err, size_t cap) {
     mtl_apply(m, &a->a[i]);
   }
   if ((a = j_get(j, "world"))) mtl_apply(&s->world, a);
+  if ((a = j_get(j, "data")) && a->t == J_ARR) {
+    ms = xalloc(sizeof *ms * (size_t)(a->n + 1));
+    FOR(i, a->n) if ((ms[nms].j = j_get(&a->a[i], "mesh"))) ms[nms++].id = (int)j_num(&a->a[i], "id", 0);
+    side_by_side(mesh_in, ms, nms);
+    FOR(i, nms) {
+      if (!mesh_join(ms, i)) snprintf(err, cap, _("The file is damaged: %s"), "mesh");
+      free(ms[i].step), ms[i].step = NULL;
+    }
+    nms = 0;
+  }
   EACH("data") {
     const J *q = &a->a[i], *k;
     int id = (int)j_num(q, "id", 0), kind = D_MESH, n;
     Data *d = data_get(s, id);
     const Fld *f;
     FOR(z, D_KINDS) if (!strcmp(kind_name[z], j_str(q, "kind", ""))) kind = z;
+    PMesh *got = j_get(q, "mesh") ? ms[nms++].m : NULL;
     if (!d) {
       FRESH(id);
-      if (kind == D_NONE) continue;
+      if (kind == D_NONE) {
+        pm_free(got);
+        continue;
+      }
       d = data_add(s, kind, "Data");
       d->id = id;
     }
@@ -5945,10 +6138,8 @@ int scene_apply(Scene *s, const J *j, char *err, size_t cap) {
       d->mat = NULL, d->nmat = 0;
       FOR(z, k->n) PUSH(d->mat, d->nmat, (int)k->a[z].v);
     }
-    if (d->kind == D_MESH && (k = j_get(q, "mesh"))) {
-      pm_free(d->m);
-      d->m = mesh_read(k);
-    }
+    if (d->kind == D_MESH && got) pm_free(d->m), d->m = got;
+    else pm_free(got);
     if (d->kind == D_CURVE && (k = j_get(q, "splines")) && k->t == J_ARR) {
       FOR(z, d->nsp) free(d->sp[z].p);
       free(d->sp);
@@ -5974,6 +6165,7 @@ int scene_apply(Scene *s, const J *j, char *err, size_t cap) {
     }
     get_extra(&d->extra, q);
   }
+  free(ms);
   EACH("objects") {
     const J *q = &a->a[i];
     int id = (int)j_num(q, "id", 0);
@@ -6092,12 +6284,49 @@ static void mat_simple(Mtl *m, const float col[4], double metal, double rough) {
 }
 /* glTF 2.0: text or binary */
 typedef struct { const J *j; unsigned char **buf; size_t *nb; int n; } Glt;
+static double gl_num(const unsigned char *p, int ct, int norm) {
+  if (ct == 5120) return norm ? fmax((signed char)*p / 127., -1) : (signed char)*p;
+  if (ct == 5121) return norm ? *p / 255. : *p;
+  if (ct == 5122) {
+    int16_t t;
+    memcpy(&t, p, 2);
+    return norm ? fmax(t / 32767., -1) : t;
+  }
+  if (ct == 5123) {
+    uint16_t t;
+    memcpy(&t, p, 2);
+    return norm ? t / 65535. : t;
+  }
+  if (ct == 5125) {
+    uint32_t t;
+    memcpy(&t, p, 4);
+    return t;
+  }
+  {
+    float t;
+    memcpy(&t, p, 4);
+    return isfinite(t) ? t : 0;
+  }
+}
+static const unsigned char *gl_view(const Glt *g, const J *a, size_t row, int n, size_t *stride) {      /* where n rows begin that a names, or NULL if they are not all there */
+  const J *v = j_get(g->j, "bufferViews");
+  int k = (int)j_num(a, "bufferView", -1), b;
+  size_t off;
+  if (!v || k < 0 || k >= v->n || n < 1) return NULL;
+  v = &v->a[k], b = (int)j_num(v, "buffer", 0);
+  if (b < 0 || b >= g->n || !g->buf[b]) return NULL;
+  off = (size_t)CLAMP(j_num(v, "byteOffset", 0), 0, 4e9) + (size_t)CLAMP(j_num(a, "byteOffset", 0), 0, 4e9);
+  *stride = (size_t)CLAMP(j_num(v, "byteStride", 0), 0, 1e6);
+  if (!*stride) *stride = row;
+  return off + *stride * (size_t)(n - 1) + row > g->nb[b] ? NULL : g->buf[b] + off;
+}
 static double *gl_acc(const Glt *g, int k, int *cnt, int *comps) {           /* an accessor as doubles */
-  const J *a = j_get(g->j, "accessors"), *v = j_get(g->j, "bufferViews"), *q;
+  const J *a = j_get(g->j, "accessors"), *sp;
   static const char *const ty[] = { "SCALAR", "VEC2", "VEC3", "VEC4", "MAT2", "MAT3", "MAT4" };
   static const int tn[] = { 1, 2, 3, 4, 4, 9, 16 };
-  int c = 1, size, ct, b, n, norm;
-  size_t off, stride;
+  int c = 1, size, ct, n, norm, ns = 0, it = 0, is = 0;
+  size_t stride = 0, si = 0, sv = 0;
+  const unsigned char *p, *pi = NULL, *pv = NULL;
   double *o;
   *cnt = 0;
   if (!a || k < 0 || k >= a->n) return NULL;
@@ -6106,42 +6335,19 @@ static double *gl_acc(const Glt *g, int k, int *cnt, int *comps) {           /* 
   *comps = c;
   ct = (int)j_num(a, "componentType", 5126), n = (int)CLAMP(j_num(a, "count", 0), 0, 5e7), norm = (int)j_num(a, "normalized", 0);
   size = ct == 5120 || ct == 5121 ? 1 : ct == 5122 || ct == 5123 ? 2 : 4;
-  k = (int)j_num(a, "bufferView", -1);
-  if (!v || k < 0 || k >= v->n) return NULL;
-  q = &v->a[k];
-  b = (int)j_num(q, "buffer", 0);
-  if (b < 0 || b >= g->n || !g->buf[b]) return NULL;
-  off = (size_t)CLAMP(j_num(q, "byteOffset", 0), 0, 4e9) + (size_t)CLAMP(j_num(a, "byteOffset", 0), 0, 4e9);
-  stride = (size_t)CLAMP(j_num(q, "byteStride", 0), 0, 1e6);
-  if (!stride) stride = (size_t)(c * size);
-  if (!n || off + stride * (size_t)(n - 1) + (size_t)(c * size) > g->nb[b]) return NULL;
+  if ((sp = j_get(a, "sparse"))) {                           /* only the rows that differ from the view, or from 0 if there is none */
+    const J *x = j_get(sp, "indices");
+    ns = (int)CLAMP(j_num(sp, "count", 0), 0, n), it = (int)j_num(x, "componentType", 5123), is = it == 5121 ? 1 : it == 5123 ? 2 : 4;
+    pi = gl_view(g, x, (size_t)is, ns, &si), pv = gl_view(g, j_get(sp, "values"), (size_t)(c * size), ns, &sv);
+    if (!pi || !pv) return NULL;
+  }
+  p = gl_view(g, a, (size_t)(c * size), n, &stride);
+  if (!p && (!sp || !n || n > 10000000 || j_get(a, "bufferView"))) return NULL;
   o = xalloc(8 * (size_t)n * (size_t)c);
-  FOR(i, n) FOR(z, c) {
-    const unsigned char *p = g->buf[b] + off + stride * (size_t)i + (size_t)(z * size);
-    double x;
-    if (ct == 5120) x = (signed char) * p, x = norm ? fmax(x / 127, -1) : x;
-    else if (ct == 5121) x = *p, x = norm ? x / 255 : x;
-    else if (ct == 5122) {
-      int16_t t;
-      memcpy(&t, p, 2);
-      x = norm ? fmax(t / 32767., -1) : t;
-    }
-    else if (ct == 5123) {
-      uint16_t t;
-      memcpy(&t, p, 2);
-      x = norm ? t / 65535. : t;
-    }
-    else if (ct == 5125) {
-      uint32_t t;
-      memcpy(&t, p, 4);
-      x = t;
-    }
-    else {
-      float t;
-      memcpy(&t, p, 4);
-      x = isfinite(t) ? t : 0;
-    }
-    o[i * c + z] = x;
+  if (p) FOR(i, n) FOR(z, c) o[i * c + z] = gl_num(p + stride * (size_t)i + (size_t)(z * size), ct, norm);
+  FOR(i, ns) {
+    double at = gl_num(pi + si * (size_t)i, it, 0);
+    if (at >= 0 && at < n) FOR(z, c) o[(int)at * c + z] = gl_num(pv + sv * (size_t)i + (size_t)(z * size), ct, norm);
   }
   *cnt = n;
   return o;
@@ -6452,14 +6658,14 @@ static int vrm_import(Scene *s, Glt *g, const int *img, int nimg, const J *opt, 
       any = 1, vrm_turn(bones, old, turn, nn, vrm_pose[i].bone, r);
     }
     if (!any) {
-      snprintf(err, cap, "pose: %s は次のどれかです: t, a, stand, wave, chest, sit", pn);
+      snprintf(err, cap, _("pose: %s must be one of: t, a, stand, wave, chest, sit"), pn);
       goto end;
     }
   }
   if (pose && pose->t == J_OBJ) FOR(i, pose->n) if (strcmp(pose->a[i].key, "base")) {
         double r[3] = {0};
         j_vec(&pose->a[i], NULL, r, 3);
-        if (!vrm_turn(bones, old, turn, nn, pose->a[i].key, r)) buf_fmt(&bad, "%s%s", bad.n ? ", " : "pose に無い骨: ", pose->a[i].key);
+        if (!vrm_turn(bones, old, turn, nn, pose->a[i].key, r)) buf_fmt(&bad, "%s%s", bad.n ? ", " : _("bones missing in pose: "), pose->a[i].key);
       }
   if (old) FOR(i, nn) {                                      /* 0.x looks the other way: X and Z of the figure are the opposite ones */
       FOR(a, 3) FOR(b, 3) if ((a == 1) != (b == 1)) turn[i].m[a][b] = -turn[i].m[a][b];
@@ -6479,7 +6685,7 @@ static int vrm_import(Scene *s, Glt *g, const int *img, int nimg, const J *opt, 
       j_vec(j_get(mp, "vectorProperties"), "_OutlineColor", col, 4);
       if (!mt) FOR(z, 3) col[z] = to_lin((float)col[z]);
     }
-    strncat(nam, " 線", sizeof nam - strlen(nam) - 1);
+    strncat(nam, _(" Lines"), sizeof nam - strlen(nam) - 1);
     ink[i] = mat_add(s, nam)->id;
     o = mat_get(s, ink[i]);
     line_mat(o, col, strcmp(j_str(m, "alphaMode", "OPAQUE"), "OPAQUE") ? gl_tex(j, j_get(j_get(m, "pbrMetallicRoughness"), "baseColorTexture"), img, nimg) : 0, j_num(m, "alphaCutoff", .5));
@@ -6611,7 +6817,7 @@ static int vrm_import(Scene *s, Glt *g, const int *img, int nimg, const J *opt, 
   if (tall > 0 && high > 0) SET3(obj_get(s, root)->scale, v3(tall / high, tall / high, tall / high));
   obj_get(s, root)->sel = 1, s->active = root;
   ok = made > 0;
-  if (!ok) snprintf(err, cap, "VRM に形がありません");
+  if (!ok) snprintf(err, cap, _("The VRM has no shapes"));
   else if (bad.n) snprintf(err, cap, "%s", bad.p);
 end:
   free(par), free(mat), free(ink), free(turn), free(w), free(w0), free(done), free(sec), free(bad.p);
@@ -6637,7 +6843,7 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
   }
   else j = j_parse((const char *)f, n, err, cap);
   if (!j) {
-    if (!*err) snprintf(err, cap, "glTF として読めません");
+    if (!*err) snprintf(err, cap, _("Cannot be read as glTF"));
     return 0;
   }
   g.j = j;
@@ -6876,7 +7082,7 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
   FOR(i, g.n) free(g.buf[i]);
   free(g.buf), free(g.nb), free(img), free(mat), free(msh), free(node);
   j_free(j);
-  if (!nn) NO("glTF に何も入っていません");
+  if (!nn) NO(_("The glTF is empty"));
   return 1;
 }
 static int mod_type(const char *id) {
@@ -6988,8 +7194,8 @@ static int cats_import(Scene *s, const char *path, const unsigned char *f, size_
     }
   }
   FOR(i, (int)q.nnode) if (q.node[i].parent >= 0) s->o[at + i].parent = ob[q.node[i].parent];
-  if (!got) snprintf(err, cap, "形が入っていません");
-  else if (q.skipped) snprintf(err, cap, "曲線や文字など、面でない %u 個は読み込んでいません", (unsigned)q.skipped);
+  if (!got) snprintf(err, cap, _("There are no shapes in it"));
+  else if (q.skipped) snprintf(err, cap, _("Objects that are not faces, such as curves and text, not read: %u"), (unsigned)q.skipped);
   free(mat), free(im), free(dat), free(ob), free(sl);
   cats_scene_free(&q);
   return got > 0;
@@ -7011,16 +7217,16 @@ int scene_import_as(Scene *s, const char *path, const J *opt, char *err, size_t 
   if (!strcmp(e, "vroid")) {                                 /* sliders and pictures, not the shape: that is in the .vrm that VRoid Studio wrote next to it */
     char p[1100];
     int l = (int)(path_ext(path) - path);
-    if (!(f = file_read(path, &n))) NO("ファイルを開けません: %s", path);
+    if (!(f = file_read(path, &n))) NO(_("Cannot open the file: %s"), path);
     ok = n > 4 && !memcmp(f, "PK\3\4", 4);
     free(f);
-    if (!ok) NO("VRoid Studio のファイルではありません: %s", path);
-    if (snprintf(p, sizeof p, "%.*svrm", l, path) >= (int)sizeof p) NO("ファイル名が長すぎます");
+    if (!ok) NO(_("Not a VRoid Studio file: %s"), path);
+    if (snprintf(p, sizeof p, "%.*svrm", l, path) >= (int)sizeof p) NO(_("The file name is too long"));
     if (!(f = file_read(p, &n)) && snprintf(p, sizeof p, "%.*sVRM", l, path) && !(f = file_read(p, &n)))
-      NO(".vroid からは形を取り出せません。VRoid Studio で VRM に書き出し、同じ名前 (拡張子 .vrm) で隣に置くと開けます");
+      NO(_("Shapes cannot be taken from a .vroid file. Export it as VRM with VRoid Studio and put it next to this file with the same name (extension .vrm)"));
     free(f);
     ok = scene_import_as(s, p, opt, err, cap);
-    if (ok && cap && !*err) snprintf(err, cap, "VRoid Studio が書き出した隣の .vrm を開きました");
+    if (ok && cap && !*err) snprintf(err, cap, _("Opened the .vrm next to it, exported by VRoid Studio"));
     return ok;
   }
   FOR(i, s->no) s->o[i].sel = 0;
@@ -7062,14 +7268,14 @@ int scene_import_as(Scene *s, const char *path, const J *opt, char *err, size_t 
       got++;
     }
     doc_free(d);
-    if (!got) NO("読み込める形がありません");
+    if (!got) NO(_("There is no shape that can be read"));
     if (cap) *err = 0;
     return 1;
   }
-  if (!(f = file_read(path, &n))) NO("ファイルを開けません: %s", path);
+  if (!(f = file_read(path, &n))) NO(_("Cannot open the file: %s"), path);
   if (!strcmp(e, "glb") || !strcmp(e, "gltf") || !strcmp(e, "vrm")) ok = gltf_import(s, path, f, n, opt, err, cap);
   else if (!strcmp(e, "b3d")) {                              /* the objects of another scene, with new numbers */
-    J *j = gz_open(&f, &n) ? j_parse((char *)f, n, err, cap) : (snprintf(err, cap, "ファイルが壊れています: %s", path), NULL);
+    J *j = gz_open(&f, &n) ? j_parse((char *)f, n, err, cap) : (snprintf(err, cap, _("The file is damaged: %s"), path), NULL);
     Scene *t = scene_new(0);
     int base;
     ok = j && scene_apply(t, j, err, cap);
@@ -7129,7 +7335,7 @@ int scene_import_as(Scene *s, const char *path, const J *opt, char *err, size_t 
   }
   else if (mesh_format(path, 0) >= 0) ok = cats_import(s, path, f, n, err, cap);
   else {
-    snprintf(err, cap, "この形式には対応していません: .%s", e);
+    snprintf(err, cap, _("This format is not supported: .%s"), e);
     ok = 0;
   }
   free(f);
@@ -7149,20 +7355,20 @@ Scene *scene_open(const char *path, char *err, size_t cap) {
     return NULL;
   }
   if (!(f = file_read(path, &n))) {
-    snprintf(err, cap, "ファイルを開けません: %s", path);
+    snprintf(err, cap, _("Cannot open the file: %s"), path);
     return NULL;
   }
   if (!gz_open(&f, &n)) {
     free(f);
-    snprintf(err, cap, "ファイルが壊れています: %s", path);
+    snprintf(err, cap, _("The file is damaged: %s"), path);
     return NULL;
   }
   j = j_parse((char *)f, n, err, cap);
   free(f);
   if (!j) return NULL;
-  if (!j_get(j, "b3d")) {
+  if (!j_get(j, "b3d") && !j_get(j, "b3d2")) {
     j_free(j);
-    snprintf(err, cap, "b3D のファイルではありません");
+    snprintf(err, cap, _("Not a b3D file"));
     return NULL;
   }
   s = scene_new(0);
@@ -7183,7 +7389,7 @@ int scene_save(Scene *s, const char *path, char *err, size_t cap) {
   gz_put(&o, t.p, t.n);
   ok = file_write(path, o.p, o.n);
   free(t.p), free(o.p);
-  if (!ok) NO("書き込めません: %s", path);
+  if (!ok) NO(_("Cannot write: %s"), path);
   snprintf(s->path, sizeof s->path, "%s", path);
   return 1;
 }
@@ -7556,7 +7762,7 @@ int scene_export(Scene *s, const char *path, int selected, char *err, size_t cap
   scene_update(s);
   FOR(i, s->no) any |= wanted_obj(s, &s->o[i], selected);
   if (!strcmp(e, "b3d")) return scene_save(s, path, err, cap);
-  if (!any) NO("書き出すものがありません");
+  if (!any) NO(_("There is nothing to export"));
   if (!strcmp(e, "glb")) glb_make(&o, s, selected);
   else if (!strcmp(e, "gltf")) {
     Buf g = {0};
@@ -7569,26 +7775,25 @@ int scene_export(Scene *s, const char *path, int selected, char *err, size_t cap
     scene_cats(s, selected, &q);
     if (!strcmp(e, "obj")) cats_scene_convert(&q, CATS_UP_Y, 1);             /* Y up, as others expect */
     ok = !q.err && mesh_save(path, &q, err, cap);
-    if (q.err) snprintf(err, cap, "メモリーが足りません");
+    if (q.err) snprintf(err, cap, _("Out of memory"));
     cats_scene_free(&q);
     return ok;
   }
-  else NO("この形式では書き出せません: .%s (glb gltf obj stl ply off 3mf fbx dae blend b3d)", e);
+  else NO(_("This format cannot be written: .%s (glb gltf obj stl ply off 3mf fbx dae blend b3d)"), e);
   ok = file_write(path, o.p, o.n);
   free(o.p);
-  if (!ok) NO("書き込めません: %s", path);
+  if (!ok) NO(_("Cannot write: %s"), path);
   return 1;
 }
 
 /* ── tracing rays ──────────────────────────────────────────────────── */
-#include <stdatomic.h>
 #ifdef __SSE2__
 #include <emmintrin.h>
 #endif
 typedef struct { float p[3], a[3], b[3]; int id; } RT;       /* a corner and two sides */
 typedef struct { float lo[3]; int at; float hi[3]; int n; } BN;             /* n > 0: triangles from at; else children at, at + 1 */
 typedef struct { float lo[3][4], hi[3][4]; int at[4], n[4]; } B4;            /* four children side by side; n: -1 nothing, 0 inside, else triangles */
-typedef struct { RT *t; BN *n; B4 *q; int nt, nq, deep2; atomic_int nn; unsigned char *op; } BV;       /* op: triangles that stop all light */
+typedef struct { RT *t; BN *n; B4 *q; int nt, nq, deep2, lit, litq; atomic_int nn; unsigned char *op, *skip; } BV;       /* op: triangles that stop all light; skip: that are not there for a ray, see skips(); lit, litq: where rays that are not from the camera begin */
 typedef struct { float lo[3], hi[3], c[3]; int i; } Bx;
 static void bv_split(BV *b, Bx *x, int node, int at, int n, int deep);
 typedef struct { BV *b; Bx *x; int node, at, n, deep; } BJ;
@@ -7597,14 +7802,16 @@ static void *bv_job(void *p) {
   bv_split(j->b, j->x, j->node, j->at, j->n, j->deep);
   return NULL;
 }
+#define FMIN(a, b) ((a) < (b) ? (a) : (b))                  /* fminf() is a call into the library: a third of the time went there */
+#define FMAX(a, b) ((a) > (b) ? (a) : (b))
 static void bv_split(BV *b, Bx *x, int node, int at, int n, int deep) {
   float lo[3], hi[3], cl[3], ch[3];
   int ax = 0, best = -1, m;
   float bc = 1e30f;
   FOR(k, 3) lo[k] = cl[k] = 1e30f, hi[k] = ch[k] = -1e30f;
   FOR(i, n) FOR(k, 3) {
-    lo[k] = fminf(lo[k], x[at + i].lo[k]), hi[k] = fmaxf(hi[k], x[at + i].hi[k]);
-    cl[k] = fminf(cl[k], x[at + i].c[k]), ch[k] = fmaxf(ch[k], x[at + i].c[k]);
+    lo[k] = FMIN(lo[k], x[at + i].lo[k]), hi[k] = FMAX(hi[k], x[at + i].hi[k]);
+    cl[k] = FMIN(cl[k], x[at + i].c[k]), ch[k] = FMAX(ch[k], x[at + i].c[k]);
   }
   memcpy(b->n[node].lo, lo, 12), memcpy(b->n[node].hi, hi, 12);
   b->n[node].at = at, b->n[node].n = n;
@@ -7618,12 +7825,12 @@ static void bv_split(BV *b, Bx *x, int node, int at, int n, int deep) {
       const Bx *e = &x[at + i];
       int q = MIN((int)((e->c[k] - cl[k]) * sc), 15);
       bn[q]++;
-      FOR(z, 3) bl[q][z] = fminf(bl[q][z], e->lo[z]), bh[q][z] = fmaxf(bh[q][z], e->hi[z]);
+      FOR(z, 3) bl[q][z] = FMIN(bl[q][z], e->lo[z]), bh[q][z] = FMAX(bh[q][z], e->hi[z]);
     }
     FOR(z, 3) l2[z] = 1e30f, h2[z] = -1e30f;
     for (int q = 15; q > 0; q--) {
       c += bn[q];
-      FOR(z, 3) l2[z] = fminf(l2[z], bl[q][z]), h2[z] = fmaxf(h2[z], bh[q][z]);
+      FOR(z, 3) l2[z] = FMIN(l2[z], bl[q][z]), h2[z] = FMAX(h2[z], bh[q][z]);
       r[q] = c ? AREA_(l2, h2) * (float)c : 0;
     }
     c = 0;
@@ -7631,7 +7838,7 @@ static void bv_split(BV *b, Bx *x, int node, int at, int n, int deep) {
     FOR(q, 15) {
       float v;
       c += bn[q];
-      FOR(z, 3) l2[z] = fminf(l2[z], bl[q][z]), h2[z] = fmaxf(h2[z], bh[q][z]);
+      FOR(z, 3) l2[z] = FMIN(l2[z], bl[q][z]), h2[z] = FMAX(h2[z], bh[q][z]);
       if (!c || c == n) continue;
       v = AREA_(l2, h2) * (float)c + r[q + 1];
       if (v < bc) bc = v, best = q, ax = k;
@@ -7707,24 +7914,55 @@ static void bv_make(BV *b) {
     FOR(k, 3) if (!isfinite(q->p[k] + q->a[k] + q->b[k])) q->p[k] = q->a[k] = q->b[k] = 0;      /* a broken place must not break the tree */
     FOR(k, 3) {
       float p = q->p[k], a = p + q->a[k], c = p + q->b[k];
-      x[i].lo[k] = fminf(p, fminf(a, c)), x[i].hi[k] = fmaxf(p, fmaxf(a, c));
+      x[i].lo[k] = FMIN(p, FMIN(a, c)), x[i].hi[k] = FMAX(p, FMAX(a, c));
       x[i].c[k] = (x[i].lo[k] + x[i].hi[k]) / 2;
       x[i].lo[k] -= fabsf(x[i].lo[k]) * 2e-7f, x[i].hi[k] += fabsf(x[i].hi[k]) * 2e-7f;
     }
     x[i].i = i;
   }
   atomic_store(&b->nn, 1);
-  if (b->nt) bv_split(b, x, 0, 0, b->nt, 0);
-  b->q = xalloc(sizeof(B4) * (size_t)(b->nn + 1));
+  if (b->skip) {                                             /* outlines go into a branch of their own: only rays of the camera look into it */
+    int i = 0, j = b->nt - 1;
+    while (i <= j) if ((b->skip[x[i].i] & 0xEE) != 0xEE) i++;
+      else {
+        Bx t = x[i];
+        x[i] = x[j], x[j--] = t;
+      }
+    if (i && i < b->nt) {
+      BN *n = b->n;
+      atomic_store(&b->nn, 3), n[0].at = 1, n[0].n = 0, b->lit = 1;
+#ifndef __EMSCRIPTEN__
+      {
+        BJ j2 = { b, x, 2, i, b->nt - i, 1 };
+        pthread_t t2;
+        int ok = !pthread_create(&t2, NULL, bv_job, &j2);
+        bv_split(b, x, 1, 0, i, 1);
+        if (ok) pthread_join(t2, NULL);
+        else bv_job(&j2);
+      }
+#else
+      bv_split(b, x, 1, 0, i, 1), bv_split(b, x, 2, i, b->nt - i, 1);
+#endif
+      FOR(k, 3) n[0].lo[k] = FMIN(n[1].lo[k], n[2].lo[k]), n[0].hi[k] = FMAX(n[1].hi[k], n[2].hi[k]);
+    }
+  }
+  if (b->nt && !b->lit) bv_split(b, x, 0, 0, b->nt, 0);
+  b->q = xalloc(sizeof(B4) * (size_t)(b->nn * (b->lit ? 2 : 1) + 2));
   if (b->nt) bv_four(b, 0, 0), b->deep2 = bv_deep(b, 0);
+  if (b->lit) b->litq = bv_four(b, 1, 0);
   FOR(i, b->nt) t[i] = b->t[x[i].i];
+  if (b->skip) {
+    unsigned char *k = xalloc((size_t)b->nt + 1);
+    FOR(i, b->nt) k[i] = b->skip[x[i].i];
+    free(b->skip), b->skip = k;
+  }
   free(b->t), free(x);
   b->t = t;
 }
-static int bv_hit(const BV *b, V3 o, V3 d, double tmin, double *tmax, double *u, double *v, int any) {        /* the index of the nearest triangle, or -1; any: of one that stops light, if there is one */
+static int bv_hit(const BV *b, V3 o, V3 d, double tmin, double *tmax, double *u, double *v, int any, int ray) {        /* the index of the nearest triangle, or -1; any: of one that stops light, if there is one; ray: its kind, or -1 */
   float O[3] = { (float)o.x, (float)o.y, (float)o.z }, I[3], D[3] = { (float)d.x, (float)d.y, (float)d.z }, best = (float) * tmax;
   struct { int at, n; float t; } st[128];
-  int sp = 0, hit = -1, cur = 0, neg[3];
+  int sp = 0, hit = -1, cur = ray > 0 ? b->litq : 0, neg[3];
   if (!b->nt) return -1;
   FOR(k, 3) I[k] = 1 / (fabsf(D[k]) < 1e-20f ? 1e-20f : D[k]), neg[k] = I[k] < 0;
   for (;;) {
@@ -7770,7 +8008,7 @@ static int bv_hit(const BV *b, V3 o, V3 d, double tmin, double *tmax, double *u,
       else FOR(i, n) {
         const RT *t = &b->t[at + i];
         float px = D[1] * t->b[2] - D[2] * t->b[1], py = D[2] * t->b[0] - D[0] * t->b[2], pz = D[0] * t->b[1] - D[1] * t->b[0], det = t->a[0] * px + t->a[1] * py + t->a[2] * pz, inv, sx, sy, sz, uu, qx, qy, qz, vv, tt;
-        if (det == 0) continue;
+        if (det == 0 || (ray >= 0 && b->skip && b->skip[at + i] >> ((det < 0 ? 4 : 0) + ray) & 1)) continue;
         inv = 1 / det;
         sx = O[0] - t->p[0], sy = O[1] - t->p[1], sz = O[2] - t->p[2];
         uu = (sx * px + sy * py + sz * pz) * inv;
@@ -9047,7 +9285,7 @@ static int seen_through(Th *h, V3 o, V3 d, double t, double k[3]) {      /* what
     Cx c;
     Bsdf b;
     double a[3] = {0};
-    i = bv_hit(&r->b, vmad(o, d, at), d, n ? eps_at(r, o, i) + at * 2e-7 : 0, &q, &u, &v, 1);
+    i = bv_hit(&r->b, vmad(o, d, at), d, n ? eps_at(r, o, i) + at * 2e-7 : 0, &q, &u, &v, 1, 1);
     if (i < 0) return 1;
     if (r->b.op[i]) return 0;
     m = r->x[r->b.t[i].id].m;
@@ -9235,7 +9473,7 @@ static void path(Th *h, Path *P) {
   const Render *r = h->r;
   for (int go = 1; go;) {
     double t = 1e30, u = 0, v = 0;
-    int i = bv_hit(&r->b, P->o, P->d, P->tmin, &t, &u, &v, 0);
+    int i = bv_hit(&r->b, P->o, P->d, P->tmin, &t, &u, &v, 0, P->ray);
     go = path_step(h, P, i, t, u, v);
   }
 }
@@ -9299,7 +9537,7 @@ static void plain(Th *h, V3 o, V3 d, double px, double out[4], int *id) {
   FOR(k, 3) bg[k] = .045;
   FOR(n, wire ? 48 : 1) {
     t = 1e30;
-    i = bv_hit(&r->b, o, d, n ? at + eps_at(r, o, i) + at * 2e-7 : at, &t, &u, &v, 0);
+    i = bv_hit(&r->b, o, d, n ? at + eps_at(r, o, i) + at * 2e-7 : at, &t, &u, &v, 0, -1);
     if (i < 0) break;
     {
       const RT *q = &r->b.t[i];
@@ -9442,47 +9680,9 @@ static int g_threads;                                        /* 0: a film takes 
 void render_threads(int n) {
   g_threads = CLAMP(n, 0, 64);
 }
-static int cores(int real) {                                 /* real: two threads on one core count as one */
-  int n = 0;
-#ifdef _WIN32
-  DWORD z = 0;
-  SYSTEM_LOGICAL_PROCESSOR_INFORMATION *p;
-  GetLogicalProcessorInformation(NULL, &z);
-  p = xalloc(z + 1);
-  if (GetLogicalProcessorInformation(p, &z)) FOR(i, (int)(z / sizeof *p)) if (p[i].Relationship == RelationProcessorCore) {
-        if (real) n++;
-        else for (ULONG_PTR k = p[i].ProcessorMask; k; k &= k - 1) n++;
-      }
-  free(p);
-#elif !defined __EMSCRIPTEN__
-  FILE *f = real ? fopen("/sys/devices/system/cpu/smt/active", "r") : NULL;      /* Linux; the others have none, or do not say */
-  n = (int)sysconf(_SC_NPROCESSORS_ONLN);
-  if (f && fgetc(f) == '1') n /= 2;
-  if (f) fclose(f);
-#endif
-  return CLAMP(n, 1, 64);
-}
 static int g_device;                                         /* 1: only the processor */
 void render_device(const char *name) {
   g_device = !strcmp(name, "cpu") || !strcmp(name, "CPU");
-}
-static void run_all(void *(*f)(void *), void *p, int n) {    /* f in n threads; without threads it is done one after the other */
-#ifdef __EMSCRIPTEN__
-  FOR(i, n) f(p);
-#else
-  pthread_t t[64];
-  int m = 0;
-  FOR(i, n) if (pthread_create(&t[m], NULL, f, p)) f(p);
-    else m++;
-  FOR(i, m) pthread_join(t[i], NULL);
-#endif
-}
-typedef struct { void (*f)(void *, int); void *p; int h; atomic_int y; } Rows;
-static void *rows_work(void *p) {
-  Rows *r = p;
-  int y;
-  while ((y = atomic_fetch_add(&r->y, 1)) < r->h) r->f(r->p, y);
-  return NULL;
 }
 static void rows(const Render *r, void (*f)(void *, int), void *p) {      /* every row of the picture, by all threads */
   run_all(rows_work, &(Rows) { f, p, r->h, 0 }, r->nth);
@@ -9956,7 +10156,7 @@ static void gpu_scene(const Render *r, GScene *g) {
     const int head[] = { r->w, r->h, r->tx, r->samples, r->lit, s->set.bounces, r->turn, r->nl, r->ne, r->envk, s->set.transparent, r->albl ? 20 : 12, at[0], at[1], at[2], at[3], at[4], at[5], col, at[6] };
     FOR(i, (int)COUNT(head)) tab_i(&h, (uint32_t)head[i]);
     tab_f(&h, v->tx), tab_f(&h, v->ty), tab_i(&h, (uint32_t)at[7]), tab_f(&h, v->ox), tab_f(&h, v->oy), tab_i(&h, v->ortho != 0), tab_f(&h, v->lensr), tab_f(&h, v->focus), tab_m(&h, &v->eye);
-    tab_f(&h, r->ne ? r->epw : 0), tab_f(&h, r->envk ? r->esum : 0), tab_i(&h, r->sky.t != NULL), tab_v(&h, r->sky.sun), tab_i(&h, r->albl != NULL), tab_f(&h, v->near_), tab_f(&h, r->ne ? r->et[r->ne - 1].a : 1);
+    tab_f(&h, r->ne ? r->epw : 0), tab_f(&h, r->envk ? r->esum : 0), tab_i(&h, r->sky.t != NULL), tab_v(&h, r->sky.sun), tab_i(&h, r->albl != NULL), tab_f(&h, v->near_), tab_f(&h, r->ne ? r->et[r->ne - 1].a : 1), tab_i(&h, (uint32_t)r->b.lit);
     memcpy(d.p, h.p, 4 * (size_t)h.n), free(h.p);
   }
   g->key = 1;                                                /* pictures as half floats */
@@ -9975,7 +10175,7 @@ static void gpu_scene(const Render *r, GScene *g) {
     const RT *q = &r->b.t[i];
     const TX *x = &r->x[q->id];
     float *t = g->t + i * 12, *y = g->x + i * 16;
-    int k[3] = { (r->b.op[i] ? 1 : 0) | (r->te[i] >= 0 ? 2 : 0), x->o, x->m };
+    int k[3] = { (r->b.op[i] ? 1 : 0) | (r->te[i] >= 0 ? 2 : 0) | (r->b.skip ? r->b.skip[i] << 2 : 0), x->o, x->m };
     FOR(z, 3) t[z] = q->p[z], t[4 + z] = q->a[z], t[8 + z] = q->b[z], memcpy(t + z * 4 + 3, &k[z], 4);
     memcpy(y, x->n, 36), memcpy(y + 9, x->uv, 24), y[15] = x->isl;
   }
@@ -10085,9 +10285,10 @@ static int gpu_load(Gpu *g, Wave *w) {                       /* the scene, to a 
 }
 static void gpu_trace(Gpu *g, Render *r) {                   /* until the time is over, in pieces, so that the screen does not wait */
   int nt = r->tx * r->ty, all = nt * r->samples, j, k;
+  double piece = r->until > 1e200 ? .15 : .03;               /* nobody waits at a window: longer pieces, as the card runs dry at the end of each. Never more than the tiles of the picture: sums are not atomic */
   gl_UseProgram(g->prog);
   FOR(i, 6) gl_BindBufferBase(SSBO, (unsigned)i, g->buf[i]);
-  while (clock_s() < r->until && (j = atomic_fetch_add(&r->job, k = g->per > 0 ? (int)CLAMP(.03 / g->per, 1, MIN(nt, 4000)) : MIN(nt, 8))) < all) {
+  while (clock_s() < r->until && (j = atomic_fetch_add(&r->job, k = g->per > 0 ? (int)CLAMP(piece / g->per, 1, MIN(nt, 4000)) : MIN(nt, 8))) < all) {
     double t = clock_s();
     gl_Uniform1i(0, j), gl_DispatchCompute((unsigned)k * 16, 1, 1), gl_MemoryBarrier_(0x2000), gl_Finish();
     t = (clock_s() - t) / k;
@@ -10224,6 +10425,41 @@ void view_camera(Scene *s, const Obj *cam, int w, int h, View *v) {
     v->focus = fmax(v->focus, .01);
   }
 }
+/* An outline is a second skin that only shows its back, and only to the camera: a mix of "transparent" and something else by numbers that
+   are known beforehand. Light need not stop at it to find out that it is not there. */
+static int known(const Mtl *m, const Sock *k, int back, int ray, int deep, double *v) {      /* the number that comes in, if it only hangs on the side and the ray */
+  const Node *n;
+  double a[3];
+  *v = k->v[0];
+  if (k->from < 0) return 1;
+  if (k->from >= m->nn || deep > 8) return 0;
+  n = &m->n[k->from];
+  if (n->type == N_REROUTE) return known(m, &n->in[0], back, ray, deep + 1, v);
+  if (n->type == N_GEOMETRY && k->out == 6) return *v = back, 1;
+  if (n->type == N_PATH) return *v = ray == k->out, 1;
+  if (n->type != N_MATH) return 0;
+  if (n->v[0] == 2) FOR(i, 2) if (known(m, &n->in[i], back, ray, deep + 1, v) && *v == 0) return 1;      /* nothing times whatever a picture says */
+  FOR(i, 3) if (!known(m, &n->in[i], back, ray, deep + 1, &a[i])) return 0;
+  *v = math_((int)n->v[0], a[0], a[1], a[2]);
+  if (!isfinite(*v)) *v = 0;
+  if (n->v[1]) *v = CLAMP(*v, 0, 1);
+  return 1;
+}
+static int not_there(const Mtl *m, int k, int back, int ray, int deep) {      /* nothing but clear, whatever else is in the material */
+  const Node *n;
+  double f;
+  if (k < 0 || k >= m->nn || deep > 8) return 0;
+  n = &m->n[k];
+  if (n->type == N_REROUTE) return not_there(m, n->in[0].from, back, ray, deep + 1);
+  if (n->type == N_TRANSPARENT) return n->in[0].from < 0 && n->in[0].v[0] == 1 && n->in[0].v[1] == 1 && n->in[0].v[2] == 1;
+  if (n->type != N_MIXSH || !known(m, &n->in[0], back, ray, 0, &f)) return 0;
+  return (f >= 1 || not_there(m, n->in[1].from, back, ray, deep + 1)) && (f <= 0 || not_there(m, n->in[2].from, back, ray, deep + 1));
+}
+static int skips(const Mtl *m) {                             /* a bit for each kind of ray (camera, shadow, diffuse, glossy): seen from the front, and 4 more from behind */
+  int o = 0, k = out_node(m, N_OUTPUT);
+  FOR(b, 2) FOR(q, 4) o |= not_there(m, k, b, q, 0) << (b * 4 + q);
+  return o;
+}
 static int uses_clear(const Mtl *m) {
   FOR(i, m->nn) if (m->n[i].type == N_TRANSPARENT || (m->n[i].type == N_PRINCIPLED && (m->n[i].in[KS_ALPHA].from >= 0 || m->n[i].in[KS_ALPHA].v[0] < 1))) return 1;
   return 0;
@@ -10314,6 +10550,26 @@ Render *render_new(Scene *s0, const View *v, int w, int h, int style, int sample
   free(slot0);
   r->b.nt = nt;
   r->diag = nt ? vdist(blo, bhi) : 1;
+  if (style == ST_RENDER) {
+    int *sk = xalloc(sizeof(int) * (size_t)(s->nm + 1)), some = 0;
+    FOR(i, s->nm) some |= sk[i] = r->clear[i] ? skips(&s->m[i]) : 0;
+    if (some) r->b.skip = xalloc((size_t)nt + 1);
+    if (some) FOR(i, nt) {                                   /* which side is the front is said by the normals of the corners */
+      const RT *q = &r->b.t[i];
+      const TX *x = &r->x[q->id];
+      int k = x->m < 0 ? 0 : sk[x->m], up = 0;
+      V3 g;
+      if (!k) continue;
+      g = vcross(v3(q->a[0], q->a[1], q->a[2]), v3(q->b[0], q->b[1], q->b[2]));
+      FOR(z, 3) {
+        double d = g.x * x->n[z * 3] + g.y * x->n[z * 3 + 1] + g.z * x->n[z * 3 + 2];
+        up += d > 0 ? 1 : d < 0 ? -1 : 0;
+      }
+      k = up == 3 ? k : up == -3 ? (k >> 4 & 15) | (k & 15) << 4 : (k & k >> 4 & 15) * 17;
+      r->b.skip[i] = (unsigned char)k;
+    }
+    free(sk);
+  }
   bv_make(&r->b);
   r->b.op = xalloc((size_t)nt + 1);
   FOR(i, nt) r->b.op[i] = (unsigned char)(r->x[r->b.t[i].id].m < 0 || !r->clear[r->x[r->b.t[i].id].m]);
@@ -10694,7 +10950,7 @@ void render_free(Render *r) {
   if (!r) return;
   wave_end(r);
   scene_free(r->s);
-  free(r->b.t), free(r->b.n), free(r->b.q), free(r->b.op), free(r->x), free(r->inv), free(r->lo), free(r->span), free(r->mat), free(r->l), free(r->et), free(r->te), free(r->ec), free(r->er), free(r->sky.t), free(r->clear);
+  free(r->b.t), free(r->b.n), free(r->b.q), free(r->b.op), free(r->b.skip), free(r->x), free(r->inv), free(r->lo), free(r->span), free(r->mat), free(r->l), free(r->et), free(r->te), free(r->ec), free(r->er), free(r->sky.t), free(r->clear);
   free(r->acc), free(r->alb), free(r->nor), free(r->ids), free(r->cnt), free(r->albl), free(r->gp), free(r->gi);
   free(r);
 }
@@ -11900,7 +12156,7 @@ static int op_human(Scene *s, const J *g, char *err, size_t cap) {
   int body, head, hair, eyes, up[2], lo[2], th[2], sh[2], dress, hoodie;
   Obj *o;
   h->hair = j_str(g, "hair", "bob"), h->outfit = j_str(g, "outfit", "tee");
-#define ONE_OF(l, v, what) do { int ok_ = 0; FOR(i_, COUNT(l)) ok_ |= !strcmp(l[i_], v); if (!ok_) { Buf b_ = {0}; FOR(i_, COUNT(l)) buf_fmt(&b_, "%s%s", i_ ? ", " : "", l[i_]); snprintf(err, cap, "%s: %s は次のどれかです: %s", what, v, b_.p); free(b_.p); return 0; } } while (0)
+#define ONE_OF(l, v, what) do { int ok_ = 0; FOR(i_, COUNT(l)) ok_ |= !strcmp(l[i_], v); if (!ok_) { Buf b_ = {0}; FOR(i_, COUNT(l)) buf_fmt(&b_, "%s%s", i_ ? ", " : "", l[i_]); snprintf(err, cap, _("%s: %s must be one of: %s"), what, v, b_.p); free(b_.p); return 0; } } while (0)
   ONE_OF(hairs, h->hair, "hair");
   if (strcmp(j_str(g, "character", "chibi"), "mai")) ONE_OF(outs, h->outfit, "outfit");
   ONE_OF(who, j_str(g, "character", "chibi"), "character");
@@ -12343,7 +12599,7 @@ static int op_add(Scene *s, const J *g, char *err, size_t cap) {
     d->bevel = j_num(g, "bevel_depth", 0);
     d->extrude = j_num(g, "extrude", 0);
   }
-  else NO("この種類は追加できません: %s", t);
+  else NO(_("This kind cannot be added: %s"), t);
 #undef T_
   if (d && j_str(g, "text", NULL) && d->kind == D_TEXT) free(d->text), d->text = sdup(j_str(g, "text", ""));
   id = d ? d->id : 0;
@@ -12423,7 +12679,7 @@ Render *render_open(Scene *s, const J *g, char *err, size_t cap) {      /* a pic
   }
   else {
     const Obj *c = obj_get(s, (int)j_num(g, "camera", s->camera));
-    if (!c) return snprintf(err, cap, "カメラがありません"), NULL;
+    if (!c) return snprintf(err, cap, _("There is no camera")), NULL;
     view_camera(s, c, w, h, &vw);
   }
   return render_new(s, &vw, w, h, style, (int)j_num(g, "samples", style == ST_RENDER ? s->set.engine ? MIN(s->set.samples, 64) : s->set.samples : 4), (int)j_num(g, "overlay", 0));
@@ -12438,7 +12694,7 @@ int render_close(Render *r, const J *g, Buf *out, char *err, size_t cap) {
     buf_str(out, "}");
   }
   free(px);
-  if (!ok) snprintf(err, cap, "画像を書き込めません: %s", p);
+  if (!ok) snprintf(err, cap, _("Cannot write the image: %s"), p);
   return ok;
 }
 int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t cap) {
@@ -12481,12 +12737,12 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     const J *a = j_get(g, "steps");
     const char *nm;
     PMesh *m = j_get(g, "prim") ? prim_of(j_get(g, "prim"), &nm) : mesh_read(j_get(g, "mesh"));
-    if (!m) NO("この形は作れません");
+    if (!m) NO(_("This shape cannot be made"));
     if (a && a->t == J_ARR) FOR(i, a->n) if (!mesh_op(m, j_str(&a->a[i], "op", ""), &a->a[i], err, cap)) {
           pm_free(m);
           return 0;
         }
-    mesh_text(out, m, 0);
+    mesh_text(out, m, 0, 0, NULL, NULL);
     pm_free(m);
     return 1;
   }
@@ -12506,17 +12762,17 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     const Obj *o = obj_get(s, (int)j_num(g, "object", 0));
     if (o) {
       scene_update(s);
-      if (!o->ev) NO("形のないオブジェクトです");
-      mesh_text(out, o->ev, 0);
+      if (!o->ev) NO(_("The object has no shape"));
+      mesh_text(out, o->ev, 0, 0, NULL, NULL);
       return 1;
     }
-    if (!d || d->kind != D_MESH) NO("メッシュがありません");
-    mesh_text(out, d->m, 0);
+    if (!d || d->kind != D_MESH) NO(_("There is no mesh"));
+    mesh_text(out, d->m, 0, 0, NULL, NULL);
     return 1;
   }
   if (IS("image_get")) {
     const Img *m = img_get(s, (int)j_num(g, "id", 0));
-    if (!m || !m->px) NO("画像がありません");
+    if (!m || !m->px) NO(_("There is no image"));
     buf_fmt(out, "{\"w\":%d,\"h\":%d", m->w, m->h);
     if (m->hdr) put_raw(out, "px", m->px, 16 * (size_t)m->w * (size_t)m->h);
     else {
@@ -12543,7 +12799,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
   }
   if (IS("mesh_op")) {                                       /* of a mesh by its data */
     Data *d = data_get(s, (int)j_num(g, "data", 0));
-    if (!d || d->kind != D_MESH) NO("メッシュがありません");
+    if (!d || d->kind != D_MESH) NO(_("There is no mesh"));
     n = mesh_op(data_own(d), j_str(g, "op", ""), g, err, cap);
     d->m->gen = stamp();
     s->gen = stamp();
@@ -12563,7 +12819,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     return ok;
   }
   n = targets(s, g, &t);
-  if (!n) NO("オブジェクトが選ばれていません");
+  if (!n) NO(_("No object is selected"));
   scene_update(s);
   if (IS("delete")) {
     FOR(i, n) obj_del(s, t[i]);
@@ -12602,7 +12858,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     Data *d;
     if (!o->ev) {
       free(t);
-      NO("メッシュを選んでください");
+      NO(_("Select a mesh"));
     }
     own_data(s, o);
     if (data_get(s, o->data)->kind != D_MESH) to_mesh(s, o);
@@ -12652,7 +12908,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     }
     if (bad) {
       free(t);
-      NO("親子の関係が輪になります");
+      NO(_("The parents would form a circle"));
     }
     DONE(1);
   }
@@ -12727,13 +12983,13 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     for (k = 0; k < o->nmod && strcmp(o->mod[k].name, nm); k++);
     if (k == o->nmod) {
       free(t);
-      NO("モディファイアがありません: %s", nm);
+      NO(_("There is no modifier: %s"), nm);
     }
     own_data(s, o);
     d = data_get(s, o->data);
     if (d->kind != D_MESH) {
       free(t);
-      NO("先にメッシュに変えてください");
+      NO(_("Convert it to a mesh first"));
     }
     m = pm_copy(d->m);
     mod_run(s, o, m, &o->mod[k], 0, err, cap);
@@ -12792,7 +13048,7 @@ int scene_op(Scene *s, const char *op, const J *g, Buf *out, char *err, size_t c
     }
     if (!made) {
       free(t);
-      NO("分けるものがありません");
+      NO(_("There is nothing to separate"));
     }
     DONE(1);
   }
