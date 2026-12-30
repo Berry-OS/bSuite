@@ -6,6 +6,8 @@ The PDF has none of the pages you gave,指定したページは、この PDF に
 Not enough files,ファイルが足りません
 No system randomness: cannot encrypt,乱数を取得できないため暗号化できません
 This file could not be read as an EPUB,EPUB として読み込めませんでした
+This EPUB is protected by DRM and cannot be converted,この EPUB は DRM で保護されているため変換できません
+"No text found: the pages were turned into pictures (OCR is not supported)","文字が見つからないため、ページを画像にしました(OCR には対応していません)"
 Not a docx / xlsx / pptx file (the old doc / xls / ppt formats are not supported),docx / xlsx / pptx として読み込めませんでした(旧形式の doc / xls / ppt には対応していません)
 "Not a docx, xlsx or pptx file",docx / xlsx / pptx ではありません
 A page could not be rendered,ページを画像にできませんでした
@@ -289,6 +291,13 @@ Every page as a BMP picture,ページを BMP 画像にする
 PDF to text,PDF → テキスト
 Extract the text,文字を取り出す
 PDF to Word,PDF → Word
+PDF to EPUB,PDF → EPUB
+"An e-book: the text to reflow, or the pages as pictures","電子書籍に: リフローする文章、またはページの画像"
+Layout,レイアウト
+Reflowable text,リフロー(文章)
+Each page as a picture (fixed layout),ページごとの画像(固定レイアウト)
+Resolution of the pictures (dpi),画像の解像度 (dpi)
+Pages turn right to left,右から左へめくる(右とじ)
 The text as an editable docx (simplified),本文を編集できる docx にする(簡易変換)
 PDF to Excel / CSV,PDF → Excel / CSV
 Tables as rows and columns,表を行と列に並べて取り出す

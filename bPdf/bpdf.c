@@ -351,7 +351,7 @@ static struct {
   double zoom;
   int fit;
   double zoomed;
-  int saved_mod, changed;
+  int saved_mod, changed, fresh; /* fresh: made from an EPUB and not saved yet */
   int drag, panning, dpage;
   double x0, y0, x1, y1, px, py;
   int pts_n, pts_cap;
@@ -863,7 +863,7 @@ static void doc_close(void)
   A.name = NULL;
   for (int i = 0; i < A.nundo; i++) free(A.undo[i].d);
   A.nundo = 0;
-  A.changed = 0;
+  A.changed = A.fresh = 0;
   A.page = A.first = 0;
   free(A.hit);
   A.hit = NULL;
@@ -890,11 +890,20 @@ static void doc_open(const char *name, unsigned char *data, size_t size, const c
     toast("%s", err);
     return;
   }
+  BpFile src = {NULL, data, size};
+  int converted = !is_pdf(&src); /* an EPUB: the document is a new PDF, not yet saved */
   char *nm = dup_s(name);
+  if (converted) {
+    char *dot = strrchr(nm, '.'), *pn = malloc(strlen(nm) + 5);
+    sprintf(pn, "%.*s.pdf", (int)(dot && dot > nm ? dot - nm : (long)strlen(nm)), nm);
+    free(nm);
+    nm = pn;
+  }
   doc_close();
   free(data);
   A.doc = d;
   A.name = nm;
+  A.changed = A.fresh = converted;
   A.view = V_EDIT;
   A.fit = 1;
   A.zoom = 1;
@@ -1198,7 +1207,7 @@ static void undo(void)
   A.doc = d;
   A.page = s.page;
   pages_read();
-  if (!A.nundo) A.changed = 0;
+  if (!A.nundo && !A.fresh) A.changed = 0;
   redo();
 }
 static void page_op(int ok, int go) {
@@ -2320,7 +2329,7 @@ static void ui_save(LunaElement *e)
 }
 static void saved(void) {
   if (A.view == V_EDIT) {
-    A.changed = 0;
+    A.changed = A.fresh = 0;
     int e = el("save");
     if (e >= 0) luna_remove_class(e, "on");
   }
@@ -3065,7 +3074,7 @@ static void plat_pick(int purpose, int index, int multi)
   o.hwndOwner = (HWND)luna_app_native_handle();
   o.lpstrFile = buf;
   o.nMaxFile = 65536;
-  o.lpstrFilter = L"All files\0*.*\0PDF\0*.pdf\0";
+  o.lpstrFilter = L"All files\0*.*\0PDF / EPUB\0*.pdf;*.epub\0";
   o.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER | (multi ? OFN_ALLOWMULTISELECT : 0);
   if (!GetOpenFileNameW(&o)) return;
   char p[4096], dir[2048];

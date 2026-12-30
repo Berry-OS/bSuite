@@ -2801,7 +2801,7 @@ int bp_zip(const BpFile *f, int n, BpFile *out)
   for (int i = 0; i < n; i++) {
     gsize zn, nl = strlen(f[i].name);
     guint8 *z = cats_zlib_compress(f[i].data, f[i].size, &zn);
-    gboolean def = zn > 6 && zn - 6 < f[i].size; /* without the zlib header and checksum */
+    gboolean def = zn > 6 && zn - 6 < f[i].size && strcmp(f[i].name, "mimetype"); /* without the zlib header and checksum; an EPUB's mimetype is stored */
     const guint8 *d = def ? z + 2 : f[i].data;
     guint32 dn = (guint32)(def ? zn - 6 : f[i].size), crc = bp_crc32(0, f[i].data, f[i].size), off = o->len;
     for (int c = 0; c < 2; c++) {
@@ -3053,6 +3053,8 @@ typedef struct {
   GString *c;
   PObj *xo;
   int nimg;
+  GHashTable *anchors;          /* "part#id" -> page + 1, filled when set (EPUB) */
+  GPtrArray *pend;              /* anchors waiting for the next thing on a page */
 } BpFlow;
 
 static void bp_paper(const char *name, double *w, double *h)
@@ -3099,12 +3101,26 @@ static void flow_page(BpFlow *f)
   f->xo = bp_dict(f->pdf);
   f->y = f->H - f->m;
 }
-static int flow_end(BpJob *j, BpFlow *f)
+static void flow_mark(BpFlow *f) /* the anchors seen so far are on the page being filled */
 {
+  if (!f->pend) return;
+  for (guint i = 0; i < f->pend->len; i++) {
+    char *k = g_ptr_array_index(f->pend, i);
+    if (g_hash_table_contains(f->anchors, k)) g_free(k);
+    else g_hash_table_insert(f->anchors, k, GINT_TO_POINTER((int)f->pdf->pages->len + 1));
+  }
+  g_ptr_array_set_size(f->pend, 0);
+}
+static int flow_end_opt(BpJob *j, BpFlow *f, const BpWOpt *opt)
+{
+  flow_mark(f);
   if (f->c->len || !f->pdf->pages->len) flow_page(f);
   bp_fonts_finish(f->fonts);
   g_string_free(f->c, TRUE);
-  return bp_finish(j, f->pdf, 0, NULL, ".pdf");
+  return bp_finish(j, f->pdf, 0, opt, ".pdf");
+}
+static int flow_end(BpJob *j, BpFlow *f) {
+  return flow_end_opt(j, f, NULL);
 }
 static gboolean bp_no_start(gunichar u) /* characters that may not begin a line in Japanese typesetting */
 {
@@ -3180,6 +3196,7 @@ static void flow_para(BpFlow *f, GArray *t, double size, double indent, const ch
   do {
     int next, e = bp_break(f, c, i, n, size, f->W - 2 * f->m - indent, &next);
     if (f->y - lh < f->m && f->c->len) flow_page(f);
+    if (first) flow_mark(f);
     f->y -= lh;
     if (first && bullet) bp_text(f->fonts, f->f[F_REG], f->c, f->m + indent - bp_text_width(f->fonts, f->f[F_REG], bullet, size) - size * 0.4, f->y + lh * 0.28, size, bullet);
     first = FALSE;
@@ -3198,6 +3215,7 @@ static void flow_str(BpFlow *f, const char *s, int style, double size, double in
 static void flow_rule(BpFlow *f)
 {
   if (f->y - 12 < f->m) flow_page(f);
+  flow_mark(f);
   g_string_append(f->c, "0.7 G 0.7 w ");
   bp_ops(f->c, "m", 2, f->m, f->y - 6);
   bp_ops(f->c, "l S 0 G", 2, f->W - f->m, f->y - 6);
@@ -3254,6 +3272,7 @@ static void flow_table(BpFlow *f, GPtrArray *rows, gboolean header)
     lines = MIN(lines, MAX(1, (int)((f->H - 2 * f->m - 2 * pad) / lh)));
     double h = lines * lh + pad;
     if (f->y - h < f->m && f->c->len) flow_page(f);
+    if (!r) flow_mark(f);
     double x = f->m;
     if (head) {
       g_string_append(f->c, "0.92 g ");
@@ -3509,6 +3528,7 @@ static void flow_image(BpFlow *f, const guint8 *d, gsize n)
   if (!num) return;
   double k = MIN(MIN(0.75, (f->W - 2 * f->m) / w), (f->H - 2 * f->m) / h);
   if (f->y - h * k < f->m && f->c->len) flow_page(f);
+  flow_mark(f);
   char nm[16];
   snprintf(nm, sizeof nm, "I%d", f->nimg++);
   pdf__dset(f->xo, nm, bp_ref(f->pdf, num));
@@ -3534,11 +3554,41 @@ static void bp_path_join(char *out, gsize cap, const char *base, const char *rel
   }
   g_strlcpy(out, t[0] == '.' && t[1] == '/' ? t + 2 : t, cap);
 }
+/* a link inside an archive: base's directory + href without "?query", percent-decoded. *frag: after '#', or NULL (g_free) */
+static void bp_href(char *out, gsize cap, const char *base, const char *href, char **frag)
+{
+  char t[1024];
+  gsize n = 0;
+  const char *h = href;
+  if (frag) *frag = NULL;
+  for (; *h && *h != '#' && *h != '?' && n + 1 < sizeof t; h++) {
+    if (*h == '%' && g_ascii_isxdigit(h[1]) && g_ascii_isxdigit(h[2])) {
+      t[n++] = (char)(g_ascii_xdigit_value(h[1]) << 4 | g_ascii_xdigit_value(h[2]));
+      h += 2;
+    }
+    else t[n++] = *h;
+  }
+  t[n] = 0;
+  if (frag) {
+    const char *x = strchr(href, '#');
+    if (x && x[1]) *frag = g_strdup(x + 1);
+  }
+  if (!n) g_strlcpy(out, base, cap); /* "#id": the same part */
+  else bp_path_join(out, cap, base, t);
+}
+static char *bp_href_key(const char *base, const char *href) /* "part" or "part#id" (g_free) */
+{
+  char p[1024], *frag;
+  bp_href(p, sizeof p, base, href, &frag);
+  char *k = frag ? g_strdup_printf("%s#%s", p, frag) : g_strdup(p);
+  g_free(frag);
+  return k;
+}
 static void flow_html(BpFlow *f, const char *html, const BpUnzip *zip, const char *base)
 {
   BpXml x = {0};
   GArray *t = g_array_new(FALSE, FALSE, sizeof(BpCh));
-  int bold = 0, mono = 0, pre = 0, head = 0, skip = 0, depth = 0, link = 0, ev;
+  int bold = 0, mono = 0, pre = 0, head = 0, skip = 0, depth = 0, link = 0, ruby = 0, ev;
   int cnt[16] = {0};
   gboolean ol[16] = {0}, li = FALSE;
   GPtrArray *rows = NULL;
@@ -3553,7 +3603,7 @@ static void flow_html(BpFlow *f, const char *html, const BpUnzip *zip, const cha
       t->len = 0; } } while (0)
   while ((ev = bp_xml_next(&x))) {
     if (ev == 2) {
-      if (skip) continue;
+      if (skip || ruby) continue;
       if (rows) {
         if (cell) g_string_append(cell, x.text->str);
         continue;
@@ -3573,7 +3623,15 @@ static void flow_html(BpFlow *f, const char *html, const BpUnzip *zip, const cha
     for (int i = 0; i < 40; i++) g[i] = (char)(x.tag[i] >= 'A' && x.tag[i] <= 'Z' ? x.tag[i] + 32 : x.tag[i]);
     int d = x.close ? -1 : x.self ? 0 : 1;
 #define IS(n) (!strcmp(g, n))
-    if (IS("script") || IS("style") || IS("title") || IS("noscript") || IS("template")) {
+    if (f->pend && !x.close && !skip) { /* where links of the table of contents go */
+      char *id = bp_xml_attr(&x, "id");
+      if (!id && IS("a")) id = bp_xml_attr(&x, "name");
+      if (id && *id) g_ptr_array_add(f->pend, g_strdup_printf("%s#%s", base, id));
+      g_free(id);
+    }
+    if (IS("rt") || IS("rp")) ruby = MAX(0, ruby + d); /* the reading of ruby is not printed after the text */
+    else if (IS("ruby") && d < 0) ruby = 0;
+    else if (IS("script") || IS("style") || IS("title") || IS("noscript") || IS("template")) {
       skip = MAX(0, skip + d);
       if (d > 0 && (IS("script") || IS("style"))) {
         char e[16];
@@ -3652,7 +3710,7 @@ static void flow_html(BpFlow *f, const char *html, const BpUnzip *zip, const cha
       if (src) {
         gsize n;
         FLUSH();
-        bp_path_join(path, sizeof path, base, src);
+        bp_href(path, sizeof path, base, src, NULL);
         char *b = bp_unzip_get(zip, path, &n);
         if (b) flow_image(f, (guint8 *)b, n);
         g_free(b);
@@ -3680,6 +3738,129 @@ static int t_html2pdf(BpJob *j)
   g_free(s);
   return flow_end(j, &f);
 }
+/* ---- EPUB 2 and 3: the spine in order, the table of contents as bookmarks, title and author */
+static gboolean bp_is_epub(const guint8 *d, gsize n)
+{
+  BpUnzip z;
+  gsize len = 0;
+  char *m = bp_unzip_open(&z, d, n) ? bp_unzip_get(&z, "mimetype", &len) : NULL;
+  gboolean r = m && g_str_has_prefix(g_strstrip(m), "application/epub+zip");
+  g_free(m);
+  return r;
+}
+static const char *bp_local(const char *tag) { /* without the namespace prefix */
+  const char *c = strchr(tag, ':');
+  return c ? c + 1 : tag;
+}
+static gboolean bp_word_in(const char *list, const char *w) /* "a b c" contains w */
+{
+  gsize n = strlen(w);
+  for (const char *p = list; p && (p = strstr(p, w)); p += n) if ((p == list || p[-1] == ' ') && (!p[n] || p[n] == ' ')) return TRUE;
+  return FALSE;
+}
+/* EPUB 3 nav (<nav epub:type="toc">) or EPUB 2 NCX: entries as BpMark with uri = "part#id" */
+static void epub_toc(const char *doc, const char *base, gboolean ncx, GArray *out)
+{
+  BpXml x = {0};
+  GString *t = g_string_new(NULL);
+  int ev, depth = 0, in = 0, ign = 0, nav = 0, toc = 0;
+  char *href = NULL;
+  x.p = doc;
+  while ((ev = bp_xml_next(&x)) && out->len < 5000) {
+    const char *g = bp_local(x.tag);
+    if (ev == 2) {
+      if (in && !ign) g_string_append(t, x.text->str);
+      continue;
+    }
+    if (ncx) {
+      if (!strcmp(g, "navMap")) toc = !x.close;
+      else if (!toc) continue;
+      else if (!strcmp(g, "navPoint") && !x.self) depth += x.close ? -1 : 1;
+      else if (!strcmp(g, "text")) {
+        in = !x.close;
+        if (in) {
+          t->len = 0;
+          t->str[0] = 0;
+        }
+      }
+      else if (!strcmp(g, "content") && !x.close) {
+        char *src = bp_xml_attr(&x, "src");
+        if (src) {
+          BpMark m = {MAX(depth - 1, 0), g_strdup(g_strstrip(t->str)), -1, bp_href_key(base, src)};
+          g_array_append_val(out, m);
+        }
+        g_free(src);
+      }
+      continue;
+    }
+    if (!strcmp(g, "nav")) {
+      if (x.close) {
+        if (nav && !--nav && toc) break;
+        continue;
+      }
+      char *ty = bp_xml_attr(&x, "epub:type");
+      if (!ty) ty = bp_xml_attr(&x, "role");
+      gboolean is = ty && (bp_word_in(ty, "toc") || bp_word_in(ty, "doc-toc")), plain = !ty || !*g_strstrip(ty);
+      g_free(ty);
+      if (nav) nav++;
+      else if (is || (plain && !out->len)) { /* landmarks and page lists are no contents; a nav without a type may be */
+        for (guint i = 0; is && i < out->len; i++) {
+          g_free(g_array_index(out, BpMark, i).title);
+          g_free(g_array_index(out, BpMark, i).uri);
+        }
+        if (is) g_array_set_size(out, 0);
+        nav = 1;
+        toc = is;
+      }
+      continue;
+    }
+    if (!nav) continue;
+    if (!strcmp(g, "ol") || !strcmp(g, "ul")) depth = MAX(0, depth + (x.close ? -1 : x.self ? 0 : 1));
+    else if (!strcmp(g, "a") || !strcmp(g, "span")) { /* in: 1 inside a link, 2 inside the label of a group */
+      int kind = g[0] == 'a' ? 1 : 2;
+      if (!x.close && !x.self && (!in || (in == 2 && kind == 1))) {
+        g_free(href);
+        href = kind == 1 ? bp_xml_attr(&x, "href") : NULL;
+        if (!in) {
+          t->len = 0;
+          t->str[0] = 0;
+        }
+        in = kind;
+      }
+      else if (x.close && in == kind) {
+        char *s = g_strdup(g_strstrip(t->str));
+        if (*s) {
+          BpMark m = {MAX(depth - 1, 0), s, -1, href ? bp_href_key(base, href) : NULL};
+          g_array_append_val(out, m);
+        }
+        else g_free(s);
+        g_free(href);
+        href = NULL;
+        in = 0;
+      }
+    }
+    else if (in && (!strcmp(g, "rt") || !strcmp(g, "rp"))) ign = MAX(0, ign + (x.close ? -1 : x.self ? 0 : 1));
+  }
+  g_free(href);
+  g_string_free(t, TRUE);
+  bp_xml_end(&x);
+}
+/* an EPUB with DRM cannot be read; the obfuscation of fonts is no obstacle */
+static gboolean epub_drm(const BpUnzip *z)
+{
+  char *e = bp_unzip_get(z, "META-INF/encryption.xml", NULL);
+  gboolean r = FALSE;
+  BpXml x = {0};
+  x.p = e ? e : "";
+  while (!r && bp_xml_next(&x)) if (!x.close && !strcmp(bp_local(x.tag), "EncryptionMethod")) {
+      char *a = bp_xml_attr(&x, "Algorithm");
+      r = a && strcmp(a, "http://www.idpf.org/2008/embedding") && strcmp(a, "http://ns.adobe.com/pdf/enc#RC");
+      g_free(a);
+    }
+  bp_xml_end(&x);
+  g_free(e);
+  return r;
+}
 static int t_epub2pdf(BpJob *j)
 {
   BpUnzip z;
@@ -3687,52 +3868,173 @@ static int t_epub2pdf(BpJob *j)
   BpXml x = {0};
   if (ct) {
     x.p = ct;
-    while (bp_xml_next(&x)) if (!x.close && !strcmp(x.tag, "rootfile") && !path) path = bp_xml_attr(&x, "full-path");
+    while (bp_xml_next(&x)) if (!x.close && !strcmp(bp_local(x.tag), "rootfile") && !path) path = bp_xml_attr(&x, "full-path");
     bp_xml_end(&x);
   }
+  g_free(ct);
   if (path) opf = bp_unzip_get(&z, path, NULL);
   if (!opf) {
-    g_free(ct);
     g_free(path);
     return bp_fail(j, "This file could not be read as an EPUB");
   }
-  GHashTable *items = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-  BpFlow f;
-  int n = 0, ev, ok = 1;
-  flow_begin(&f, j);
+  if (epub_drm(&z)) {
+    g_free(path);
+    g_free(opf);
+    return bp_fail(j, "This EPUB is protected by DRM and cannot be converted");
+  }
+  /* the package: metadata, manifest (id -> href, type) and spine */
+  GHashTable *href = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free), *type = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+  GPtrArray *spine = g_ptr_array_new_with_free_func(g_free);
+  char *title = NULL, *author = NULL, *lang = NULL, *nav = NULL, *ncx_id = NULL, *cover = NULL, *cover_id = NULL, **want = NULL;
+  int ev;
   x.p = opf;
-  while (ok && (ev = bp_xml_next(&x))) {
-    if (ev != 1 || x.close) continue;
-    const char *c = strchr(x.tag, ':'), *g = c ? c + 1 : x.tag;
-    if (!strcmp(g, "item")) {
-      char *id = bp_xml_attr(&x, "id"), *h = bp_xml_attr(&x, "href");
-      if (id && h) g_hash_table_insert(items, id, h);
+  while ((ev = bp_xml_next(&x))) {
+    const char *g = bp_local(x.tag);
+    if (ev == 2) {
+      if (want && !*want && *g_strstrip(x.text->str)) *want = g_strdup(x.text->str);
+      continue;
     }
-    else if (!strcmp(g, "itemref")) {
-      char *id = bp_xml_attr(&x, "idref"), full[1024], *h = id ? g_hash_table_lookup(items, id) : NULL;
-      if (h) {
-        bp_path_join(full, sizeof full, path, h);
-        char *s = bp_unzip_get(&z, full, NULL);
-        if (s) {
-          if (n++ && f.c->len) flow_page(&f);
-          flow_html(&f, s, &z, full);
-          g_free(s);
-        }
+    want = NULL;
+    if (x.close) continue;
+    if (!strcmp(g, "title")) want = &title;
+    else if (!strcmp(g, "creator")) want = &author;
+    else if (!strcmp(g, "language")) want = &lang;
+    else if (!strcmp(g, "meta")) {
+      char *n = bp_xml_attr(&x, "name");
+      if (n && !strcmp(n, "cover") && !cover_id) cover_id = bp_xml_attr(&x, "content");
+      g_free(n);
+    }
+    else if (!strcmp(g, "item")) {
+      char *id = bp_xml_attr(&x, "id"), *h = bp_xml_attr(&x, "href"), *mt = bp_xml_attr(&x, "media-type"), *pr = bp_xml_attr(&x, "properties");
+      if (id && h) {
+        char full[1024];
+        bp_href(full, sizeof full, path, h, NULL);
+        if (pr && bp_word_in(pr, "nav") && !nav) nav = g_strdup(full);
+        if (pr && bp_word_in(pr, "cover-image") && !cover) cover = g_strdup(full);
+        g_hash_table_insert(href, g_strdup(id), g_strdup(full));
+        g_hash_table_insert(type, g_strdup(id), g_strdup(mt ? mt : ""));
       }
       g_free(id);
-      ok = bp_step(j, n, n + 10);
+      g_free(h);
+      g_free(mt);
+      g_free(pr);
+    }
+    else if (!strcmp(g, "spine")) ncx_id = bp_xml_attr(&x, "toc");
+    else if (!strcmp(g, "itemref")) {
+      char *id = bp_xml_attr(&x, "idref");
+      if (id) g_ptr_array_add(spine, id);
     }
   }
   bp_xml_end(&x);
-  g_hash_table_destroy(items);
-  g_free(ct);
-  g_free(path);
   g_free(opf);
+  if (!cover && cover_id && g_hash_table_lookup(href, cover_id)) cover = g_strdup(g_hash_table_lookup(href, cover_id));
+  if (!ncx_id) { /* EPUB 2 without spine toc="": the item of that type */
+    GHashTableIter it;
+    gpointer k, v;
+    g_hash_table_iter_init(&it, type);
+    while (g_hash_table_iter_next(&it, &k, &v)) if (!strcmp(v, "application/x-dtbncx+xml")) ncx_id = g_strdup(k);
+  }
+  BpFlow f;
+  int n = 0, ok = 1;
+  flow_begin(&f, j);
+  f.anchors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  f.pend = g_ptr_array_new();
+  for (guint i = 0; i < spine->len && ok; i++) {
+    const char *id = g_ptr_array_index(spine, i), *full = g_hash_table_lookup(href, id), *mt = g_hash_table_lookup(type, id);
+    gsize len = 0;
+    char *s = full ? bp_unzip_get(&z, full, &len) : NULL;
+    if (s) {
+      if (!n && cover) { /* the cover picture, unless the first part shows it */
+        const char *b = bp_basename(cover);
+        if (!strstr(s, b)) {
+          gsize cn = 0;
+          char *im = bp_unzip_get(&z, cover, &cn);
+          if (im) flow_image(&f, (guint8 *)im, cn);
+          g_free(im);
+          if (f.c->len) flow_page(&f);
+        }
+      }
+      if (n++ && f.c->len) flow_page(&f);
+      g_ptr_array_add(f.pend, g_strdup(full));
+      if (mt && g_str_has_prefix(mt, "image/")) flow_image(&f, (guint8 *)s, len);
+      else {
+        char *u = bp_text_utf8((guint8 *)s, len);
+        flow_html(&f, u, &z, full);
+        g_free(u);
+      }
+      g_free(s);
+    }
+    ok = bp_step(j, (int)i + 1, (int)spine->len + 1);
+  }
+  /* bookmarks from the table of contents */
+  BpWOpt o = {0};
+  GArray *marks = bp_marks_new();
+  const char *tp = nav ? nav : ncx_id ? g_hash_table_lookup(href, ncx_id) : NULL;
+  char *tdoc = ok && tp ? bp_unzip_get(&z, tp, NULL) : NULL;
+  if (tdoc) epub_toc(tdoc, tp, !nav, marks);
+  g_free(tdoc);
+  flow_mark(&f);
+  int np = (int)f.pdf->pages->len + (f.c->len ? 1 : 0);
+  for (guint i = 0; i < marks->len; i++) {
+    BpMark *m = &g_array_index(marks, BpMark, i);
+    gpointer pg = m->uri ? g_hash_table_lookup(f.anchors, m->uri) : NULL;
+    char *h = m->uri ? strchr(m->uri, '#') : NULL;
+    if (!pg && h) { /* an anchor that was not found: the start of its part */
+      *h = 0;
+      pg = g_hash_table_lookup(f.anchors, m->uri);
+    }
+    g_free(m->uri);
+    m->uri = NULL;
+    m->page = pg ? MIN(GPOINTER_TO_INT(pg), np) - 1 : -1;
+  }
+  for (int i = (int)marks->len - 2; i >= 0; i--) { /* a group heading without a link: where its first entry is */
+    BpMark *m = &g_array_index(marks, BpMark, i), *nx = m + 1;
+    if (m->page < 0 && nx->level > m->level) m->page = nx->page;
+  }
+  guint kept = 0;
+  for (guint i = 0; i < marks->len; i++) {
+    BpMark *m = &g_array_index(marks, BpMark, i);
+    if (m->page >= 0) g_array_index(marks, BpMark, kept++) = *m;
+    else g_free(m->title);
+  }
+  g_array_set_size(marks, kept);
+  if (marks->len) {
+    o.marks = marks;
+    pdf__dset(f.pdf->root, "PageMode", bp_name(f.pdf, "UseOutlines"));
+  }
+  /* title, author, language */
+  if (title || author) {
+    PObj *in = bp_dict(f.pdf);
+    if (title) pdf__dset(in, "Title", bp_str(f.pdf, g_strstrip(title)));
+    if (author) pdf__dset(in, "Author", bp_str(f.pdf, g_strstrip(author)));
+    pdf__dset(f.pdf->trailer, "Info", bp_ref(f.pdf, pdf__add_obj(f.pdf, in)));
+  }
+  if (lang) pdf__dset(f.pdf->root, "Lang", bp_str(f.pdf, g_strstrip(lang)));
+  if (n == 0 && ok) ok = bp_fail(j, "This file could not be read as an EPUB");
+  g_hash_table_destroy(f.anchors);
+  g_ptr_array_free(f.pend, TRUE);
+  f.anchors = NULL;
+  f.pend = NULL;
+  g_hash_table_destroy(href);
+  g_hash_table_destroy(type);
+  g_ptr_array_free(spine, TRUE);
+  g_free(path);
+  g_free(title);
+  g_free(author);
+  g_free(lang);
+  g_free(nav);
+  g_free(ncx_id);
+  g_free(cover);
+  g_free(cover_id);
   if (!ok) {
+    bp_marks_free(marks);
+    g_string_free(f.c, TRUE);
     cats_pdf_free(f.pdf);
     return 0;
   }
-  return flow_end(j, &f);
+  int r = flow_end_opt(j, &f, &o);
+  bp_marks_free(marks);
+  return r;
 }
 
 /* ---- Word and PowerPoint: the text with headings, lists, tables and pictures; the page layout is not reproduced */
@@ -4326,6 +4628,284 @@ static int t_pdf2docx(BpJob *j)
   bp_out_zip(j, f, 3, ".docx");
   for (int i = 0; i < 3; i++) g_free(f[i].data);
   return 1;
+}
+/* ---- EPUB 3 (with an NCX for older readers): the text as paragraphs and headings, or each page as a picture (fixed layout) */
+typedef struct {
+  char *s;
+  double h;
+  int page, level; /* level: 0 paragraph, 1 or 2 heading */
+} BpPara;
+static void epub_paras(CatsPdf *pdf, int page, GArray *out) /* lines that run on are joined, as in pdf2docx */
+{
+  GArray *a = bp_words(pdf, page, 1e9);
+  BpWord *v = (BpWord *)(void *)a->data;
+  double right = 0, left = 1e9, W = 595, H = 842;
+  cats_pdf_page_size(pdf, page, &W, &H);
+  for (guint k = 0; k < a->len; k++) {
+    right = MAX(right, v[k].x1);
+    left = MIN(left, v[k].x0);
+  }
+  gboolean prose = right - left > W * 0.35; /* short lines side by side, as in a list or a text file, stay lines */
+  for (guint k = 0; k < a->len; k++) {
+    double h = v[k].y1 - v[k].y0;
+    GString *s = g_string_new(NULL);
+    for (;;) {
+      g_string_append(s, v[k].s);
+      if (k + 1 >= a->len || !prose) break;
+      double h2 = v[k + 1].y1 - v[k + 1].y0, gap = v[k + 1].y0 - v[k].y1;
+      if (v[k].x1 < right - h * 2.5 || fabs(h2 - h) > h * 0.15 || gap > h * 1.0 || gap < -h * 0.6 || v[k + 1].x0 > v[k].x0 + h * 0.8) break;
+      gsize sl = strlen(v[k].s);
+      if (sl && !(v[k].s[sl - 1] & 0x80) && v[k].s[sl - 1] != '-') g_string_append_c(s, ' ');
+      else if (sl > 1 && v[k].s[sl - 1] == '-' && g_ascii_isalpha(v[k].s[sl - 2])) { s->len--; s->str[s->len] = 0; }; /* hyphenated at the end of a line */
+      k++;
+    }
+    BpPara p = {g_string_free(s, FALSE), h, page, 0};
+    g_array_append_val(out, p);
+  }
+  for (guint k = 0; k < a->len; k++) g_free(v[k].s);
+  g_array_free(a, TRUE);
+}
+static int bp_dbl_cmp(const void *a, const void *b) {
+  double x = *(const double *)a, y = *(const double *)b;
+  return x < y ? -1 : x > y;
+}
+static void epub_head(GString *o, const char *title, const char *lang, const char *extra)
+{
+  g_string_append_printf(o, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xml:lang=\"%s\" lang=\"%s\">\n<head><meta charset=\"UTF-8\"/><title>", lang, lang);
+  bp_xml_esc(o, title);
+  g_string_append_printf(o, "</title>%s</head>\n", extra);
+}
+static void epub_add(GArray *files, const char *name, guint8 *data, gsize n) /* takes data */
+{
+  BpFile f = {g_strdup(name), data, n};
+  g_array_append_val(files, f);
+}
+static void epub_add_s(GArray *files, const char *name, GString *s) {
+  gsize n = s->len;
+  epub_add(files, name, (guint8 *)g_string_free(s, FALSE), n);
+}
+static int t_pdf2epub(BpJob *j)
+{
+  CatsPdf *pdf = bp_load(j, 0);
+  if (!pdf) return 0;
+  int n = cats_pdf_page_count(pdf), ok = 1, pics = PS(j, "layout", "image"), q = CLAMP(PI_(j, "quality"), 1, 100);
+  double dpi = CLAMP(PN(j, "dpi"), 36, 400);
+  char *title = cats_pdf_info(pdf, "Title"), *author = cats_pdf_info(pdf, "Author"), *lang = pdf__str_utf8(pdf__dget(pdf, pdf->root, "Lang"));
+  if (!title || !*g_strstrip(title)) {
+    g_free(title);
+    title = bp_stem(j->in[0].name);
+  }
+  GArray *paras = g_array_new(FALSE, FALSE, sizeof(BpPara));
+  if (!pics) {
+    for (int i = 0; i < n && ok; i++) {
+      epub_paras(pdf, i, paras);
+      ok = bp_step(j, i + 1, 2 * n);
+    }
+    if (ok && !paras->len) {
+      bp_note(j, "%s", TR("No text found: the pages were turned into pictures (OCR is not supported)"));
+      pics = 1;
+    }
+  }
+  /* headings: clearly larger than the body text, which is the median height of the lines */
+  if (paras->len) {
+    double *hs = g_new(double, paras->len), body;
+    for (guint i = 0; i < paras->len; i++) hs[i] = g_array_index(paras, BpPara, i).h;
+    qsort(hs, paras->len, sizeof *hs, bp_dbl_cmp);
+    body = hs[paras->len / 2];
+    g_free(hs);
+    for (guint i = 0; i < paras->len; i++) {
+      BpPara *p = &g_array_index(paras, BpPara, i);
+      if (g_utf8_strlen(p->s, -1) <= 80) p->level = p->h >= body * 1.6 ? 1 : p->h >= body * 1.25 ? 2 : 0;
+    }
+  }
+  if (!lang || !*g_strstrip(lang)) { /* from the script of the text */
+    int kana = 0, han = 0, hangul = 0;
+    for (guint i = 0; i < paras->len && i < 2000; i++) for (const char *c = g_array_index(paras, BpPara, i).s; *c; c = g_utf8_next_char(c)) {
+        gunichar u = g_utf8_get_char(c);
+        kana += u >= 0x3040 && u <= 0x30FF;
+        han += u >= 0x4E00 && u <= 0x9FFF;
+        hangul += u >= 0xAC00 && u <= 0xD7A3;
+      }
+    g_free(lang);
+    lang = g_strdup(kana ? "ja" : hangul ? "ko" : han ? "zh" : "en");
+  }
+  for (char *c = lang; *c; c++) if (!g_ascii_isalnum(*c) && *c != '-') { /* it goes into attributes */
+      g_free(lang);
+      lang = g_strdup("en");
+      break;
+    }
+  GArray *files = g_array_new(FALSE, FALSE, sizeof(BpFile));
+  GString *man = g_string_new(NULL), *spine = g_string_new(NULL), *plist = g_string_new(NULL);
+  epub_add(files, "mimetype", (guint8 *)g_strdup("application/epub+zip"), 20); /* first and stored, as the format wants */
+  epub_add_s(files, "META-INF/container.xml", g_string_new("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>\n"));
+  if (!pics) {
+    epub_add_s(files, "OEBPS/style.css", g_string_new("body{margin:0 4%;line-height:1.6;}\nh1{font-size:1.6em;margin:1em 0 .6em;}\nh2{font-size:1.25em;margin:1em 0 .5em;}\np{margin:0 0 .7em;text-indent:0;}\n"));
+    g_string_append(man, "<item id=\"css\" href=\"style.css\" media-type=\"text/css\"/>\n");
+  }
+  GArray *marks = bp_marks_of(pdf), *auto_marks = NULL;
+  guint pi = 0;
+  int heads = 0;
+  for (int i = 0; i < n && ok; i++) {
+    char nm[64], ref[48];
+    snprintf(ref, sizeof ref, "text/p%04d.xhtml", i + 1);
+    snprintf(nm, sizeof nm, "OEBPS/%s", ref);
+    GString *o = g_string_new(NULL);
+    char pt[64];
+    snprintf(pt, sizeof pt, "%d", i + 1);
+    if (pics) {
+      BpRaster b;
+      if (!bp_render(pdf, i, dpi, &b)) {
+        g_string_free(o, TRUE);
+        ok = bp_fail(j, "A page could not be rendered");
+        break;
+      }
+      guint8 *px = bp_rgb(&b, 3, NULL);
+      gsize dn = 0;
+      guint8 *d = bp_jpeg(px, b.w, b.h, 3, q, &dn);
+      g_free(px);
+      g_free(b.px);
+      if (!d) {
+        g_string_free(o, TRUE);
+        ok = bp_fail(j, "A page could not be rendered");
+        break;
+      }
+      char in[64], vp[160];
+      snprintf(in, sizeof in, "OEBPS/images/p%04d.jpg", i + 1);
+      epub_add(files, in, d, dn);
+      g_string_append_printf(man, "<item id=\"i%d\" href=\"images/p%04d.jpg\" media-type=\"image/jpeg\"%s/>\n", i + 1, i + 1, i ? "" : " properties=\"cover-image\"");
+      snprintf(vp, sizeof vp, "<meta name=\"viewport\" content=\"width=%d, height=%d\"/><style>html,body{margin:0;padding:0;}img{display:block;width:%dpx;height:%dpx;}</style>", b.w, b.h, b.w, b.h);
+      epub_head(o, title, lang, vp);
+      g_string_append_printf(o, "<body><div><img src=\"../images/p%04d.jpg\" alt=\"%d\"/></div></body>\n</html>\n", i + 1, i + 1);
+    }
+    else {
+      epub_head(o, title, lang, "<link rel=\"stylesheet\" type=\"text/css\" href=\"../style.css\"/>");
+      g_string_append_printf(o, "<body><section id=\"page%d\" epub:type=\"chapter\">\n", i + 1);
+      for (; pi < paras->len && g_array_index(paras, BpPara, pi).page == i; pi++) {
+        BpPara *p = &g_array_index(paras, BpPara, pi);
+        if (p->level) {
+          if (!marks->len) {
+            if (!auto_marks) auto_marks = bp_marks_new();
+            BpMark m = {p->level - 1, g_strdup(p->s), i, g_strdup_printf("%s#h%d", ref, ++heads)};
+            g_array_append_val(auto_marks, m);
+          }
+          else ++heads;
+          g_string_append_printf(o, "<h%d id=\"h%d\">", p->level, heads);
+        }
+        else g_string_append(o, "<p>");
+        bp_xml_esc(o, p->s);
+        if (p->level) g_string_append_printf(o, "</h%d>\n", p->level);
+        else g_string_append(o, "</p>\n");
+      }
+      g_string_append(o, "</section></body>\n</html>\n");
+    }
+    epub_add_s(files, nm, o);
+    g_string_append_printf(man, "<item id=\"p%d\" href=\"%s\" media-type=\"application/xhtml+xml\"/>\n", i + 1, ref);
+    g_string_append_printf(spine, "<itemref idref=\"p%d\"/>\n", i + 1);
+    g_string_append_printf(plist, "<li><a href=\"%s\">%s</a></li>\n", ref, pt);
+    ok = bp_step(j, pics ? i + 1 : n + i + 1, pics ? n : 2 * n);
+  }
+  /* the table of contents: the bookmarks, else the headings, else the first page */
+  GArray *toc = marks->len ? marks : auto_marks;
+  if (!toc) {
+    toc = auto_marks = bp_marks_new();
+    BpMark m = {0, g_strdup(title), 0, NULL};
+    g_array_append_val(toc, m);
+  }
+  GString *nav = g_string_new(NULL), *ncx = g_string_new(NULL);
+  epub_head(nav, title, lang, "");
+  g_string_append(nav, "<body><nav epub:type=\"toc\" id=\"toc\"><h1>");
+  bp_xml_esc(nav, title);
+  g_string_append(nav, "</h1>\n");
+  g_string_append_printf(ncx, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\"><head><meta name=\"dtb:uid\" content=\"%s\"/></head><docTitle><text>", "@UID@");
+  bp_xml_esc(ncx, title);
+  g_string_append(ncx, "</text></docTitle><navMap>\n");
+  int d = 0, prev = -1, order = 0;
+  GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL); /* the NCX gives one target one playOrder */
+  for (guint i = 0; i < toc->len; i++) {
+    BpMark *m = &g_array_index(toc, BpMark, i);
+    if (m->page < 0) continue; /* a bookmark that opens a web page */
+    int l = MIN(m->level, prev + 1);
+    char hr[64];
+    if (toc == auto_marks && m->uri) g_strlcpy(hr, m->uri, sizeof hr);
+    else snprintf(hr, sizeof hr, "text/p%04d.xhtml", CLAMP(m->page, 0, n - 1) + 1);
+    if (d < l + 1) while (d < l + 1) {
+          g_string_append(nav, "<ol>\n");
+          d++;
+        }
+    else {
+      g_string_append(nav, "</li>\n");
+      while (d > l + 1) {
+        g_string_append(nav, "</ol></li>\n");
+        d--;
+      }
+    }
+    for (int k = prev; k >= l; k--) g_string_append(ncx, "</navPoint>\n");
+    g_string_append_printf(nav, "<li><a href=\"%s\">", hr);
+    bp_xml_esc(nav, *m->title ? m->title : "-");
+    g_string_append(nav, "</a>");
+    int po = GPOINTER_TO_INT(g_hash_table_lookup(seen, hr));
+    if (!po) g_hash_table_insert(seen, g_strdup(hr), GINT_TO_POINTER(po = ++order));
+    g_string_append_printf(ncx, "<navPoint id=\"n%u\" playOrder=\"%d\"><navLabel><text>", i + 1, po);
+    bp_xml_esc(ncx, *m->title ? m->title : "-");
+    g_string_append_printf(ncx, "</text></navLabel><content src=\"%s\"/>\n", hr);
+    prev = l;
+  }
+  g_hash_table_destroy(seen);
+  if (d) g_string_append(nav, "</li>\n");
+  while (d > 1) {
+    g_string_append(nav, "</ol></li>\n");
+    d--;
+  }
+  if (d) g_string_append(nav, "</ol>");
+  for (int k = prev; k >= 0; k--) g_string_append(ncx, "</navPoint>\n");
+  g_string_append_printf(nav, "</nav>\n<nav epub:type=\"page-list\" hidden=\"\"><ol>\n%s</ol></nav>\n</body>\n</html>\n", plist->str);
+  g_string_append(ncx, "</navMap></ncx>\n");
+  /* the package */
+  guint32 c1 = bp_crc32(0, j->in[0].data, j->in[0].size), c2 = bp_crc32(c1 ^ 0x5bd1e995u, j->in[0].data, j->in[0].size);
+  char uid[64], now[32];
+  snprintf(uid, sizeof uid, "urn:uuid:%08x-%04x-4%03x-a%03x-%08x%04x", c1, c2 >> 16, c2 & 0xfff, (c1 >> 4) & 0xfff, c2, c1 >> 16);
+  time_t tt = time(NULL);
+  strftime(now, sizeof now, "%Y-%m-%dT%H:%M:%SZ", gmtime(&tt));
+  char *at = strstr(ncx->str, "@UID@");
+  GString *ncx2 = g_string_new(NULL);
+  g_string_append_len(ncx2, ncx->str, at - ncx->str);
+  g_string_append(ncx2, uid);
+  g_string_append(ncx2, at + 5);
+  g_string_free(ncx, TRUE);
+  GString *opf = g_string_new(NULL);
+  g_string_append_printf(opf, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"uid\" xml:lang=\"%s\">\n<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n<dc:identifier id=\"uid\">%s</dc:identifier>\n<dc:title>", lang, uid);
+  bp_xml_esc(opf, title);
+  g_string_append(opf, "</dc:title>\n");
+  if (author && *g_strstrip(author)) {
+    g_string_append(opf, "<dc:creator>");
+    bp_xml_esc(opf, author);
+    g_string_append(opf, "</dc:creator>\n");
+  }
+  g_string_append_printf(opf, "<dc:language>%s</dc:language>\n<meta property=\"dcterms:modified\">%s</meta>\n", lang, now);
+  if (pics) g_string_append(opf, "<meta property=\"rendition:layout\">pre-paginated</meta>\n<meta property=\"rendition:spread\">none</meta>\n<meta name=\"cover\" content=\"i1\"/>\n");
+  g_string_append_printf(opf, "</metadata>\n<manifest>\n<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>\n<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n%s</manifest>\n<spine toc=\"ncx\"%s>\n%s</spine>\n</package>\n",
+                         man->str, PB(j, "rtl") ? " page-progression-direction=\"rtl\"" : "", spine->str);
+  epub_add_s(files, "OEBPS/content.opf", opf);
+  epub_add_s(files, "OEBPS/nav.xhtml", nav);
+  epub_add_s(files, "OEBPS/toc.ncx", ncx2);
+  if (ok) bp_out_zip(j, (BpFile *)(void *)files->data, (int)files->len, ".epub");
+  for (guint i = 0; i < files->len; i++) {
+    g_free(g_array_index(files, BpFile, i).name);
+    g_free(g_array_index(files, BpFile, i).data);
+  }
+  g_array_free(files, TRUE);
+  for (guint i = 0; i < paras->len; i++) g_free(g_array_index(paras, BpPara, i).s);
+  g_array_free(paras, TRUE);
+  bp_marks_free(marks);
+  bp_marks_free(auto_marks);
+  g_string_free(man, TRUE);
+  g_string_free(spine, TRUE);
+  g_string_free(plist, TRUE);
+  g_free(title);
+  g_free(author);
+  g_free(lang);
+  cats_pdf_free(pdf);
+  return ok;
 }
 static int t_pdf2table(BpJob *j) /* CSV or XLSX */
 {
@@ -6784,6 +7364,9 @@ static const BpParam p_csv[] = {TEXTPAGE_, {"header", BP_CHECK, "The first row i
 static const BpParam p_tojpg[] = {DPI_, {"quality", BP_NUM, "Quality (1-100)", "88", NULL}, GRAY_, PG_("all"), PW_, END_};
 static const BpParam p_topng[] = {DPI_, GRAY_, PG_("all"), PW_, END_};
 static const BpParam p_totxt[] = {{"mark", BP_CHECK, "Mark the pages", "0", NULL}, PG_("all"), PW_, END_};
+static const BpParam p_epub[] = {{"layout", BP_SELECT, "Layout", "text", "text=Reflowable text;image=Each page as a picture (fixed layout)"}, {"dpi", BP_NUM, "Resolution of the pictures (dpi)", "150", NULL},
+  {"quality", BP_NUM, "Quality (1-100)", "85", NULL}, {"rtl", BP_CHECK, "Pages turn right to left", "0", NULL}, PW_, END_
+};
 static const BpParam p_table[] = {{"format", BP_SELECT, "File format", "xlsx", "xlsx=Excel (.xlsx);csv=CSV"}, PG_("all"), PW_, END_};
 static const BpParam p_images[] = {{"min", BP_NUM, "Skip pictures smaller than (px)", "16", NULL}, PW_, END_};
 static const BpParam p_compress[] = {{"level", BP_SELECT, "Compression", "mid", "low=Light (best quality);mid=Standard;high=Strong (smallest);none=Leave the images alone"}, {"maxpx", BP_NUM, "Longest side of images (px, 0 = automatic)", "0", NULL}, {"quality", BP_NUM, "JPEG quality (0 = automatic)", "0", NULL}, {"strip", BP_CHECK, "Remove the document information", "0", NULL}, PW_, END_};
@@ -6863,6 +7446,7 @@ const BpTool bp_tools[] = {
   {"pdf2bmp", F_, I("\uf1c5"), "PDF to BMP", "Every page as a BMP picture", BP_IN_PDF, 1, p_topng, t_pdf2img, NULL},
   {"pdf2txt", F_, I("\uf15c"), "PDF to text", "Extract the text", BP_IN_PDF, 1, p_totxt, t_pdf2txt, NULL},
   {"pdf2docx", F_, I("\uf1c2"), "PDF to Word", "The text as an editable docx (simplified)", BP_IN_PDF, 1, p_pw, t_pdf2docx, NULL},
+  {"pdf2epub", F_, I("\uf02d"), "PDF to EPUB", "An e-book: the text to reflow, or the pages as pictures", BP_IN_PDF, 1, p_epub, t_pdf2epub, NULL},
   {"pdf2xlsx", F_, I("\uf1c3"), "PDF to Excel / CSV", "Tables as rows and columns", BP_IN_PDF, 1, p_table, t_pdf2table, NULL},
   {"pdf2json", F_, I("\uf1c9"), "PDF to JSON", "Text with positions, and properties", BP_IN_PDF, 1, p_pw, t_pdf2json, NULL},
   {"images", F_, I("\uf302"), "Extract images", "Save the pictures inside a PDF", BP_IN_PDF, 1, p_images, t_extract_images, NULL},
@@ -7067,6 +7651,17 @@ BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password,
   BpStatus st;
   gboolean enc;
   bp_fonts_init();
+  if (need) *need = 0;
+  if (!cats_pdf_detect(data, size) && bp_is_epub(data, size)) { /* an e-book is opened as the PDF that epub2pdf makes of it */
+    BpFile in = {(char *)"book.epub", (unsigned char *)data, size};
+    BpJob j;
+    bp_job_init(&j, bp_tool_find("epub2pdf"), &in, 1);
+    BpDoc *d = NULL;
+    if (bp_job_run(&j) && j.nout) d = bp_doc_open(j.out[0].data, j.out[0].size, "", err, errn, NULL);
+    else if (err && errn) g_strlcpy(err, j.err, errn);
+    bp_job_free(&j);
+    return d;
+  }
   CatsPdf *pdf = bp_open(data, size, password, &st, &enc);
   if (need) *need = !pdf && st == BP_NEED_PASSWORD;
   if (!pdf) {

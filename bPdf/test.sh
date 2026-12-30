@@ -120,6 +120,16 @@ t json2pdf d.pdf d.json;         c d.pdf '"a"'
 t html2pdf e.pdf e.html;         c e.pdf 'Head & one' 'bold' 'li1' 'c2'
 t img2pdf i.pdf i.ppm s.svg;     c i.pdf 'pages=2 '
 t img2pdf i2.pdf paper=fit dpi=72 i.ppm; c i2.pdf '40x20'
+# Exercise clip-rule attribute cleanup after rasterization.
+cat >clip.svg <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
+  <defs><clipPath id="ring" clip-rule="evenodd">
+    <path d="M2 2H30V30H2Z M10 10H22V22H10Z"/>
+  </clipPath></defs>
+  <rect width="32" height="32" clip-path="url(#ring)"/>
+</svg>
+EOF
+t img2pdf clip.pdf clip.svg; c clip.pdf 'pages=1 '
 no img2pdf b.txt
 t merge m.pdf a.pdf b.pdf f.pdf; c m.pdf 'pages=8 ' 'outline=3' 'widgets=4'
 no merge a.pdf
@@ -198,7 +208,38 @@ z.writestr("O/c.opf",'<package><manifest><item id="a" href="t/1.xhtml"/><item id
 z.writestr("O/t/1.xhtml","<html><body><h1>第一章</h1><p>one</p></body></html>");z.writestr("O/t/2.xhtml",'<html><body><p>two</p><img src="../i/p.svg"/></body></html>');z.write("s.svg","O/i/p.svg");z.close()
 P
 t epub2pdf x.pdf b.epub;         c x.pdf 'pages=2 ' '第一章' 'two'
-no epub2pdf a.pdf; no office2pdf b.txt; no cbz2pdf b.txt
+python3 -I - <<'P'
+import zipfile
+z=zipfile.ZipFile("r.epub","w");z.writestr(zipfile.ZipInfo("mimetype"),"application/epub+zip")
+z.writestr("META-INF/container.xml",'<container><rootfiles><rootfile full-path="OEBPS/c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+z.writestr("OEBPS/c.opf",'<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>本の題 T</dc:title><dc:creator>著者 A</dc:creator><dc:language>ja</dc:language></metadata>'
+ '<manifest><item id="n" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="c" href="i/p.svg" properties="cover-image" media-type="image/svg+xml"/><item id="a" href="t/ch%201.xhtml" media-type="application/xhtml+xml"/><item id="b" href="t/2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>')
+z.writestr("OEBPS/nav.xhtml",'<html><body><nav epub:type="landmarks"><ol><li><a href="t/2.xhtml">no</a></li></ol></nav><nav epub:type="toc"><ol><li><a href="t/ch%201.xhtml">第一章</a><ol><li><a href="t/ch%201.xhtml#s2">一の二</a></li></ol></li><li><span>第二部</span><ol><li><a href="t/2.xhtml">第二章</a></li></ol></li></ol></nav></body></html>')
+z.writestr("OEBPS/t/ch 1.xhtml",'<html><body><h1><ruby>吾輩<rp>(</rp><rt>わがはい</rt><rp>)</rp></ruby>は猫</h1>'+''.join('<p>段落 %d の文章です。</p>'%i for i in range(80))+'<h2 id="s2">一の二</h2><p>節</p></body></html>')
+z.writestr("OEBPS/t/2.xhtml",'<html><body><h1>第二章</h1><p>おわり</p></body></html>');z.write("s.svg","OEBPS/i/p.svg");z.close()
+z=zipfile.ZipFile("drm.epub","w");s=zipfile.ZipFile("r.epub")
+for i in s.infolist(): z.writestr(i,s.read(i))
+z.writestr("META-INF/encryption.xml",'<encryption><EncryptedData><EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/></EncryptedData></encryption>');z.close()
+P
+t epub2pdf er.pdf r.epub;        c er.pdf 'title=本の題 T' 'outline=4' '吾輩は猫'
+t info x.txt er.pdf;             g x.txt 'Title: 本の題 T' 'Author: 著者 A' 'Bookmarks: 4' 'Images: 1'
+t toc x.pdf shift=0 er.pdf;      t pdf2txt x.txt pages=1 x.pdf; g x.txt '第一章 2' '一の二 [3-9]' '第二部 ([0-9]+)' '第二章 [3-9]'
+t pdf2txt x.txt er.pdf;          g x.txt '吾輩は猫'; grep -q 'わがはい' x.txt && fail "epub2pdf: the reading of ruby is in the text"
+no epub2pdf drm.epub
+# e is an EPUB: mimetype first and stored, every item of the manifest there
+ok_epub() { n=$((n + 1)); python3 -I - "$1" "$2" <<'P' || fail "pdf2epub: $1 is not a good EPUB"
+import sys,zipfile,re
+z=zipfile.ZipFile(sys.argv[1]);i=z.infolist();assert i[0].filename=="mimetype" and i[0].compress_type==0 and z.read("mimetype")==b"application/epub+zip"
+o=z.read("OEBPS/content.opf").decode();assert z.testzip() is None and 'properties="nav"' in o
+for h in re.findall(r'href="([^"]+)"',o): assert "OEBPS/"+h in z.namelist(),h
+assert len(re.findall(r'<itemref ',o))==int(sys.argv[2])
+P
+}
+t pdf2epub x.epub a.pdf;         ok_epub x.epub 1; t epub2pdf x.pdf x.epub; c x.pdf '見出し Alpha' 'りんご'; t pdf2txt x.txt x.pdf; g x.txt '見出し Alpha' 'りんご'
+python3 -I -c 'import zipfile;n=zipfile.ZipFile("x.epub").read("OEBPS/nav.xhtml").decode();assert "見出し Alpha" in n' || fail "pdf2epub: headings are not in the contents"
+t pdf2epub x.epub layout=image dpi=40 rtl=1 f.pdf; ok_epub x.epub 2; python3 -I -c 'import zipfile;z=zipfile.ZipFile("x.epub");o=z.read("OEBPS/content.opf").decode();assert "pre-paginated" in o and "rtl" in o and len([f for f in z.namelist() if f.endswith(".jpg")])==2' || fail "pdf2epub: pictures"
+t rasterize sc.pdf dpi=40 a.pdf; t pdf2epub x.epub sc.pdf; g log 'No text found'; ok_epub x.epub 1
+no epub2pdf a.pdf; no office2pdf b.txt; no cbz2pdf b.txt; no pdf2epub b.txt
 t compress x.pdf b.pdf;          c x.pdf 'pages=5 '
 t page-size x.pdf paper=a5 b.pdf; c x.pdf '420x595'
 t repair x.pdf f.pdf;            c x.pdf 'pages=2 ' 'widgets=4'; g log 'Rebuilt'

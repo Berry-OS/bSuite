@@ -5,7 +5,7 @@
 A PDF toolbox, viewer and editor. Written in nothing but C and [luna-ui](../luna-ui), it runs on macOS / Windows / Linux / iOS / Android and in the browser (WebAssembly).
 All processing happens on your device. There is no networking code, and the web version also blocks outgoing requests with a CSP.
 
-- **67 tools**: merge, split, reorder, N-up, booklet, page numbers, watermark, stamp, redaction, form filling, conversion to and from images / text / Markdown and more, compression, repair, AES-256 encryption and so on. `build/bpdf-cli list` shows them all
+- **68 tools**: merge, split, reorder, N-up, booklet, page numbers, watermark, stamp, redaction, form filling, conversion to and from images / text / Markdown / EPUB and more, compression, repair, AES-256 encryption and so on. `build/bpdf-cli list` shows them all
 - **Editor**: viewing, search, copying text, highlights, shapes, pen, text, images / signatures; rotate, move, duplicate and delete pages; undo
 - **Workflows**: chain tools and run them in one go. The steps can be saved as text (passwords are not saved)
 - Japanese / English, light / dark, phone-width layout and touch
@@ -15,6 +15,12 @@ All processing happens on your device. There is no networking code, and the web 
 Open a PDF in the editor and click a pale purple field with the hand tool. Type in place, then press Enter or click outside the field to confirm. In multi-line fields, Enter starts a new line and Ctrl+Enter (⌘+Enter on a Mac) confirms. Esc discards the change. Tab and Shift+Tab move between the text and choice fields on the same page. Click to set checkboxes, radio buttons and choices. Save writes what you entered into the PDF. The pale purple markers are not saved.
 
 This works with AcroForm text fields, checkboxes, radio buttons and single-choice fields. For PDFs without form fields, such as scanned forms, use “Add text”.
+
+## EPUB
+
+- **EPUB to PDF**: the parts of an EPUB 2 / 3 in reading order, the table of contents (nav / NCX) as bookmarks, and the title, author and language as document information. Covers, ruby (the readings are left out of the text) and file names with `%20` and the like work
+- **PDF to EPUB**: reflowable text split into paragraphs and headings, or each page as a picture in a fixed layout (also right to left). The contents come from the bookmarks, or from large headings when there are none. A PDF without text becomes pictures by itself
+- An EPUB opened in the editor is converted to a PDF and shown; saving writes a PDF
 
 ## Build
 
@@ -54,6 +60,7 @@ bpdf workflow -o outdir steps.txt *.pdf     # one tool per line: compress / encr
 ## What it cannot do
 
 OCR, PDF/A conversion, turning text into outlines, creating new forms, linearization, HEIC / WebP / DjVu / XPS / MOBI / RTF.
+The style sheets and vertical writing of EPUBs are not reproduced. EPUBs protected by DRM cannot be read.
 Conversion to and from Office formats focuses on text and tables and does not reproduce the layout. JPEG 2000 / JBIG2 / CCITT images cannot be displayed.
 
 ## License

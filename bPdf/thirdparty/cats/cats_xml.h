@@ -36,8 +36,7 @@ typedef struct xmlDoc {
 static inline void xmlFree(void *p) { free(p); }
 static inline int xmlStrEqual(const xmlChar *a, const xmlChar *b)
 {
-  if (a == b) return 1;
-  if (!a || !b) return 0;
+  if (!a || !b) return a == b;
   return !strcmp((const char *)a, (const char *)b);
 }
 

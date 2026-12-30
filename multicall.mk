@@ -95,7 +95,7 @@ clean-bsuite:
 
 VERSION ?= $(shell TZ=Asia/Tokyo date +%Y%m%d)
 DIST := bsuite-$(VERSION)
-DISTFILES := README.md Makefile multicall.mk bsuite.c bsuite.spec _make-release.sh install.sh common platform pack_web.py pack_suite.py $(foreach app,$(APPS),$(wildcard $(app)/*.c $(app)/*.h $(app)/*.md $(app)/*.html $(app)/*.sh $(app)/*.py) $(app)/Makefile) bPdf/thirdparty bDesign/data luna-ui
+DISTFILES := README.md Makefile multicall.mk bsuite.c $(LANG_CSV) bsuite.spec _make-release.sh install.sh common platform pack_web.py pack_suite.py $(foreach app,$(APPS),$(wildcard $(app)/*.c $(app)/*.h $(app)/*.md $(app)/*.html $(app)/*.sh $(app)/*.py) $(app)/Makefile) bPdf/thirdparty bDesign/data luna-ui
 
 .PHONY: dist-src rpm srpm
 dist-src:
@@ -108,3 +108,12 @@ rpm srpm: dist-src
 	rpmbuild $(if $(filter rpm,$@),-bb,-bs) --define "_topdir $$top" --define "_sourcedir $(CURDIR)" \
 	  --define "build_date $(VERSION)" bsuite.spec; \
 	cp $(if $(filter rpm,$@),"$$top"/RPMS/*/*.rpm,"$$top"/SRPMS/*.rpm) .
+
+# Embeddable multicall entry point, with the same editor objects as bsuite.
+.PHONY: libbsuite
+libbsuite: $(OUT)/libbsuite.a
+$(OUT)/dispatch.o: bsuite.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -DBSUITE_LIBRARY -c $< -o $@
+$(OUT)/libbsuite.a: $(OUT)/dispatch.o $(UNITS:%=$(OUT)/%.o)
+	$(AR) rcs $@ $^

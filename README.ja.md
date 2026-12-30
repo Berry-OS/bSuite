@@ -160,3 +160,11 @@ python3 -m venv "$HOME/.local/share/bsuite-mcp"
 | `cad_format` | `.bcad` の書き方（`cad_create` の前にクライアントが読みます） |
 
 `convert` は b3D、bCad、bDesign、bIllust、bPhoto、bPre、bSheet、bWord に対応します。入力は `--root` からの相対パスで指定します。出力は直下に新規作成し、同名ファイルがあれば中止します。各アプリは起動したユーザーの権限で動くため、信頼できる文書だけを置いたフォルダーを指定してください。
+
+### Linuxでほかのプログラムに組み込む
+
+`make -j4 libbsuite` で `build/bsuite/libbsuite.a` を作れます。
+`bsuite.h` をインクルードし、アーカイブの後に `-lglfw -lGL -lm -pthread -ldl` を指定してリンクします。
+`bsuite_has_app(name)` で対応を確認し、`argv[0]` にアプリ名を渡して
+`bsuite_main(argc, argv)` を呼びます。各エディターはプロセスごとに1回だけ起動します。
+複数ウィンドウを開く場合は、スレッドや画面の初期化前にforkし、子で呼び出してください。
