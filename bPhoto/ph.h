@@ -365,6 +365,8 @@ int text_hit(const Text *t, float x, float y);                                  
 
 /* ── files ──────────────────────────────────────────────────────────── */
 unsigned char *file_read(const char *path, size_t *n);
+unsigned char *file_map(const char *path, size_t *n);
+void file_unmap(unsigned char *p, size_t n);
 int file_write(const char *path, const void *p, size_t n);
 void file_remove(const char *path);
 const char *path_ext(const char *p);

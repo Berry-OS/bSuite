@@ -2,30 +2,32 @@ OBJCOPY ?= objcopy
 CFLAGS ?= -Os
 # The engines compute; only the windows are built for size.
 ENGINE_CFLAGS ?= -O2
-OUT := build/bsuite
+OUT ?= build/bsuite
+# Compression, pictures and fonts: one copy for all apps, which only see its declarations (BSUITE_SHARED).
+LIB := $(OUT)/common/lib.o
 BSUITE := bsuite
 GLFW_CFLAGS ?= $(shell pkg-config --cflags glfw3)
 GLFW_LIBS ?= $(shell pkg-config --libs glfw3)
 # scene.c has the engine of bCad in it, so these two are linked as one and share it.
 SOURCES := $(filter-out %/test.c bCad/cad.c,$(foreach app,$(APPS),$(wildcard $(app)/*.c)))
-OBJECTS := $(patsubst %.c,$(OUT)/%.o,$(SOURCES)) $(OUT)/bsuite.o
+OBJECTS := $(patsubst %.c,$(OUT)/%.o,$(SOURCES)) $(OUT)/bsuite.o $(LIB)
 # One table for all apps; luna-ui is in here only once.
 LANG_CSV := $(wildcard $(APPS:%=%/lang.csv))
 LANG_OUT := $(OUT)/lang.h
 include luna-ui/lang/lang.mk
 $(OBJECTS): $(LANG_HEADER)
-SUITE_FLAGS = -std=gnu11 $(LANG_FLAGS) -Iluna-ui -IbPdf/thirdparty $(GLFW_CFLAGS) -ffunction-sections -fdata-sections
+SUITE_FLAGS = -std=gnu11 $(LANG_FLAGS) -Iluna-ui -IbPdf/thirdparty $(GLFW_CFLAGS) -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables
 # bSheet accesses the glyph atlas directly, so its translation unit owns Luna UI.
-$(OUT)/bSheet/main.o: UI_FLAGS := -DLUNA_UI_EXPORT_INTERNALS -DLUNA_UI_NANOSVG
+$(OUT)/bSheet/main.o: UI_FLAGS := -DLUNA_UI_EXPORT_INTERNALS -DLUNA_UI_NANOSVG -DSTBTT_STATIC -DSTB_IMAGE_STATIC -DSTB_IMAGE_WRITE_STATIC
 UI_FLAGS := -DLUNA_UI_SHARED_CLIENT
 $(OUT)/bCad/bcad.o: UI_FLAGS += -Dluna_app_config=bCad_config
-ENGINES := b3D/scene bDesign/bd_core bIllust/doc bIllust/draw bIllust/file bPdf/bpdf_core bPhoto/photo bPre/pre bSheet/sheet bWord/word
+ENGINES := common/lib b3D/scene bDesign/bd_core bEpub/book bIllust/doc bIllust/draw bIllust/file bPdf/bpdf_core bPhoto/photo bPre/pre bSheet/sheet bWord/word
 $(ENGINES:%=$(OUT)/%.o): OPT_FLAGS := $(ENGINE_CFLAGS)
 $(OUT)/%.o: %.c multicall.mk
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(OPT_FLAGS) $(SUITE_FLAGS) $(if $(filter bsuite.c,$<),,$(UI_FLAGS) -DLUNA_UI_TEXT_CAP=4096 -Dmain=$(firstword $(subst /, ,$<))_main) -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(OPT_FLAGS) $(SUITE_FLAGS) $(if $(filter bsuite.c,$<),,$(UI_FLAGS) -DBSUITE_SHARED -DLUNA_UI_TEXT_CAP=4096 -Dmain=$(firstword $(subst /, ,$<))_main) -MMD -MP -c $< -o $@
 UNITS := $(filter-out bCad,$(APPS))
-$(BSUITE): $(OUT)/bsuite.o $(UNITS:%=$(OUT)/%.o)
+$(BSUITE): $(OUT)/bsuite.o $(LIB) $(UNITS:%=$(OUT)/%.o)
 	$(CC) $(LDFLAGS) -Wl,--gc-sections -o $@ $^ $(GLFW_LIBS) -lGL -lm -pthread -ldl
 -include $(OBJECTS:.o=.d)
 
@@ -83,10 +85,11 @@ check-desktop:
 	  grep -Fq 'application/x-bsuite-bcad:*.bcad' "$$root/mime/globs2"; \
 	  grep -Fq 'application/x-bsuite-b3d:*.b3d' "$$root/mime/globs2"; \
 	  grep -Fq 'image/x-bsuite-bphoto:*.bph' "$$root/mime/globs2"; \
-	  for type in model/x-vrm:vrm application/x-vroid:vroid model/x-fbx:fbx model/obj:obj model/x-ply:ply model/x-off:off model/vnd.collada+xml:dae model/step:step model/x-brep:brep application/x-extension-fcstd:fcstd; do \
-	    grep -Fq "$${type%:*}:*.$${type#*:}" "$$root/mime/globs2"; \
-	    grep "^$${type%:*}=" "$$root/applications/mimeinfo.cache" | grep -Fq b3d.desktop; \
-	  done
+	  while read -r app type ext; do \
+	    grep -Fhq "$$type:*.$$ext" "$$root/mime/globs2" /usr/share/mime/globs2 && \
+	    grep "^$$type=" "$$root/applications/mimeinfo.cache" | grep -Fq "$$app.desktop" || \
+	      { echo "$$app does not open .$$ext ($$type)" >&2; exit 1; }; \
+	  done < platform/linux/associations.txt
 
 clean: clean-bsuite
 clean-bsuite:
@@ -115,5 +118,5 @@ libbsuite: $(OUT)/libbsuite.a
 $(OUT)/dispatch.o: bsuite.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -DBSUITE_LIBRARY -c $< -o $@
-$(OUT)/libbsuite.a: $(OUT)/dispatch.o $(UNITS:%=$(OUT)/%.o)
+$(OUT)/libbsuite.a: $(OUT)/dispatch.o $(LIB) $(UNITS:%=$(OUT)/%.o)
 	$(AR) rcs $@ $^

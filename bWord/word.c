@@ -10,10 +10,6 @@
 #endif
 #include "word.h"
 #include "../common/tr.h"
-static const char *as_written(const char *s) {
-  return s;
-}
-const char *(*text_tr)(const char *) = as_written;
 #include <errno.h>
 #include <math.h>
 #include <stdarg.h>
@@ -2254,17 +2250,7 @@ void ed_toc(Doc *d) {
 /* ════════════════════════════════════════════════════════════════════
  * Layout: fonts, line breaking with Japanese rules, pagination, tables, footnotes, hit testing
  * ════════════════════════════════════════════════════════════════════ */
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#endif
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+#include "../common/stb.h"
 
 /* ── font files ────────────────────────────────────────────────────── */
 struct Face {
@@ -4092,33 +4078,11 @@ void expand_tokens(const Doc *d, const char *s, int page, int pages, char *out, 
 /* ════════════════════════════════════════════════════════════════════
  * Files.  Input is untrusted: every reader is bounded.
  * ════════════════════════════════════════════════════════════════════ */
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#endif
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_HDR
-#define STBI_NO_LINEAR
-#define STBI_NO_PSD
-#define STBI_NO_PIC
-#define STBI_NO_PNM
-#define STBI_NO_TGA
-#define STBI_MAX_DIMENSIONS 16384
-#include "stb_image.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../common/deflate.h"
-#include "stb_image_write.h"
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+#include "../common/image.h"
 
 unsigned char *img_rgba(const unsigned char *data, int len, int *w, int *h) {
   int c;
-  if (!stbi_info_from_memory(data, len, w, h, &c) || (double)*w * *h > 60e6) return NULL;
+  if (len < 0 || !picture_size(data, (size_t)len, w, h)) return NULL;
   return stbi_load_from_memory(data, len, w, h, &c, 4);
 }
 int zlib_pack(const void *p, size_t n, Buf *out) {
@@ -11894,6 +11858,12 @@ typedef struct {
   float ph;
   Doc *d;
   int page;
+  struct PPack {             /* pages packed on helper threads (in -> out) while the next ones are drawn */
+    BsThread t;
+    Buf in, out;
+    int id, ok;
+  } zq[8];
+  int zh, zn, znt;           /* the oldest, how many, how many at most */
 } Pdf;
 
 static int obj_new(Pdf *p) {
@@ -11901,9 +11871,14 @@ static int obj_new(Pdf *p) {
   p->off[++p->nobj] = 0;
   return p->nobj;
 }
-static void obj_begin(Pdf *p, int id) {
+static void pdf_pending(Pdf *p);
+static void obj_head(Pdf *p, int id) {
   p->off[id] = p->o->n;
   buf_fmt(p->o, "%d 0 obj\n", id);
+}
+static void obj_begin(Pdf *p, int id) {
+  if (p->zn) pdf_pending(p);                                 /* objects keep their order */
+  obj_head(p, id);
 }
 static void obj_stream(Pdf *p, int id, const char *dict, const void *data, size_t n, int pack) {
   Buf z = {0};
@@ -11913,6 +11888,41 @@ static void obj_stream(Pdf *p, int id, const char *dict, const void *data, size_
   buf_add(p->o, pack ? z.p : data, pack ? z.n : n);
   buf_str(p->o, "\nendstream\nendobj\n");
   free(z.p);
+}
+static void pdf_pack(void *a) {
+  struct PPack *q = a;
+  q->out.n = 0;
+  q->ok = zlib_pack(q->in.p, q->in.n, &q->out);
+}
+/* The oldest page that is being packed: written now. */
+static void pdf_pending_one(Pdf *p) {
+  struct PPack *q = &p->zq[p->zh];
+  p->zh = (p->zh + 1) % p->znt;
+  p->zn--;
+  bs_thread_join(&q->t);
+  obj_head(p, q->id);
+  buf_fmt(p->o, "<<%s/Length %zu>>\nstream\n", q->ok ? "/Filter/FlateDecode" : "", q->ok ? q->out.n : q->in.n);
+  buf_add(p->o, q->ok ? q->out.p : q->in.p, q->ok ? q->out.n : q->in.n);
+  buf_str(p->o, "\nendstream\nendobj\n");
+}
+/* The pages that are being packed: written now, in order. */
+static void pdf_pending(Pdf *p) {
+  while (p->zn) pdf_pending_one(p);
+}
+/* obj_stream of the page in p->c, packed on a helper thread; p->c is empty again for the next page. */
+static void pdf_page_stream(Pdf *p, int id) {
+  struct PPack *q;
+  Buf t;
+  if (!p->znt) p->znt = bs_thread_count();
+  if (p->zn == p->znt) pdf_pending_one(p);
+  q = &p->zq[(p->zh + p->zn) % p->znt];
+  t = q->in;
+  q->in = p->c;
+  p->c = t;
+  p->c.n = 0;
+  q->id = id;
+  p->zn++;
+  bs_thread_start(&q->t, pdf_pack, q);
 }
 static int glyph_code(Pdf *p, const GRef *g, uint32_t cp) {   /* font * 256 + code */
   uint32_t h;
@@ -11970,36 +11980,20 @@ static void put_str(Pdf *p, const char *s, const CharFmt *f, float pt, float x, 
   buf_str(&p->c, "ET\n");
 }
 static int img_obj(Pdf *p, Image *im) {
-  int i, w, h, n, id, m = 0, alpha = 0;
+  int i, w, h, n, id, m = 0;
   char dict[256];
-  unsigned char *px, *rgb, *a;
-  const unsigned char *s = im->data;
+  uint8_t *px, *a;
+  PdfPic q;
   for (i = 0; i < p->nim; i++) if (p->im[i].src == im->src) return p->im[i].obj;
   id = obj_new(p);
   p->im = xrealloc(p->im, sizeof *p->im * (size_t)(p->nim + 1));
   p->im[p->nim++] = (PImg) {
     im->src, id
   };
-  if (!strcmp(im->ext, "jpg")) {                     /* baseline and progressive JPEG go in as they are */
-    int comps = 0;
-    for (i = 2; i + 9 < im->len && s[i] == 0xFF;) {
-      int k = s[i + 1];
-      if (k == 0xFF) {
-        i++;
-        continue;
-      }
-      if (k >= 0xC0 && k <= 0xC2) {
-        comps = s[i + 9];
-        break;
-      }
-      if (k == 0xDA) break;
-      i += 2 + (s[i + 2] << 8 | s[i + 3]);
-    }
-    if (comps == 1 || comps == 3) {
-      snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/%s/Filter/DCTDecode", im->pw, im->ph, comps == 1 ? "DeviceGray" : "DeviceRGB");
-      obj_stream(p, id, dict, s, (size_t)im->len, 0);
-      return id;
-    }
+  if (pdf_pic(im->data, (size_t)im->len, &q)) {              /* goes in as it is */
+    obj_stream(p, id, q.dict, q.p, q.n, 0);
+    free(q.own);
+    return id;
   }
   px = img_rgba(im->data, im->len, &w, &h);
   if (!px) {
@@ -12007,25 +12001,16 @@ static int img_obj(Pdf *p, Image *im) {
     buf_str(p->o, "null\nendobj\n");
     return id;
   }
-  n = w * h;
-  rgb = xrealloc(NULL, (size_t)n * 3);
-  a = xrealloc(NULL, (size_t)n);
-  for (i = 0; i < n; i++) {
-    memcpy(rgb + i * 3, px + i * 4, 3);
-    a[i] = px[i * 4 + 3];
-    if (a[i] != 255) alpha = 1;
-  }
-  if (alpha) {
+  if ((a = rgba_split(px, (size_t)w * (size_t)h))) {
     m = obj_new(p);
     snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceGray", w, h);
-    obj_stream(p, m, dict, a, (size_t)n, 1);
+    obj_stream(p, m, dict, a, (size_t)w * (size_t)h, 1);
+    free(a);
   }
   n = snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceRGB", w, h);
   if (m) snprintf(dict + n, sizeof dict - (size_t)n, "/SMask %d 0 R", m);
-  obj_stream(p, id, dict, rgb, (size_t)w * (size_t)h * 3, 1);
+  obj_stream(p, id, dict, px, (size_t)w * (size_t)h * 3, 1);
   free(px);
-  free(rgb);
-  free(a);
   return id;
 }
 static void draw_line(Pdf *p, const Para *q, const PLine *l, float x, float y, const char *label) {
@@ -12256,8 +12241,9 @@ void pdf_write(Doc *d, Buf *o) {
     hf(&p, L, 1, pg);
     cont[pg] = obj_new(&p);
     pobj[pg] = obj_new(&p);
-    obj_stream(&p, cont[pg], "", p.c.p, p.c.n, 1);
+    pdf_page_stream(&p, cont[pg]);
   }
+  pdf_pending(&p);
   for (pg = 0; pg < L->npages; pg++) {
     obj_begin(&p, pobj[pg]);
     buf_fmt(o, "<</Type/Page/Parent %d 0 R/MediaBox[0 0 %.2f %.2f]/Resources %d 0 R/Contents %d 0 R/Annots[", pages, L->pw, L->ph, res, cont[pg]);
@@ -12360,6 +12346,10 @@ void pdf_write(Doc *d, Buf *o) {
   free(p.lk);
   free(p.hash);
   free(p.c.p);
+  for (i = 0; i < 8; i++) {
+    free(p.zq[i].in.p);
+    free(p.zq[i].out.p);
+  }
   free(t.p);
   free(cont);
   free(pobj);

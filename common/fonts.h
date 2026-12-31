@@ -396,7 +396,21 @@ GRef font_glyph(int font, int b, int i, uint32_t cp) {
 }
 /* The pair adjustment of two letters of the same font, in em. */
 float font_kern(const GRef *a, const GRef *b) {
-  return a->face && a->face == b->face ? (float)stbtt_GetGlyphKernAdvance(&a->face->f, a->glyph, b->glyph) * a->face->em : 0;
+  static struct {
+    const void *face;
+    int a, b;
+    float v;
+  } seen[4096];                                      /* the tables are searched for each pair; text has few pairs */
+  uint32_t h;
+  if (!a->face || a->face != b->face) return 0;
+  h = ((uint32_t)a->glyph * 2654435761u ^ (uint32_t)b->glyph * 40503u ^ (uint32_t)((uintptr_t)a->face >> 4)) & 4095;
+  if (seen[h].face != a->face || seen[h].a != a->glyph || seen[h].b != b->glyph) {
+    seen[h].face = a->face;
+    seen[h].a = a->glyph;
+    seen[h].b = b->glyph;
+    seen[h].v = (float)stbtt_GetGlyphKernAdvance(&a->face->f, a->glyph, b->glyph) * a->face->em;
+  }
+  return seen[h].v;
 }
 #ifdef WORD_METRICS
 /* The space between a letter of the font and a Japanese one after it, in em. */
@@ -422,6 +436,14 @@ void font_metrics(int font, int b, int i, float *asc, float *height) {
 }
 
 #ifdef WORD_METRICS
+static int be16(const unsigned char *p) {
+  return p[0] << 8 | p[1];
+}
+static const unsigned char *face_os2(const stbtt_fontinfo *f) {             /* the OS/2 table, or NULL */
+  const unsigned char *d = f->data + f->fontstart, *t = d + 12;
+  for (int i = be16(d + 4); i--; t += 16) if (!memcmp(t, "OS/2", 4)) return f->data + ((size_t)be16(t + 8) << 16 | (size_t)be16(t + 10));
+  return NULL;
+}
 /* What Word makes of a font: the ascent and the pitch of a line, in em. Documents keep their line breaks and pages
  * when the font itself is missing, so the common ones are listed. Returns 1 for a CJK font. */
 static int word_metrics(int font, int b, int i, float *asc, float *pitch) {
@@ -468,14 +490,13 @@ static int word_metrics(int font, int b, int i, float *asc, float *pitch) {
     if (f) {
       int a, d, gap;
       float s = f->em;
-      unsigned os2 = stbtt__find_table(f->f.data, (stbtt_uint32)f->f.fontstart, "OS/2");
-      const unsigned char *o = f->f.data + os2;
+      const unsigned char *o = face_os2(&f->f);
       stbtt_GetFontVMetrics(&f->f, &a, &d, &gap);
       int h = a - d, east = 0;
-      if (os2) {
-        int wa = ttUSHORT((stbtt_uint8 *)o + 74), wd = ttUSHORT((stbtt_uint8 *)o + 76);
-        east = ttUSHORT((stbtt_uint8 *)o) > 0 && (ttULONG((stbtt_uint8 *)o + 78) & 0x3E0000);     /* made for a CJK code page */
-        if (ttUSHORT((stbtt_uint8 *)o + 62) & 128) stbtt_GetFontVMetricsOS2(&f->f, &a, &d, &gap);
+      if (o) {
+        int wa = be16(o + 74), wd = be16(o + 76);
+        east = be16(o) > 0 && (be16(o + 78) & 0x3E);     /* made for a CJK code page */
+        if (be16(o + 62) & 128) stbtt_GetFontVMetricsOS2(&f->f, &a, &d, &gap);
         else if (wa + wd > 0) {
           gap -= wa + wd - h;
           a = wa;

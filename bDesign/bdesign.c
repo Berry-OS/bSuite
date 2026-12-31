@@ -7015,10 +7015,11 @@ LunaAppConfig luna_app_config(void) {
     U.ed = bd_ed_new();
   }
   start_dir();
-  uint8_t *r = bd_read_resource("data/NotoSansJP-Regular.ttf", &nr), *b = bd_read_resource("data/NotoSansJP-Bold.ttf", &nb);
-  if (r) luna_set_ui_fonts(r, (long)nr, b, (long)nb);
-  free(r);
-  free(b);
+  int mr, mb;
+  uint8_t *r = bd_map_resource("data/NotoSansJP-Regular.ttf", &nr, &mr), *b = bd_map_resource("data/NotoSansJP-Bold.ttf", &nb, &mb);
+  if (r) luna_set_ui_fonts(r, (long)nr, b, (long)nb);                    /* Luna UI keeps copies */
+  bd_unmap_resource(r, nr, mr);
+  bd_unmap_resource(b, nb, mb);
   U.ed->ui = ui_action;
   U.ed->set_clipboard = clip_put;
   U.ed->get_clipboard = clip_take;

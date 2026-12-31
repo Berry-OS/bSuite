@@ -52,7 +52,7 @@ linux: $(B)/linux/bcad
 $(B)/linux/bcad: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm -pthread
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -123,7 +123,7 @@ run-%: $(B)/unit
 	@$(B)/unit $(basename $*) $(B)/test $(patsubst .%,%,$(suffix $*))
 $(B)/unit: test.c $(ENG) cad.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
-	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -Wno-format-truncation -fsanitize=address,undefined test.c $(ENG) -o $@ -lm
+	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -Wno-format-truncation -fsanitize=address,undefined test.c $(ENG) -o $@ -lm -pthread
 
 clean:
 	rm -rf $(B)

@@ -342,170 +342,7 @@ static void cam_orbit(double dx, double dy) {
 }
 
 /* ── OpenGL: flat things in the window ─────────────────────────────── */
-typedef struct {
-  float x, y, u, v;
-  unsigned char c[4];
-  float m;                                                   /* 0 solid, 1 line (u: distance, v: half width), 2 picture, 3 letters */
-} Vtx;
-static Vtx *g_v;
-static int g_nv, g_cv, g_fw, g_fh, g_ures, g_utex;
-static unsigned g_prog, g_vao, g_vbo, g_ttex, g_curtex;
-#ifndef GL_STREAM_DRAW
-#define GL_STREAM_DRAW 0x88E0
-#endif
-#ifndef GL_STATIC_DRAW
-#define GL_STATIC_DRAW 0x88E4
-#endif
-#ifndef GL_DEPTH_TEST
-#define GL_DEPTH_TEST 0x0B71
-#endif
-static struct {
-  void (*GenRenderbuffers)(int, unsigned *);
-  void (*BindRenderbuffer)(unsigned, unsigned);
-  void (*RenderbufferStorageMultisample)(unsigned, int, unsigned, int, int);
-  void (*FramebufferRenderbuffer)(unsigned, unsigned, unsigned, unsigned);
-  void (*BlitFramebuffer)(int, int, int, int, int, int, int, int, unsigned, unsigned);
-  void (*DepthFunc)(unsigned);
-  void (*DepthMask)(unsigned char);
-  void (*UniformMatrix4fv)(int, int, unsigned char, const float *);
-  void (*GetIntegerv)(unsigned, int *);
-  void (*DeleteVertexArrays)(int, const unsigned *);
-  int ok;
-} G;
-static unsigned g_mprog, g_lprog, g_ms, g_rs, g_rbc, g_rbd, g_rtex, g_dvao, g_dvbo, g_lvao, g_lvbo;
-static int g_rw, g_rh, g_um[8], g_ul[4];
-static void flush(void) {
-  if (!g_nv) return;
-  luna_glUseProgram(g_prog);
-  luna_glUniform2f(g_ures, (float)g_fw, (float)g_fh);
-  glUniform1i_(g_utex, 0);
-  if (glActiveTexture_) glActiveTexture_(GL_TEXTURE0);
-  luna_p_glBindTexture(GL_TEXTURE_2D, g_curtex ? g_curtex : g_ttex);
-  luna_glBindVertexArray(g_vao);
-  luna_glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-  luna_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(Vtx) * g_nv, g_v, GL_STREAM_DRAW);
-  luna_p_glEnable(GL_BLEND);
-  luna_p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-  luna_p_glDrawArrays(GL_TRIANGLES, 0, g_nv);
-  luna_glBindVertexArray(0);
-  g_nv = 0;
-}
-static Vtx *vtx(int n) {
-  if (g_nv + n > g_cv) g_v = xrealloc(g_v, sizeof *g_v * (size_t)(g_cv = (g_nv + n) * 2));
-  g_nv += n;
-  return g_v + g_nv - n;
-}
-#define RGBA(c, a) { (unsigned char)((c) >> 16), (unsigned char)((c) >> 8), (unsigned char)(c), (unsigned char)((a) * 255 + .5f) }
-static void tri2(V2 a, V2 b, V2 c, uint32_t col, float al) {
-  Vtx *v = vtx(3);
-  V2 p[3];
-  int i;
-  p[0] = a, p[1] = b, p[2] = c;
-  for (i = 0; i < 3; i++) v[i] = (Vtx) { (float)p[i].x * g_px, (float)p[i].y * g_px, 0, 0, RGBA(col, al), 0 };
-}
-static void rect(double x, double y, double w, double h, uint32_t c, float a) {
-  tri2(v2(x, y), v2(x + w, y), v2(x + w, y + h), c, a);
-  tri2(v2(x, y), v2(x + w, y + h), v2(x, y + h), c, a);
-}
-static void ln(V2 a, V2 b, double w, uint32_t c, float al) { /* logical coordinates; antialiased */
-  static const int k[6][2] = { {0,-1}, {1,-1}, {1,1}, {0,-1}, {1,1}, {0,1} };
-  double dx = (b.x - a.x) * g_px, dy = (b.y - a.y) * g_px, l = hypot(dx, dy), r = w * g_px / 2 + 1;
-  Vtx *v;
-  int i;
-  if (l < 1e-6) return;
-  dx /= l, dy /= l;
-  v = vtx(6);
-  for (i = 0; i < 6; i++) {
-    V2 p = k[i][0] ? b : a;
-    v[i] = (Vtx) { (float)(p.x * g_px - dy * r * k[i][1]), (float)(p.y * g_px + dx * r * k[i][1]), (float)(r * k[i][1]), (float)(w * g_px / 2), RGBA(c, al), 1 };
-  }
-}
-static void dash(V2 a, V2 b, double w, uint32_t c, float al) {
-  double l = hypot(b.x - a.x, b.y - a.y), t;
-  if (l > 6000) return;
-  for (t = 0; t < l; t += 9) {
-    double u = fmin(t + 5, l);
-    ln(v2(a.x + (b.x - a.x) * t / l, a.y + (b.y - a.y) * t / l), v2(a.x + (b.x - a.x) * u / l, a.y + (b.y - a.y) * u / l), w, c, al);
-  }
-}
-static void disc(V2 c, double r, uint32_t col, float a) {
-  int i, n = 20;
-  for (i = 0; i < n; i++) {
-    double u = 2 * M_PI * i / n, v = 2 * M_PI * (i + 1) / n;
-    V2 p = v2(c.x + r * cos(u), c.y + r * sin(u)), q = v2(c.x + r * cos(v), c.y + r * sin(v));
-    tri2(c, p, q, col, a);
-    ln(p, q, 1, col, a);
-  }
-}
-static void ring2(V2 c, double r, double w, uint32_t col, float a) {
-  int i, n = 28;
-  for (i = 0; i < n; i++) ln(v2(c.x + r * cos(2 * M_PI * i / n), c.y + r * sin(2 * M_PI * i / n)), v2(c.x + r * cos(2 * M_PI * (i + 1) / n), c.y + r * sin(2 * M_PI * (i + 1) / n)), w, col, a);
-}
-#define ATLAS 512
-static struct { int cp, x, y, w, h, ox, oy; float adv; } g_gl[220];
-static int g_ngl, g_ax, g_ay, g_ah, g_apx;
-static int glyph_at(int cp) {
-  int i, w, h, ox, oy, x, y;
-  float adv;
-  unsigned char *b, *q;
-  if (g_apx != (int)(12.5f * g_px + .5f)) {
-    g_apx = (int)(12.5f * g_px + .5f);
-    g_ngl = 0;
-  }
-  for (i = 0; i < g_ngl; i++) if (g_gl[i].cp == cp) return i;
-  b = glyph(cp, (float)g_apx, &w, &h, &ox, &oy, &adv);
-  if (g_ax + w + 1 > ATLAS) g_ax = 0, g_ay += g_ah + 1, g_ah = 0;
-  if (!g_ngl || g_ngl == COUNT(g_gl) || g_ay + h + 1 > ATLAS) {
-    flush();
-    g_ngl = g_ax = g_ay = g_ah = 0;
-  }
-  q = xalloc((size_t)((w + 1) * (h + 1) * 4));
-  for (y = 0; y < h; y++) for (x = 0; x < w; x++) q[(y * (w + 1) + x) * 4 + 3] = b[y * w + x];
-  luna_p_glBindTexture(GL_TEXTURE_2D, g_ttex);
-  if (w < ATLAS && h < ATLAS) luna_p_glTexSubImage2D(GL_TEXTURE_2D, 0, g_ax, g_ay, w + 1, h + 1, GL_RGBA, GL_UNSIGNED_BYTE, q);
-  free(q);
-  free(b);
-  i = g_ngl++;
-  g_gl[i].cp = cp, g_gl[i].x = g_ax, g_gl[i].y = g_ay, g_gl[i].w = w, g_gl[i].h = h, g_gl[i].ox = ox, g_gl[i].oy = oy, g_gl[i].adv = adv;
-  g_ax += w + 1;
-  g_ah = MAX(g_ah, h);
-  return i;
-}
-static double text_w(const char *s) {
-  double w = 0;
-  int c;
-  while ((c = u8_get(&s))) w += g_gl[glyph_at(c)].adv;
-  return w / g_px;
-}
-static void text2(double x, double y, const char *s, uint32_t col, int mid) {      /* y: the middle of the line */
-  static const int k[6][2] = { {0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1} };
-  int c, i;
-  if (mid) x -= text_w(s) / 2;
-  x = floor(x * g_px), y = floor(y * g_px + g_apx * .36);
-  while ((c = u8_get(&s))) {
-    int g = glyph_at(c);
-    Vtx *v = vtx(6);
-    for (i = 0; i < 6; i++) v[i] = (Vtx) { (float)(x + g_gl[g].ox + g_gl[g].w * k[i][0]), (float)(y + g_gl[g].oy + g_gl[g].h * k[i][1]), (float)(g_gl[g].x + g_gl[g].w * k[i][0]) / ATLAS, (float)(g_gl[g].y + g_gl[g].h * k[i][1]) / ATLAS, RGBA(col, 1), 3 };
-    x += g_gl[g].adv;
-  }
-}
-
-/* ── OpenGL: solids ────────────────────────────────────────────────── */
-static unsigned tex_new(int w, int h, int fmt) {
-  unsigned t;
-  luna_p_glGenTextures(1, &t);
-  luna_p_glBindTexture(GL_TEXTURE_2D, t);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  luna_p_glTexImage2D(GL_TEXTURE_2D, 0, fmt, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-  return t;
-}
-static void attr(int i, int n, int type, int stride, size_t at) {
-  luna_glEnableVertexAttribArray((unsigned)i);
-  luna_glVertexAttribPointer((unsigned)i, n, (unsigned)type, type == GL_UNSIGNED_BYTE, stride, (void *)at);
-}
+#include "../common/draw3d.h"
 typedef struct { float p[3], n[3]; } Mv;                     /* a corner of a solid */
 typedef struct { float p[3], q[3], k[2]; unsigned char c[4]; } Lv;      /* a line: both ends, which one, side times half the width */
 static void vao_mesh(unsigned *vao, unsigned *vbo) {
@@ -1180,58 +1017,7 @@ static void mi(const char *cmd, const char *label, const char *key, int icon, in
     m->on = on;
   }
 }
-static void key_text(const char *k, char *o) {               /* ^ command, ! shift */
-  *o = 0;
-  for (; *k; k++) {
-    if (*k == '^') strcat(o, MAC ? "⌘ " : "Ctrl+");
-    else if (*k == '!') strcat(o, "Shift+");
-    else {
-      size_t n = strlen(o);
-      o[n] = *k;
-      o[n + 1] = 0;
-    }
-  }
-}
-static void menu_open(float x, float y, float w) {
-  Buf o = {0};
-  int i;
-  float h = 10, H, W = luna_window_width - 4;
-  char t[96];
-  buf_str(&o, "");
-  for (i = 0; i < g_nmenu; i++) {
-    const MItem *m = &g_menu[i];
-    const char *q = m->label;
-    char key[60];
-    float tw = 66;
-    int c;
-    if (!*m->label) {
-      buf_str(&o, "<div class=\"sep\"></div>");
-      h += 9;
-      continue;
-    }
-    key_text(m->key, key);
-    while ((c = u8_get(&q))) tw += c < 0x2000 ? 7.f : 12.2f;
-    if (luna_window_width >= 760) tw += (float)strlen(key) * 7;
-    w = fmaxf(w, tw);
-    buf_fmt(&o, "<div class=\"mi%s\" id=\"m-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", m->on ? " on" : "", i, m->on ? ic(0xf00c) : m->icon ? ic(m->icon) : "");
-    hesc(&o, m->label);
-    buf_fmt(&o, "</span><span class=\"mk\">%s</span></div>", key);
-    h += 26;
-  }
-  H = luna_window_height - 8;
-  h = fminf(h, H - 8);
-  if (y + h > H) y = fmaxf(H - h, 4);
-  if (x + w > W) x = fmaxf(W - w, 4);
-  html(E_MENU, o.p);
-  free(o.p);
-  snprintf(t, sizeof t, "left:%.0fpx;top:%.0fpx;width:%.0fpx;height:%.0fpx", x, y, w, h);
-  luna_dom_set_attr(g_el[E_MENU], "style", t);
-  luna_dom_restyle(g_el[E_MENU]);
-  show(E_MENU, 1);
-  luna_set_position(g_el[E_MENU], x, y);
-  g_menu_on = 1;
-  redraw();
-}
+#include "../common/menu3d.h"
 /* every command: for the menus, the tool bars and the search */
 enum { K_SEL, K_LINE, K_RECT, K_CRECT, K_CIRCLE, K_ARC3, K_ARCC, K_SPLINE, K_POLY, K_SLOT, K_POINT, K_TEXT, K_TRIM, K_OFFSET, K_FILLET, K_PROJECT, K_DIM, K_CON };
 static const struct { const char *id, *label, *key; int icon; const char *menu; char bar; } cmds[] = {
@@ -1276,23 +1062,9 @@ enum { DL_NONE, DL_INFO, DL_SAVE, DL_FILES, DL_EXPORT, DL_PARAMS, DL_SEARCH, DL_
 static int g_dlg, g_seg, g_popon;
 static uint32_t g_target;                                    /* what a dialog is about */
 static char g_after[1100];
-static void dlg_close(void) {
-  if (g_dlg) {
-    g_dlg = DL_NONE;
-    show(E_BACK, 0);
-    luna_focus_element(-1);
-    touch();
-  }
-}
-static void dlg_head(Buf *o, const char *t) {
-  menu_close();
-  buf_fmt(o, "<div class=\"dt\">%s</div>", t);
-}
-static void dlg_in(Buf *o, const char *label, const char *id, const char *val) {
-  buf_fmt(o, "<div class=\"fd\"><div class=\"dl\">%s</div><input class=\"di\" type=\"text\" id=\"%s\" value=\"", label, id);
-  hesc(o, val);
-  buf_str(o, "\"></div>");
-}
+#define DLG_NO_SEG
+#define DLG_OWN_NUM
+#include "../common/dialog.h"
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   int e;
   buf_str(o, "<div class=\"dr\">");
@@ -1308,20 +1080,6 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   luna_focus_element(e);
   if (e >= 0) luna_input_select_all(e);
   redraw();
-}
-static void info(const char *title, const char *msg) {
-  Buf o = {0};
-  const char *s, *e;
-  dlg_head(&o, title);
-  for (s = msg; *s; s = *e ? e + 1 : e) {
-    char t[700];
-    e = s + strcspn(s, "\n");
-    snprintf(t, sizeof t, "%.*s", (int)(e - s), s);
-    buf_str(&o, "<div class=\"dm\">");
-    hesc(&o, t);
-    buf_str(&o, "</div>");
-  }
-  dlg_open(DL_INFO, &o, "OK", NULL, NULL);
 }
 /* a small box for one value, in its place on the screen */
 enum { A_DIM, A_OFFSET, A_CORNER, A_FNAME, A_BNAME, A_DENSITY, A_SIDES, A_DTEXT };
@@ -4955,42 +4713,7 @@ static void on_focus(int f, void *ud) {
   g_mods = 0;
   redraw();
 }
-static unsigned char *disk_font(int k, size_t *n) {          /* fonts of the system, where the host has none to lend: Latin first, then Japanese */
-  static const char *const p[] = {
-#ifdef _WIN32
-    "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/msgothic.ttc"
-#elif defined(__APPLE__)
-    "/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
-#else
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
-#endif
-  };
-  static int at;
-#if defined(__linux__) && !defined(__ANDROID__)
-  if (k < 2) {
-    char t[1024] = "";
-    FILE *f = popen(k ? "fc-match -f '%{file}' sans:lang=ja 2>/dev/null" : "fc-match -f '%{file}' sans 2>/dev/null", "r");
-    unsigned char *d = NULL;
-    if (f) {
-      if (!fgets(t, sizeof t, f)) *t = 0;
-      pclose(f);
-    }
-    if (*t && (d = file_read(t, n))) return d;
-  }
-#endif
-  if (k <= 0) at = 0;
-  while (at < COUNT(p)) {
-    unsigned char *d = file_read(p[at++], n);
-    if (d) return d;
-  }
-  return NULL;
-}
-static unsigned char *ui_font(int k, size_t *n) {
-  static const int r[] = { LUNA_FONT_REGULAR, LUNA_FONT_CJK, LUNA_FONT_SYMBOLS };
-  if (!g_luna_platform.load_font) return disk_font(k, n);
-  if (k >= COUNT(r)) return NULL;
-  return g_luna_platform.load_font(r[k], n);
-}
+#include "../common/font3d.h"
 static void on_init(void *ud) {
   int i;
   (void)ud;
@@ -5126,6 +4849,7 @@ LunaAppConfig luna_app_config(void) {
   static char *h;
   LunaAppConfig c;
   font_loader = ui_font;
+  font_unloader = ui_font_free;
   if (!D) {
     D = doc_new();
     doc_commit(D);
@@ -5310,6 +5034,7 @@ static int app_main(int argc, char **argv) {
   double play = -1;
   const char *in = NULL, *s, *out[16], *set[64];
   font_loader = disk_font;
+  font_unloader = file_unmap;
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
       puts(_("bcad [MODEL.bcad]\nbcad --convert IN OUT...      (bcad step fcstd brep stl 3mf obj glb gltf fbx dae 3ds blend ply off dxf → step stl 3mf obj glb gltf fbx dae blend ply off svg pdf png dxf bcad)\nbcad --info MODEL.bcad        volume, mass, size and errors as JSON\nbcad --refs MODEL.bcad        also the names of faces and edges (references for .bcad)\nbcad --clash MODEL.bcad       --info with the parts list and the clashes between parts\nbcad --format                 how .bcad files are written\n  --set NAME=EXPR             change a parameter before converting or printing\n  --drawing                   png and dxf as drawings with dimensions as well (svg and pdf always are)\n  --play 0..1                 put mates with a motion between their start (0) and end (1)\n  --view iso|top|front|right|back|left|bottom   the view for png\nbcad --shot OUT.png [MODEL.bcad]"));

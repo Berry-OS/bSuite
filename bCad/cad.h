@@ -40,6 +40,8 @@ void buf_fmt(Buf *b, const char *f, ...);
 int  u8_get(const char **s);                /* next code point, 0 at the end */
 int  u8_put(char *o, uint32_t c);
 unsigned char *file_read(const char *path, size_t *n);
+unsigned char *file_map(const char *path, size_t *n);
+void file_unmap(unsigned char *p, size_t n);
 int  file_write(const char *path, const void *p, size_t n);
 const char *path_ext(const char *p);        /* without the dot; "" when there is none */
 
@@ -331,6 +333,7 @@ extern int export_drawing;                  /* png and dxf show the drawing */
 extern int step_fine;                       /* flat pieces from which a mesh goes into STEP as triangles */
 int   doc_changed(const Doc *d);
 extern unsigned char *(*font_loader)(int k, size_t *n);         /* fonts for sketch text: k = 0, 1, ... until NULL */
+extern void (*font_unloader)(unsigned char *d, size_t n);       /* gives back what font_loader gave; free when unset */
 unsigned char *glyph(int cp, float px, int *w, int *h, int *x, int *y, float *adv);     /* a coverage bitmap, NULL for blanks */
 unsigned char *doc_picture(Doc *d, int w, int h, V3 from, uint32_t body);               /* rgb, shaded, without a graphics card */
 extern V3 picture_from;                     /* where doc_export looks from for a png */

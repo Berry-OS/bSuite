@@ -7,10 +7,6 @@
  */
 #include "il.h"
 #include "../common/tr.h"
-static const char *as_written(const char *s) {
-  return s;
-}
-const char *(*text_tr)(const char *) = as_written;
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>

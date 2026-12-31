@@ -32,7 +32,26 @@
     <glob pattern="*.psb"/>
   </mime-type>
   <!-- shared-mime-info gives *.vrm to VRML, too: what is in the file decides. -->
+  <!-- glTF and EPUB are here, too, for systems whose own list is too old to have them. -->
+  <mime-type type="application/epub+zip">
+    <comment>EPUB book</comment>
+    <comment xml:lang="ja">EPUB 電子書籍</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.epub"/>
+  </mime-type>
+  <mime-type type="model/gltf+json">
+    <comment>glTF 3D model</comment>
+    <comment xml:lang="ja">glTF 3D モデル</comment>
+    <sub-class-of type="application/json"/>
+    <generic-icon name="x-office-drawing"/>
+    <glob pattern="*.gltf"/>
+  </mime-type>
   <mime-type type="model/gltf-binary">
+    <comment>glTF 3D model (binary)</comment>
+    <comment xml:lang="ja">glTF 3D モデル (バイナリ)</comment>
+    <generic-icon name="x-office-drawing"/>
+    <glob pattern="*.glb"/>
     <magic priority="60">
       <match type="string" value="glTF" offset="0"/>
     </magic>

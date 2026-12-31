@@ -9,4 +9,4 @@ Exec=bpdf %f
 Icon=application-pdf
 Terminal=false
 Categories=Office;Viewer;
-MimeType=application/pdf;application/epub+zip;
+MimeType=application/pdf;

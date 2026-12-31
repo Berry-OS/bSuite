@@ -5,17 +5,30 @@
  * deflate.h - the one compressor of all apps: hash chains with one step of lazy matching and Huffman codes
  * made for each block.  Threads may compress pieces of one stream side by side (last = 0 ends a piece at a
  * full byte).  Include it before stb_image_write.h, whose own compressor it replaces.
+ * In the suite (BSUITE_SHARED) all apps use the one copy in lib.c.
  */
 #ifndef BSUITE_DEFLATE_H
 #define BSUITE_DEFLATE_H
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __GNUC__
+/* What n bytes can become at most. */
+#define DF_BOUND(n) ((size_t)(n) + (size_t)(n) / 4 + 1024)
+#ifndef DF_FN
+#ifdef BSUITE_SHARED
+#define DF_FN extern
+#elif defined(__GNUC__)
 #define DF_FN __attribute__((unused)) static
 #else
 #define DF_FN static
 #endif
+#endif
+DF_FN size_t df_raw(uint8_t *o, const uint8_t *s, size_t len, int last);
+DF_FN uint32_t df_adler(uint32_t a, const uint8_t *p, size_t n);
+DF_FN uint32_t df_crc32(uint32_t c, const void *data, size_t n);
+DF_FN uint8_t *df_zlib(const void *data, size_t n, size_t *out);
+DF_FN unsigned char *df_stb(unsigned char *data, int n, int *out, int quality);
+#ifndef BSUITE_SHARED
 #if defined(__GNUC__) && !defined(__clang__)
 #define DF_HOT __attribute__((optimize("O2"))) DF_FN         /* also when the suite is built for size */
 #else
@@ -142,11 +155,12 @@ DF_HOT void df_block(DfBits *w, const uint32_t *t, int n, int last) {      /* to
 
 enum { DF_WIN = 1 << 15, DF_HB = 15, DF_TOK = 1 << 15 };
 typedef struct {
+  int hs;                    /* shift of the hash: short data takes a small table, which is faster to clear */
   int head[1 << DF_HB], prev[DF_WIN];
   uint32_t tok[DF_TOK + 2];
 } DfState;
-static inline uint32_t df_hash(const uint8_t *s) {
-  return (((uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16) * 2654435761u) >> (32 - DF_HB);
+static inline uint32_t df_hash(const DfState *z, const uint8_t *s) {
+  return (((uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16) * 2654435761u) >> z->hs;
 }
 static inline int df_same(const uint8_t *a, const uint8_t *b, int max) {   /* how many bytes agree */
   int l = 0;
@@ -169,7 +183,7 @@ static inline int df_same(const uint8_t *a, const uint8_t *b, int max) {   /* ho
 static inline int df_find(DfState *z, const uint8_t *s, int i, int n, int best, int tries, int *dist) {
   int lim = n - i < 258 ? n - i : 258, got = 0, c;
   if (lim < 3) return 0;
-  uint32_t h = df_hash(s + i);
+  uint32_t h = df_hash(z, s + i);
   c = z->head[h];
   z->prev[i & (DF_WIN - 1)] = c;
   z->head[h] = i;
@@ -185,15 +199,14 @@ static inline int df_find(DfState *z, const uint8_t *s, int i, int n, int best, 
   }
   return got;
 }
-/* What n bytes can become at most. */
-#define DF_BOUND(n) ((size_t)(n) + (size_t)(n) / 4 + 1024)
 /* Writes to o, which has room for DF_BOUND(n) bytes (n < 2 GB), and returns the length. */
 DF_HOT size_t df_raw(uint8_t *o, const uint8_t *s, size_t len, int last) {
   DfState *z = malloc(sizeof *z);
   DfBits w = { o, 0, 0 };
   int n = (int)len, i = 0, k = 0, l, d = 0, l2, d2 = 0;
   if (!z) abort();
-  memset(z->head, 255, sizeof z->head);
+  for (z->hs = 32 - 8; z->hs > 32 - DF_HB && len >> (32 - z->hs); z->hs--) {}
+  memset(z->head, 255, sizeof *z->head << (32 - z->hs));
   l = df_find(z, s, 0, n, 2, 12, &d);
   while (i < n) {
     l2 = l < 32 && i + 1 < n ? df_find(z, s, i + 1, n, l ? l : 2, l ? 6 : 12, &d2) : 0;
@@ -205,7 +218,7 @@ DF_HOT size_t df_raw(uint8_t *o, const uint8_t *s, size_t len, int last) {
       z->tok[k++] = (uint32_t)l << 16 | (uint32_t)d;
       int e = i + l, step = l < 64 ? 1 : 4;
       for (i += l < 32 && i + 1 < n ? 2 : 1; i < e; i += step) if (i + 3 <= n) {
-          uint32_t h = df_hash(s + i);
+          uint32_t h = df_hash(z, s + i);
           z->prev[i & (DF_WIN - 1)] = z->head[h];
           z->head[h] = i;
         }
@@ -233,21 +246,30 @@ DF_HOT uint32_t df_adler(uint32_t a, const uint8_t *p, size_t n) {         /* be
   while (n) {
     size_t k = n < 5552 ? n : 5552;
     n -= k;
+    for (; k >= 8; k -= 8, p += 8) {                          /* the same sums, eight bytes a step */
+      t += 8 * s + 8u * p[0] + 7u * p[1] + 6u * p[2] + 5u * p[3] + 4u * p[4] + 3u * p[5] + 2u * p[6] + p[7];
+      s += (uint32_t)p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7];
+    }
     while (k--) t += s += *p++;
     s %= 65521;
     t %= 65521;
   }
   return t << 16 | s;
 }
-DF_HOT uint32_t df_crc32(uint32_t c, const void *data, size_t n) {         /* begins with 0 */
-  static uint32_t t[256];
+DF_HOT uint32_t df_crc32(uint32_t c, const void *data, size_t n) {         /* begins with 0; eight bytes a step */
+  static uint32_t t[8][256];
   const uint8_t *p = data;
-  if (!__atomic_load_n(&t[255], __ATOMIC_ACQUIRE)) for (uint32_t i = 0; i < 256; i++) {
-      uint32_t v = i;
-      for (int k = 0; k < 8; k++) v = v & 1 ? 0xEDB88320u ^ v >> 1 : v >> 1;
-      __atomic_store_n(&t[i], v, __ATOMIC_RELEASE);
-    }
-  for (c = ~c; n--; ) c = t[(c ^ *p++) & 255] ^ c >> 8;
+  if (!__atomic_load_n(&t[7][255], __ATOMIC_ACQUIRE)) for (int k = 0; k < 8; k++) for (uint32_t i = 0; i < 256; i++) {
+        uint32_t v = k ? t[k - 1][i] : i;
+        if (k) v = t[0][v & 255] ^ v >> 8;
+        else for (int b = 0; b < 8; b++) v = v & 1 ? 0xEDB88320u ^ v >> 1 : v >> 1;
+        __atomic_store_n(&t[k][i], v, __ATOMIC_RELEASE);
+      }
+  for (c = ~c; n >= 8; n -= 8, p += 8) {
+    c ^= (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    c = t[7][c & 255] ^ t[6][c >> 8 & 255] ^ t[5][c >> 16 & 255] ^ t[4][c >> 24] ^ t[3][p[4]] ^ t[2][p[5]] ^ t[1][p[6]] ^ t[0][p[7]];
+  }
+  while (n--) c = t[0][(c ^ *p++) & 255] ^ c >> 8;
   return ~c;
 }
 /* A zlib stream to free(), or NULL. */
@@ -269,6 +291,7 @@ DF_FN unsigned char *df_stb(unsigned char *data, int n, int *out, int quality) {
   *out = (int)k;
   return z;
 }
+#endif /* BSUITE_SHARED */
 #define STBIW_ZLIB_COMPRESS df_stb
 #define STBIW_CRC32(p, n) df_crc32(0, p, (size_t)(n))
 #endif

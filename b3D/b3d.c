@@ -392,170 +392,7 @@ static View view_now(void) {                                 /* for the renderer
 }
 
 /* ── OpenGL: flat things in the window ─────────────────────────────── */
-typedef struct {
-  float x, y, u, v;
-  unsigned char c[4];
-  float m;                                                   /* 0 solid, 1 line (u: distance, v: half width), 2 picture, 3 letters */
-} Vtx;
-static Vtx *g_v;
-static int g_nv, g_cv, g_fw, g_fh, g_ures, g_utex;
-static unsigned g_prog, g_vao, g_vbo, g_ttex, g_curtex;
-#ifndef GL_STREAM_DRAW
-#define GL_STREAM_DRAW 0x88E0
-#endif
-#ifndef GL_STATIC_DRAW
-#define GL_STATIC_DRAW 0x88E4
-#endif
-#ifndef GL_DEPTH_TEST
-#define GL_DEPTH_TEST 0x0B71
-#endif
-static struct {
-  void (*GenRenderbuffers)(int, unsigned *);
-  void (*BindRenderbuffer)(unsigned, unsigned);
-  void (*RenderbufferStorageMultisample)(unsigned, int, unsigned, int, int);
-  void (*FramebufferRenderbuffer)(unsigned, unsigned, unsigned, unsigned);
-  void (*BlitFramebuffer)(int, int, int, int, int, int, int, int, unsigned, unsigned);
-  void (*DepthFunc)(unsigned);
-  void (*DepthMask)(unsigned char);
-  void (*UniformMatrix4fv)(int, int, unsigned char, const float *);
-  void (*GetIntegerv)(unsigned, int *);
-  void (*DeleteVertexArrays)(int, const unsigned *);
-  int ok;
-} G;
-static unsigned g_mprog, g_lprog, g_ms, g_rs, g_rbc, g_rbd, g_rtex, g_dvao, g_dvbo, g_lvao, g_lvbo;
-static int g_rw, g_rh, g_um[8], g_ul[4];
-static void flush(void) {
-  if (!g_nv) return;
-  luna_glUseProgram(g_prog);
-  luna_glUniform2f(g_ures, (float)g_fw, (float)g_fh);
-  glUniform1i_(g_utex, 0);
-  if (glActiveTexture_) glActiveTexture_(GL_TEXTURE0);
-  luna_p_glBindTexture(GL_TEXTURE_2D, g_curtex ? g_curtex : g_ttex);
-  luna_glBindVertexArray(g_vao);
-  luna_glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
-  luna_glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof(Vtx) * g_nv, g_v, GL_STREAM_DRAW);
-  luna_p_glEnable(GL_BLEND);
-  luna_p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-  luna_p_glDrawArrays(GL_TRIANGLES, 0, g_nv);
-  luna_glBindVertexArray(0);
-  g_nv = 0;
-}
-static Vtx *vtx(int n) {
-  if (g_nv + n > g_cv) g_v = xrealloc(g_v, sizeof *g_v * (size_t)(g_cv = (g_nv + n) * 2));
-  g_nv += n;
-  return g_v + g_nv - n;
-}
-#define RGBA(c, a) { (unsigned char)((c) >> 16), (unsigned char)((c) >> 8), (unsigned char)(c), (unsigned char)((a) * 255 + .5f) }
-static void tri2(V2 a, V2 b, V2 c, uint32_t col, float al) {
-  Vtx *v = vtx(3);
-  V2 p[3];
-  int i;
-  p[0] = a, p[1] = b, p[2] = c;
-  for (i = 0; i < 3; i++) v[i] = (Vtx) { (float)p[i].x * g_px, (float)p[i].y * g_px, 0, 0, RGBA(col, al), 0 };
-}
-static void rect(double x, double y, double w, double h, uint32_t c, float a) {
-  tri2(v2(x, y), v2(x + w, y), v2(x + w, y + h), c, a);
-  tri2(v2(x, y), v2(x + w, y + h), v2(x, y + h), c, a);
-}
-static void ln(V2 a, V2 b, double w, uint32_t c, float al) { /* logical coordinates; antialiased */
-  static const int k[6][2] = { {0,-1}, {1,-1}, {1,1}, {0,-1}, {1,1}, {0,1} };
-  double dx = (b.x - a.x) * g_px, dy = (b.y - a.y) * g_px, l = hypot(dx, dy), r = w * g_px / 2 + 1;
-  Vtx *v;
-  int i;
-  if (l < 1e-6) return;
-  dx /= l, dy /= l;
-  v = vtx(6);
-  for (i = 0; i < 6; i++) {
-    V2 p = k[i][0] ? b : a;
-    v[i] = (Vtx) { (float)(p.x * g_px - dy * r * k[i][1]), (float)(p.y * g_px + dx * r * k[i][1]), (float)(r * k[i][1]), (float)(w * g_px / 2), RGBA(c, al), 1 };
-  }
-}
-static void dash(V2 a, V2 b, double w, uint32_t c, float al) {
-  double l = hypot(b.x - a.x, b.y - a.y), t;
-  if (l > 6000) return;
-  for (t = 0; t < l; t += 9) {
-    double u = fmin(t + 5, l);
-    ln(v2(a.x + (b.x - a.x) * t / l, a.y + (b.y - a.y) * t / l), v2(a.x + (b.x - a.x) * u / l, a.y + (b.y - a.y) * u / l), w, c, al);
-  }
-}
-static void disc(V2 c, double r, uint32_t col, float a) {
-  int i, n = 20;
-  for (i = 0; i < n; i++) {
-    double u = 2 * M_PI * i / n, v = 2 * M_PI * (i + 1) / n;
-    V2 p = v2(c.x + r * cos(u), c.y + r * sin(u)), q = v2(c.x + r * cos(v), c.y + r * sin(v));
-    tri2(c, p, q, col, a);
-    ln(p, q, 1, col, a);
-  }
-}
-static void ring2(V2 c, double r, double w, uint32_t col, float a) {
-  int i, n = 28;
-  for (i = 0; i < n; i++) ln(v2(c.x + r * cos(2 * M_PI * i / n), c.y + r * sin(2 * M_PI * i / n)), v2(c.x + r * cos(2 * M_PI * (i + 1) / n), c.y + r * sin(2 * M_PI * (i + 1) / n)), w, col, a);
-}
-#define ATLAS 512
-static struct { int cp, x, y, w, h, ox, oy; float adv; } g_gl[220];
-static int g_ngl, g_ax, g_ay, g_ah, g_apx;
-static int glyph_at(int cp) {
-  int i, w, h, ox, oy, x, y;
-  float adv;
-  unsigned char *b, *q;
-  if (g_apx != (int)(12.5f * g_px + .5f)) {
-    g_apx = (int)(12.5f * g_px + .5f);
-    g_ngl = 0;
-  }
-  for (i = 0; i < g_ngl; i++) if (g_gl[i].cp == cp) return i;
-  b = glyph(cp, (float)g_apx, &w, &h, &ox, &oy, &adv);
-  if (g_ax + w + 1 > ATLAS) g_ax = 0, g_ay += g_ah + 1, g_ah = 0;
-  if (!g_ngl || g_ngl == COUNT(g_gl) || g_ay + h + 1 > ATLAS) {
-    flush();
-    g_ngl = g_ax = g_ay = g_ah = 0;
-  }
-  q = xalloc((size_t)((w + 1) * (h + 1) * 4));
-  for (y = 0; y < h; y++) for (x = 0; x < w; x++) q[(y * (w + 1) + x) * 4 + 3] = b[y * w + x];
-  luna_p_glBindTexture(GL_TEXTURE_2D, g_ttex);
-  if (w < ATLAS && h < ATLAS) luna_p_glTexSubImage2D(GL_TEXTURE_2D, 0, g_ax, g_ay, w + 1, h + 1, GL_RGBA, GL_UNSIGNED_BYTE, q);
-  free(q);
-  free(b);
-  i = g_ngl++;
-  g_gl[i].cp = cp, g_gl[i].x = g_ax, g_gl[i].y = g_ay, g_gl[i].w = w, g_gl[i].h = h, g_gl[i].ox = ox, g_gl[i].oy = oy, g_gl[i].adv = adv;
-  g_ax += w + 1;
-  g_ah = MAX(g_ah, h);
-  return i;
-}
-static double text_w(const char *s) {
-  double w = 0;
-  int c;
-  while ((c = u8_get(&s))) w += g_gl[glyph_at(c)].adv;
-  return w / g_px;
-}
-static void text2(double x, double y, const char *s, uint32_t col, int mid) {      /* y: the middle of the line */
-  static const int k[6][2] = { {0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1} };
-  int c, i;
-  if (mid) x -= text_w(s) / 2;
-  x = floor(x * g_px), y = floor(y * g_px + g_apx * .36);
-  while ((c = u8_get(&s))) {
-    int g = glyph_at(c);
-    Vtx *v = vtx(6);
-    for (i = 0; i < 6; i++) v[i] = (Vtx) { (float)(x + g_gl[g].ox + g_gl[g].w * k[i][0]), (float)(y + g_gl[g].oy + g_gl[g].h * k[i][1]), (float)(g_gl[g].x + g_gl[g].w * k[i][0]) / ATLAS, (float)(g_gl[g].y + g_gl[g].h * k[i][1]) / ATLAS, RGBA(col, 1), 3 };
-    x += g_gl[g].adv;
-  }
-}
-
-/* ── OpenGL: solids ────────────────────────────────────────────────── */
-static unsigned tex_new(int w, int h, int fmt) {
-  unsigned t;
-  luna_p_glGenTextures(1, &t);
-  luna_p_glBindTexture(GL_TEXTURE_2D, t);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  luna_p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  luna_p_glTexImage2D(GL_TEXTURE_2D, 0, fmt, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-  return t;
-}
-static void attr(int i, int n, int type, int stride, size_t at) {
-  luna_glEnableVertexAttribArray((unsigned)i);
-  luna_glVertexAttribPointer((unsigned)i, n, (unsigned)type, type == GL_UNSIGNED_BYTE, stride, (void *)at);
-}
+#include "../common/draw3d.h"
 typedef struct { float p[3], n[3]; unsigned char c[4], m[4]; } Mv;      /* a corner of a surface; m: metallic, rough, glow */
 typedef struct { float p[3], q[3], k[2]; unsigned char c[4]; } Lv;      /* a line: both ends, which one, side times half the width */
 static void vao_mesh(unsigned *vao, unsigned *vbo) {
@@ -2411,58 +2248,7 @@ static void mi(const char *cmd, const char *label, const char *key, int icon, in
     m->on = on;
   }
 }
-static void key_text(const char *k, char *o) {               /* ^ command, ! shift */
-  *o = 0;
-  for (; *k; k++) {
-    if (*k == '^') strcat(o, MAC ? "⌘ " : "Ctrl+");
-    else if (*k == '!') strcat(o, "Shift+");
-    else {
-      size_t n = strlen(o);
-      o[n] = *k;
-      o[n + 1] = 0;
-    }
-  }
-}
-static void menu_open(float x, float y, float w) {
-  Buf o = {0};
-  int i;
-  float h = 10, H, W = luna_window_width - 4;
-  char t[96];
-  buf_str(&o, "");
-  for (i = 0; i < g_nmenu; i++) {
-    const MItem *m = &g_menu[i];
-    const char *q = m->label;
-    char key[60];
-    float tw = 66;
-    int c;
-    if (!*m->label) {
-      buf_str(&o, "<div class=\"sep\"></div>");
-      h += 9;
-      continue;
-    }
-    key_text(m->key, key);
-    while ((c = u8_get(&q))) tw += c < 0x2000 ? 7.f : 12.2f;
-    if (luna_window_width >= 760) tw += (float)strlen(key) * 7;
-    w = fmaxf(w, tw);
-    buf_fmt(&o, "<div class=\"mi%s\" id=\"m-%d\" onclick=\"cmd\"><span class=\"ic\">%s</span><span class=\"ml\">", m->on ? " on" : "", i, m->on ? ic(0xf00c) : m->icon ? ic(m->icon) : "");
-    hesc(&o, m->label);
-    buf_fmt(&o, "</span><span class=\"mk\">%s</span></div>", key);
-    h += 26;
-  }
-  H = luna_window_height - 8;
-  h = fminf(h, H - 8);
-  if (y + h > H) y = fmaxf(H - h, 4);
-  if (x + w > W) x = fmaxf(W - w, 4);
-  html(E_MENU, o.p);
-  free(o.p);
-  snprintf(t, sizeof t, "left:%.0fpx;top:%.0fpx;width:%.0fpx;height:%.0fpx", x, y, w, h);
-  luna_dom_set_attr(g_el[E_MENU], "style", t);
-  luna_dom_restyle(g_el[E_MENU]);
-  show(E_MENU, 1);
-  luna_set_position(g_el[E_MENU], x, y);
-  g_menu_on = 1;
-  redraw();
-}
+#include "../common/menu3d.h"
 /* ── the panel: one row for every value ────────────────────────────── */
 typedef struct { int own, id, idx, kind; char path[110], was[40]; const char *items; } Row;
 static Row rw[400];
@@ -4979,42 +4765,7 @@ static void on_focus(int f, void *ud) {
   g_mods = 0;
   redraw();
 }
-static unsigned char *disk_font(int k, size_t *n) {          /* fonts of the system, where the host has none to lend: Latin first, then Japanese */
-  static const char *const p[] = {
-#ifdef _WIN32
-    "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/YuGothM.ttc", "C:/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/msgothic.ttc"
-#elif defined(__APPLE__)
-    "/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
-#else
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
-#endif
-  };
-  static int at;
-#if defined(__linux__) && !defined(__ANDROID__)
-  if (k < 2) {
-    char t[1024] = "";
-    FILE *f = popen(k ? "fc-match -f '%{file}' sans:lang=ja 2>/dev/null" : "fc-match -f '%{file}' sans 2>/dev/null", "r");
-    unsigned char *d = NULL;
-    if (f) {
-      if (!fgets(t, sizeof t, f)) *t = 0;
-      pclose(f);
-    }
-    if (*t && (d = file_read(t, n))) return d;
-  }
-#endif
-  if (k <= 0) at = 0;
-  while (at < COUNT(p)) {
-    unsigned char *d = file_read(p[at++], n);
-    if (d) return d;
-  }
-  return NULL;
-}
-static unsigned char *ui_font(int k, size_t *n) {
-  static const int r[] = { LUNA_FONT_REGULAR, LUNA_FONT_CJK, LUNA_FONT_SYMBOLS };
-  if (!g_luna_platform.load_font) return disk_font(k, n);
-  if (k >= COUNT(r)) return NULL;
-  return g_luna_platform.load_font(r[k], n);
-}
+#include "../common/font3d.h"
 static void on_init(void *ud) {
   (void)ud;
   luna_register_js_handler("cmd", on_cmd);
@@ -5153,6 +4904,7 @@ LunaAppConfig luna_app_config(void) {
   static char *h;
   LunaAppConfig c;
   font_loader = ui_font;
+  font_unloader = ui_font_free;
   if (!sc) {
     sc = scene_new(1);
     scene_update(sc);
@@ -5235,6 +4987,7 @@ static int app_main(int argc, char **argv) {
   int inf = 0, nout = 0, mcp = 0, port = 0, frame = INT_MIN, f0 = 1, f1 = 0, samples = 0, w = 0, h = 0, rc = 0;
   const char *in = NULL, *s, *out[16], *script_ = NULL, *save = NULL;
   font_loader = disk_font;
+  font_unloader = file_unmap;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--help")) {
       puts(_("b3d [WORK.b3d]               (also opens blend glb gltf vrm vroid fbx obj stl ply 3mf dae 3ds off step fcstd bcad)\nb3d --convert IN OUT...     (b3d glb gltf blend fbx obj stl ply 3mf dae off; png is rendered)\n  --frame N  --samples N  --size WxH      settings for png\n  --frames FIRST-LAST       numbered png (#### in the name becomes the number); faster than one by one\n  --alone                   compute every frame from scratch, without reusing light of the previous one\n  --device cpu|gpu|auto     what renders (normally auto: also the GPU if OpenGL 4.3 is there)\n  --threads N               CPU threads (normally the real cores for numbered images, all for a single one)\nb3d --info WORK.b3d         contents as JSON\nb3d --python SCRIPT.py [WORK.b3d] [--save OUT] [-- ARGUMENTS...]    run a bpy script without a window\nb3d --mcp [WORK.b3d]        MCP server on standard input and output (no window)\nb3d --serve [PORT] [WORK.b3d]   server for blender-mcp (no window, only 127.0.0.1, normally 9876)\nb3d --shot OUT.png [WORK.b3d]"));

@@ -2354,11 +2354,49 @@ static void t_damage(int seed, int rounds) {                                    
     }
   for (i = 0; i < 7; i++) free(f[i].p);
 }
+/* buf_fmt writes the numbers of files itself: always what printf would have written */
+static void t_fmt(void) {
+  static const char *const F[] = { "%g", "%.1g", "%.3g", "%.6g", "%.0f", "%.1f", "%.2f", "%.3f", "%.6f", "%f", "%.2f %.2f re f", "w:%gpt;" };
+  static const char *const I[] = { "%d", "%02X", "%04X", "%06x", "%02d", "%05d", "%u", "%x" };
+  uint64_t x = 88172645463325252ull;
+  char want[400];
+  Buf b = {0};
+  int i, k = 0;
+  for (i = 0; i < 40000; i++) {
+    double v, m;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    m = (double)(x % 2000001) - 1e6;
+    switch (i % 5) {
+    case 0: v = m; break;                                                     /* whole */
+    case 1: v = m / 100; break;                                               /* cents */
+    case 2: v = pow(10, (double)(int)(x % 15) - 7) * (1 + (double)((int)(x >> 20 & 15) - 7) * 1e-7); break;   /* near a power of ten */
+    case 3: v = (m + .5) / pow(10, (double)(x >> 30 & 7)); break;           /* halves */
+    default: v = m * 1e-3 * pow(10, (double)(int)(x >> 40 & 15) - 8);
+    }
+    b.n = 0;
+    buf_fmt(&b, F[i % (sizeof F / sizeof *F)], v, v * 3);
+    snprintf(want, sizeof want, F[i % (sizeof F / sizeof *F)], v, v * 3);
+    k += !strcmp(b.p, want);
+    if (strcmp(b.p, want) && bad < 50) printf("  %s %.17g: [%s] want [%s]\n", F[i % (sizeof F / sizeof *F)], v, b.p, want);
+    b.n = 0;
+    buf_fmt(&b, I[i % (sizeof I / sizeof *I)], (int)m);
+    snprintf(want, sizeof want, I[i % (sizeof I / sizeof *I)], (int)m);
+    k += !strcmp(b.p, want);
+  }
+  OK(k == 80000);
+  b.n = 0;
+  buf_fmt(&b, "%zu %010zu %ld %lu %c%s%% %g %g", (size_t)123456789, (size_t)42, -7L, 9UL, 'q', "ok", -0.0, 1e300);
+  snprintf(want, sizeof want, "%zu %010zu %ld %lu %c%s%% %g %g", (size_t)123456789, (size_t)42, -7L, 9UL, 'q', "ok", -0.0, 1e300);
+  OK(!strcmp(b.p, want));
+  free(b.p);
+}
 int main(int argc, char **argv) {
   const char *only = argc > 1 ? argv[1] : "", *dir = argc > 2 ? argv[2] : "build/test";
   int part = argc > 3 ? atoi(argv[3]) : 0;   /* parts can run side by side */
 #define RUN(n, call) if (!*only || !strcmp(only, n)) { int b0 = bad; call; printf("%-8s %s\n", n, bad == b0 ? "ok" : "FAILED"); }
-  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("older", t_older()) RUN("look", t_look()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100))
+  RUN("edit", t_edit()) RUN("table", t_table()) RUN("layout", t_layout()) RUN("spacing", t_spacing()) RUN("older", t_older()) RUN("look", t_look()) RUN("random", t_random(1 + part * 50, 50)) RUN("files", t_files(dir)) RUN("md", t_md(1 + part * 400, 400)) RUN("damage", t_damage(part, 100)) RUN("fmt", t_fmt())
   printf("%d checks, %d failed\n", checks, bad);
   return bad != 0;
 }

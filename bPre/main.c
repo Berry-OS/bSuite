@@ -1616,34 +1616,11 @@ static void context_menu(float x, float y, int thumbs) {
 enum { DL_NONE, DL_INFO, DL_SAVE, DL_LOST, DL_TABLE, DL_LINK, DL_FOOTER, DL_SIZE, DL_TITLE, DL_GEOM, DL_FILL, DL_HEX, DL_CROP, DL_ALT, DL_CHART, DL_CHTITLE, DL_FILES };
 static int g_dlg, g_seg[4], g_fillbg, g_pdfnotes;
 static char g_after[1100];
-static void dlg_close(void) {
-  if (g_dlg) {
-    g_dlg = DL_NONE;
-    show(E_BACK, 0);
-    luna_focus_element(-1);
-    touch();
-  }
-}
-static void dlg_head(Buf *o, const char *t) {
-  menu_close();
-  buf_fmt(o, "<div class=\"dt\">%s</div>", t);
-}
-static void dlg_in(Buf *o, const char *label, const char *id, const char *val) {
-  buf_fmt(o, "<div class=\"fd\"><div class=\"dl\">%s</div><input class=\"di\" type=\"text\" id=\"%s\" value=\"", label, id);
-  hesc(o, val);
-  buf_str(o, "\"></div>");
-}
+#include "../common/dialog.h"
 static void dlg_num(Buf *o, const char *label, const char *id, double v) {
   char t[32];
   snprintf(t, sizeof t, "%.4g", v);
   dlg_in(o, label, id, t);
-}
-static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
-  int i;
-  g_seg[g] = on;
-  buf_str(o, "<div class=\"segs\">");
-  for (i = 0; i < n; i++) buf_fmt(o, "<div class=\"seg%s\" id=\"s-%d-%d\" onclick=\"cmd\">%s</div>", i == on ? " on" : "", g, i, l[i]);
-  buf_str(o, "</div>");
 }
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   buf_str(o, "<div class=\"dr\">");
@@ -1659,26 +1636,6 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   show(E_BACK, 1);
   luna_focus_element(focus ? by_id(focus) : -1);
   redraw();
-}
-static double num(const char *id, double lo, double hi, double def) {
-  char *e;
-  const char *s = val(id);
-  double v = strtod(s, &e);
-  return e == s || !(v == v) ? def : CLAMP(v, lo, hi);
-}
-static void info(const char *title, const char *msg) {
-  Buf o = {0};
-  const char *s, *e;
-  dlg_head(&o, title);
-  for (s = msg; *s; s = *e ? e + 1 : e) {
-    char t[900];
-    e = s + strcspn(s, "\n");
-    snprintf(t, sizeof t, "%.*s", (int)(e - s), s);
-    buf_str(&o, "<div class=\"dm\">");
-    hesc(&o, t);
-    buf_str(&o, "</div>");
-  }
-  dlg_open(DL_INFO, &o, "OK", NULL, NULL);
 }
 #define CM 28.3465
 #define GR 24

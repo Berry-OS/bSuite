@@ -78,6 +78,11 @@ static void touch(void) {
   g_blink = g_now;
   redraw();
 }
+/* The caret blinks for a while after the last change and then stays lit, so a window left alone draws nothing. */
+static int caret_lit(void) {
+  double t = g_now - g_blink;
+  return t > 10 || fmod(t, 1.06) < .56;
+}
 static void changed(void) {
   g_follow = 1;
   g_goal = -1;
@@ -677,7 +682,7 @@ static void draw_caret(void) {
     rect(X(x), Y(y + h) - g_px, w * g_s, g_px, ACCENT, 1);
     g_caret.x = page_x(L) + (x + w) * K();
   }
-  if (!has_sel(D) && g_focus && luna_focused_element() < 0 && fmod(g_now - g_blink, 1.06) < .56) rect(g_caret.x * g_px - g_px / 2, g_caret.y * g_px, fmaxf(1.4f * g_px, 1), g_caret.h * g_px, 0x101010, 1);
+  if (!has_sel(D) && g_focus && luna_focused_element() < 0 && caret_lit()) rect(g_caret.x * g_px - g_px / 2, g_caret.y * g_px, fmaxf(1.4f * g_px, 1), g_caret.h * g_px, 0x101010, 1);
 }
 static int bars(Box *v, Box *h) {                                               /* scroll bar thumbs */
   Layout *L = doc_layout(D);
@@ -1134,34 +1139,11 @@ static void settings_load(void) {
 enum { DL_NONE, DL_INFO, DL_SAVE, DL_LOST, DL_TABLE, DL_LINK, DL_NOTE, DL_COMMENT, DL_HEADER, DL_PAGE, DL_PARA, DL_TITLE, DL_AUTHOR, DL_REC, DL_FILES };
 static int g_dlg, g_seg[4];
 static char g_after[1100], g_dlg_path[1024];
-static void dlg_close(void) {
-  if (g_dlg) {
-    g_dlg = DL_NONE;
-    show(E_BACK, 0);
-    luna_focus_element(-1);
-    touch();
-  }
-}
-static void dlg_head(Buf *o, const char *t) {
-  menu_close();
-  buf_fmt(o, "<div class=\"dt\">%s</div>", t);
-}
-static void dlg_in(Buf *o, const char *label, const char *id, const char *val) {
-  buf_fmt(o, "<div class=\"fd\"><div class=\"dl\">%s</div><input class=\"di\" type=\"text\" id=\"%s\" value=\"", label, id);
-  hesc(o, val);
-  buf_str(o, "\"></div>");
-}
+#include "../common/dialog.h"
 static void dlg_num(Buf *o, const char *label, const char *id, double v) {
   char t[32];
   snprintf(t, sizeof t, "%.4g", v);
   dlg_in(o, label, id, t);
-}
-static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
-  int i;
-  g_seg[g] = on;
-  buf_str(o, "<div class=\"segs\">");
-  for (i = 0; i < n; i++) buf_fmt(o, "<div class=\"seg%s\" id=\"s-%d-%d\" onclick=\"cmd\">%s</div>", i == on ? " on" : "", g, i, l[i]);
-  buf_str(o, "</div>");
 }
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   buf_str(o, "<div class=\"dr\">");
@@ -1175,26 +1157,6 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   show(E_BACK, 1);
   luna_focus_element(focus ? by_id(focus) : -1);
   redraw();
-}
-static double num(const char *id, double lo, double hi, double def) {
-  char *e;
-  const char *s = val(id);
-  double v = strtod(s, &e);
-  return e == s || !(v == v) ? def : CLAMP(v, lo, hi);
-}
-static void info(const char *title, const char *msg) {
-  Buf o = {0};
-  const char *s, *e;
-  dlg_head(&o, title);
-  for (s = msg; *s; s = *e ? e + 1 : e) {
-    char t[600];
-    e = s + strcspn(s, "\n");
-    snprintf(t, sizeof t, "%.*s", (int)(e - s), s);
-    buf_str(&o, "<div class=\"dm\">");
-    hesc(&o, t);
-    buf_str(&o, "</div>");
-  }
-  dlg_open(DL_INFO, &o, "OK", NULL, NULL);
 }
 static char *dup_str(const char *s) {
   char *p = xalloc(strlen(s) + 1);
@@ -3421,7 +3383,7 @@ static void on_frame(double dt, void *ud) {
     g_ui = 0;
     ui_sync(b == 2 || g_frames < 3);
   }
-  b = fmod(g_now - g_blink, 1.06) < .56;
+  b = caret_lit();
   if (b != blink || T.on || g_toast_end || (M.kind == M_SEL && M.moved)) {
     blink = b;
     redraw();
@@ -3509,6 +3471,7 @@ static void on_focus(int f, void *ud) {
   g_focus = f;
   g_mods = 0;
   if (!f) rec_save();
+  else g_blink = luna_platform_time();                  /* back in the window: the caret blinks again */
   redraw();
 }
 static unsigned char *res(const char *p, size_t *n) {

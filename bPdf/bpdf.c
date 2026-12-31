@@ -12,6 +12,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -72,6 +73,59 @@ static int cli_help(const char *id)
     printf("\n");
   }
   return 0;
+}
+/* Results go to disk as they come, so that a thousand pages are not all held in memory: each into NAME.part
+ * first, renamed when the whole job has worked (a failed job leaves no files and overwrites none). The first
+ * result waits until a second one comes, because a single result goes to OUT itself. */
+typedef struct {
+  const char *out;
+  char **part;
+  int *err;                  /* errno when writing failed */
+  int n, cap;
+} CliSink;
+static void cli_path(char *path, size_t size, const char *out, const char *name)
+{
+  if (out) snprintf(path, size, "%s/%s", out, name);
+  else snprintf(path, size, "%s", name);
+}
+static void cli_sink(BpJob *j)
+{
+  CliSink *s = j->sink_ctx;
+  if (j->nout < 2) return;
+  for (; s->n < j->nout; s->n++) {
+    BpFile *o = &j->out[s->n];
+    char path[4096];
+    FILE *f;
+    if (s->n == s->cap) {
+      s->cap = s->cap ? s->cap * 2 : 64;
+      s->part = realloc(s->part, sizeof *s->part * (size_t)s->cap);
+      s->err = realloc(s->err, sizeof *s->err * (size_t)s->cap);
+    }
+    cli_path(path, sizeof path - 5, s->out, o->name);
+    strcat(path, ".part");
+    s->part[s->n] = NULL;
+    s->err[s->n] = 0;
+    if (!(f = fopen(path, "wb"))) {                    /* reported when the files are renamed */
+      s->err[s->n] = errno;
+      continue;
+    }
+    int ok = fwrite(o->data, 1, o->size, f) == o->size;
+    if (fclose(f) || !ok) {
+      s->err[s->n] = errno ? errno : EIO;
+      remove(path);
+      continue;
+    }
+    s->part[s->n] = strdup(path);
+    free(o->data);
+    o->data = NULL;
+  }
+}
+static void cli_sink_drop(CliSink *s)
+{
+  for (int i = 0; i < s->n; i++) if (s->part[i]) { remove(s->part[i]); free(s->part[i]); }
+  free(s->part);
+  free(s->err);
+  memset(s, 0, sizeof *s);
 }
 /* -1: not a command, open the window */
 static int cli_main(int argc, char **argv)
@@ -145,7 +199,13 @@ static int cli_main(int argc, char **argv)
   }
   if (!tool) return -1;
   j.nin = nin;
+  CliSink sink = {out, NULL, NULL, 0, 0};
+  if (j.tool) {                                        /* a workflow passes results from step to step */
+    j.sink = cli_sink;
+    j.sink_ctx = &sink;
+  }
   if (!(j.tool ? bp_job_run(&j) : steps ? bp_workflow_run(&j, steps) : 0)) {
+    cli_sink_drop(&sink);
     fprintf(stderr, "%s\n", j.err[0] ? j.err : "nothing to do");
     return j.need_password ? 3 : 1;
   }
@@ -153,6 +213,22 @@ static int cli_main(int argc, char **argv)
   for (int i = 0; i < j.nout; i++) {
     char path[4096];
     FILE *f = NULL;
+    if (i < sink.n) {                                  /* already on disk, or its writing failed */
+      cli_path(path, sizeof path, out, j.out[i].name);
+      int moved = 0;
+      if (sink.part[i]) {
+#ifdef _WIN32
+        remove(path);                                  /* rename does not replace a file there */
+#endif
+        moved = !rename(sink.part[i], path);
+      } else errno = sink.err[i];
+      if (!moved) {
+        perror(path);
+        rc = 1;
+      }
+      if (!rc) printf("%s\n", path);
+      continue;
+    }
     snprintf(path, sizeof path, "%s", out ? out : j.out[i].name);
     if (out && j.nout == 1) f = fopen(path, "wb"); /* fails for a folder */
     if (out && !f) snprintf(path, sizeof path, "%s/%s", out, j.out[i].name);
@@ -167,6 +243,9 @@ static int cli_main(int argc, char **argv)
     }
     if (!rc) printf("%s\n", path);
   }
+  for (int i = 0; i < sink.n; i++) if (sink.part[i]) { remove(sink.part[i]); free(sink.part[i]); }
+  free(sink.part);
+  free(sink.err);
   bp_job_free(&j);
   for (int i = 0; i < nin; i++) free(in[i].data);
   free((void *)steps);

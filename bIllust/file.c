@@ -1741,24 +1741,8 @@ Doc *svg_read(const char *src, size_t n, char *err, size_t cap) {
 #ifdef _WIN32
 #include <windows.h>
 #endif
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#endif
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_HDR
-#define STBI_NO_LINEAR
-#include "stb_image.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#define STBI_WRITE_NO_STDIO
-#include "../common/deflate.h"
-#include "stb_image_write.h"
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+#include "../common/image.h"
+#include "../common/stb.h"
 
 /* ── files ─────────────────────────────────────────────────────────── */
 static int is_ext(const char *p, const char *x) {
@@ -1772,7 +1756,10 @@ static void to_buf(void *ud, void *p, int n) {
   buf_add(ud, p, (size_t)n);
 }
 void png_put(Buf *b, const uint8_t *px, int w, int h) {
-  stbi_write_png_to_func(to_buf, b, w, h, 4, px, w * 4);
+  size_t n;
+  uint8_t *p = png_pack(px, w, h, 4, &n);
+  if (p) buf_add(b, p, n);
+  free(p);
 }
 Image *image_load(const unsigned char *b, size_t n) {
   int w, h, c;
@@ -1819,13 +1806,13 @@ static void p_begin(Pdf *p, int id) {
   buf_fmt(&p->out, "%d 0 obj\n", id);
 }
 static void p_stream(Pdf *p, int id, const char *dict, const void *data, size_t n) {
-  int zn = 0;
-  unsigned char *z = stbi_zlib_compress((unsigned char *)(n ? data : ""), (int)n, &zn, 8);
+  size_t zn = 0;
+  uint8_t *z = df_zlib(data, n, &zn);
   p_begin(p, id);
-  buf_fmt(&p->out, "<<%s/Filter/FlateDecode/Length %d>>stream\n", dict, zn);
-  buf_add(&p->out, z, (size_t)zn);
+  buf_fmt(&p->out, "<<%s/Filter/FlateDecode/Length %zu>>stream\n", dict, zn);
+  buf_add(&p->out, z, zn);
   buf_str(&p->out, "\nendstream\nendobj\n");
-  STBIW_FREE(z);
+  free(z);
 }
 static void f2(Buf *b, double v) {
   out_num(b, v);
@@ -1912,44 +1899,31 @@ static void p_shade(Pdf *p, Buf *b, const Paint *g) {        /* the clip is set 
   p_mat(b, g->m);
   buf_fmt(b, "/S%d sh\n", id);
 }
-static int jpeg_rgb(const unsigned char *b, size_t n) {
-  size_t i = 2;
-  while (i + 9 < n && b[i] == 0xFF) {
-    int m = b[i + 1];
-    if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) return b[i + 9] == 3 && b[i + 4] == 8;
-    i += 2 + ((size_t)b[i + 2] << 8 | b[i + 3]);
-  }
-  return 0;
-}
-static void p_pixels(Pdf *p, Buf *b, const uint8_t *px, int w, int h, const unsigned char *jpg, size_t jn) {      /* into the unit square, upside down for the page */
+static void p_pixels(Pdf *p, Buf *b, const uint8_t *px, int w, int h, const uint8_t *file, size_t len) {      /* into the unit square, upside down for the page */
   int id = p_new(p), mask = 0;
   size_t i, n = (size_t)w * (size_t)h;
   char dict[200];
-  if (jpg && jpeg_rgb(jpg, jn)) {
+  PdfPic q;
+  if (file && pdf_pic(file, len, &q)) {                      /* the file goes in as it is */
     p_begin(p, id);
-    buf_fmt(&p->out, "<</Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length %zu>>stream\n", w, h, jn);
-    buf_add(&p->out, jpg, jn);
+    buf_fmt(&p->out, "<<%s/Length %zu>>stream\n", q.dict, q.n);
+    buf_add(&p->out, q.p, q.n);
     buf_str(&p->out, "\nendstream\nendobj\n");
+    free(q.own);
   }
   else {
-    uint8_t *c = xalloc(n * 3), *a = xalloc(n);
-    for (i = 0; i < n; i++) {
-      c[i * 3] = px[i * 4];
-      c[i * 3 + 1] = px[i * 4 + 1];
-      c[i * 3 + 2] = px[i * 4 + 2];
-      a[i] = px[i * 4 + 3];
-      if (a[i] < 255) mask = 1;
-    }
-    if (mask) {
+    uint8_t *c = xalloc(n * 4), *a;
+    memcpy(c, px, n * 4);
+    if ((a = rgba_split(c, n))) {
       mask = p_new(p);
       snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8", w, h);
       p_stream(p, mask, dict, a, n);
+      free(a);
     }
     i = (size_t)snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8", w, h);
     if (mask) snprintf(dict + i, sizeof dict - i, "/SMask %d 0 R", mask);
     p_stream(p, id, dict, c, n * 3);
     free(c);
-    free(a);
   }
   buf_fmt(&p->xo, "/X%d %d 0 R", id, id);
   buf_fmt(b, "1 0 0 -1 0 1 cm /X%d Do\n", id);
@@ -2019,7 +1993,7 @@ static void p_node(Pdf *p, Buf *b, int i, Rc page) {
   } else if (o->kind == O_IMAGE) {
     buf_str(t, "q\n");
     p_mat(t, mat_mul(o->m, mat_scale(o->im->w, o->im->h, pt(0, 0))));
-    p_pixels(p, t, o->im->px, o->im->w, o->im->h, o->im->file && o->im->file[0] == 0xFF ? o->im->file : NULL, o->im->len);
+    p_pixels(p, t, o->im->px, o->im->w, o->im->h, o->im->file, o->im->len);
     buf_str(t, "Q\n");
   }
   else {

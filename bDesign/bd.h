@@ -76,6 +76,9 @@ int bd_write_file(const char *path, const void *data, size_t n);   /* temp file 
 /* The host may supply bundled resources (APK assets ...). malloc'd result. */
 extern uint8_t *(*bd_resource_hook)(const char *path, size_t *n);
 uint8_t *bd_read_resource(const char *path, size_t *n);
+/* Read-only and kept: mapped from a resource directory where possible.  Give it back with bd_unmap_resource. */
+uint8_t *bd_map_resource(const char *path, size_t *n, int *mapped);
+void bd_unmap_resource(uint8_t *p, size_t n, int mapped);
 void bd_add_resource_dir(const char *dir);
 
 /* ── geometry ─────────────────────────────────────────────────────────── */

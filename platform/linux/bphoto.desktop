@@ -9,4 +9,4 @@ Exec=bphoto %f
 Icon=image-x-generic
 Terminal=false
 Categories=Graphics;2DGraphics;RasterGraphics;
-MimeType=image/x-bsuite-bphoto;image/png;image/jpeg;image/gif;image/bmp;image/tiff;image/x-tga;image/vnd.adobe.photoshop;image/x-adobe-dng;image/x-canon-cr2;image/x-nikon-nef;image/x-sony-arw;image/x-pentax-pef;
+MimeType=image/x-bsuite-bphoto;image/png;image/jpeg;image/gif;image/bmp;image/tiff;image/x-tga;image/x-portable-pixmap;image/x-portable-graymap;image/vnd.adobe.photoshop;image/x-adobe-dng;image/x-canon-cr2;image/x-nikon-nef;image/x-sony-arw;image/x-pentax-pef;

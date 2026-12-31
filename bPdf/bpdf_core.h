@@ -64,6 +64,8 @@ struct BpJob {
   char *note;                   /* text for the user, or NULL */
   volatile float progress;      /* 0..1, written by the tool */
   volatile int cancel;          /* set by the caller */
+  void (*sink)(BpJob *job);     /* or NULL: called after each new result, which it may write and free (data NULL) */
+  void *sink_ctx;
 };
 
 extern const BpTool bp_tools[];

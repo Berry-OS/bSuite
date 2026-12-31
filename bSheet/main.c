@@ -14,6 +14,7 @@
 #include "../common/lang.h"
 #define Style SheetStyle                 /* the macOS headers have a Style of their own */
 #include "sheet.h"
+#include "../common/image.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>
@@ -2634,59 +2635,41 @@ static void pdf_obj(int id) {
   buf_fmt(&F.o, "%d 0 obj\n", id);
 }
 static void pdf_stream(int id, const char *dict, const void *data, size_t n, int pack) {
-  Buf z = { 0 };
-  if (pack) {
-    uint32_t a = 1, b = 0;
-    buf_add(&z, "\x78\x01", 2);
-    deflate_raw(&z, data, n);
-    for (size_t i = 0; i < n; i++) {
-      a = (a + ((const uint8_t *)data)[i]) % 65521;
-      b = (b + a) % 65521;
-    }
-    uint8_t e[4] = { (uint8_t)(b >> 8), (uint8_t)b, (uint8_t)(a >> 8), (uint8_t)a };
-    buf_add(&z, e, 4);
-    data = z.p;
-    n = z.n;
-  }
+  uint8_t *z = pack ? df_zlib(data, n, &n) : NULL;
+  if (z) data = z;
   pdf_obj(id);
-  buf_fmt(&F.o, "<<%s%s/Length %lu>>\nstream\n", dict, pack ? "/Filter/FlateDecode" : "", (unsigned long)n);
+  buf_fmt(&F.o, "<<%s%s/Length %lu>>\nstream\n", dict, z ? "/Filter/FlateDecode" : "", (unsigned long)n);
   buf_add(&F.o, data, n);
   buf_str(&F.o, "\nendstream\nendobj\n");
-  free(z.p);
+  free(z);
 }
 static int pdf_image(Blob *b) {
   int w, h, n;
   char d[200];
   for (int i = 0; i < F.nim; i++) if (F.im[i].b == b) return i;
   if (F.nim == COUNT(F.im)) return -1;
-  if (!strcmp(b->ext, "jpg") || !strcmp(b->ext, "jpeg")) if (stbi_info_from_memory(b->p, (int)b->n, &w, &h, &n) && (n == 1 || n == 3)) {
-      int id = pdf_new();
-      snprintf(d, sizeof d, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/%s/Filter/DCTDecode", w, h, n == 1 ? "DeviceGray" : "DeviceRGB");
-      pdf_stream(id, d, b->p, b->n, 0);
-      F.im[F.nim].b = b;
-      F.im[F.nim].obj = id;
-      return F.nim++;
+  PdfPic q;
+  int id;
+  if (pdf_pic(b->p, b->n, &q)) {                                   /* goes in as it is */
+    pdf_stream(id = pdf_new(), q.dict, q.p, q.n, 0);
+    free(q.own);
+  } else {
+    uint8_t *p = stbi_load_from_memory(b->p, (int)b->n, &w, &h, &n, 4), *al;
+    if (!p) return -1;
+    size_t px = (size_t)w * (size_t)h;
+    int mask = 0;
+    if ((al = rgba_split(p, px))) {
+      mask = pdf_new();
+      snprintf(d, sizeof d, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceGray", w, h);
+      pdf_stream(mask, d, al, px, 1);
+      free(al);
     }
-  uint8_t *p = stbi_load_from_memory(b->p, (int)b->n, &w, &h, &n, 4);
-  if (!p) return -1;
-  size_t px = (size_t)w * (size_t)h;
-  uint8_t *al = xmalloc(px);
-  int see = 0, mask = 0;
-  for (size_t i = 0; i < px; i++) {
-    al[i] = p[i * 4 + 3];
-    see |= al[i] != 255;
-    memmove(p + i * 3, p + i * 4, 3);
+    id = pdf_new();
+    int k = snprintf(d, sizeof d, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceRGB", w, h);
+    if (mask) snprintf(d + k, sizeof d - (size_t)k, "/SMask %d 0 R", mask);
+    pdf_stream(id, d, p, px * 3, 1);
+    stbi_image_free(p);
   }
-  if (see) {
-    mask = pdf_new();
-    snprintf(d, sizeof d, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceGray", w, h);
-    pdf_stream(mask, d, al, px, 1);
-  }
-  int id = pdf_new(), k = snprintf(d, sizeof d, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/DeviceRGB", w, h);
-  if (mask) snprintf(d + k, sizeof d - (size_t)k, "/SMask %d 0 R", mask);
-  pdf_stream(id, d, p, px * 3, 1);
-  free(al);
-  stbi_image_free(p);
   F.im[F.nim].b = b;
   F.im[F.nim].obj = id;
   return F.nim++;

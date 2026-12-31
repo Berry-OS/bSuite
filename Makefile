@@ -1,4 +1,4 @@
-APPS := b3D bCad bDesign bIllust bPdf bPhoto bPre bSheet bWord
+APPS := b3D bCad bDesign bEpub bIllust bPdf bPhoto bPre bSheet bWord
 TARGETS := linux macos windows web ios android test clean
 
 .PHONY: all native $(APPS) $(TARGETS)

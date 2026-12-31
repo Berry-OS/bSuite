@@ -20,7 +20,7 @@ This works with AcroForm text fields, checkboxes, radio buttons and single-choic
 
 - **EPUB to PDF**: the parts of an EPUB 2 / 3 in reading order, the table of contents (nav / NCX) as bookmarks, and the title, author and language as document information. Covers, ruby (the readings are left out of the text) and file names with `%20` and the like work
 - **PDF to EPUB**: reflowable text split into paragraphs and headings, or each page as a picture in a fixed layout (also right to left). The contents come from the bookmarks, or from large headings when there are none. A PDF without text becomes pictures by itself
-- An EPUB opened in the editor is converted to a PDF and shown; saving writes a PDF
+- An EPUB opened in the editor is converted to a PDF and shown; saving writes a PDF. To just read a book, use [bEpub](../bEpub/README.md), which does not convert it
 
 ## Build
 

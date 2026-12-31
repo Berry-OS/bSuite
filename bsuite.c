@@ -7,7 +7,7 @@
 #include <string.h>
 #include <strings.h>
 
-#define APPS(X) X(b3D) X(bCad) X(bDesign) X(bIllust) X(bPdf) X(bPhoto) X(bPre) X(bSheet) X(bWord)
+#define APPS(X) X(b3D) X(bCad) X(bDesign) X(bEpub) X(bIllust) X(bPdf) X(bPhoto) X(bPre) X(bSheet) X(bWord)
 #define DECLARE(name) int name##_main(int, char **);
 APPS(DECLARE)
 

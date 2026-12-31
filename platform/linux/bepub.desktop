@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=bEpub
+GenericName=E-book Reader
+GenericName[ja]=電子書籍リーダー
+Comment=Read EPUB books, with vertical Japanese text
+Comment[ja]=EPUB の本を縦書き・横書きで読みます
+Exec=bepub %f
+Icon=accessories-dictionary
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/epub+zip;

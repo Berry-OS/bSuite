@@ -140,6 +140,7 @@ enum { PO_NULL, PO_BOOL, PO_INT, PO_REAL, PO_STR, PO_NAME, PO_ARR, PO_DICT, PO_R
 struct CatsPdfObj {
   guint8 type;
   guint8 hex;
+  guint8 cname;               /* v.name is a constant string (a keyword) and is not freed */
   gboolean has_stream;
   guint num;                  /* object number when loaded as an indirect object */
   union {
@@ -157,31 +158,34 @@ struct CatsPdfObj {
   guint8 *sown;               /* owned copy of the stream bytes, when not inside the file */
 };
 
-static void pdf__obj_destroy(gpointer p)
+static void pdf__obj_clear(PObj *o)
 {
-  PObj *o = p;
   switch (o->type) {
   case PO_STR: g_free(o->v.s.p); break;
-  case PO_NAME: case PO_KW: g_free(o->v.name); break;
+  case PO_NAME: case PO_KW: if (!o->cname) g_free(o->v.name); break;
   case PO_ARR: g_ptr_array_free(o->v.a, TRUE); break;
   case PO_DICT: g_hash_table_destroy(o->v.d); break;
   default: break;
   }
   g_free(o->sown);
-  g_free(o);
+}
+static void pdf__obj_destroy(gpointer p)
+{
+  pdf__obj_clear(p);
+  g_free(p);
 }
 
 static GPtrArray *pdf__arena_new(void) { return g_ptr_array_new_with_free_func(pdf__obj_destroy); }
 
-static PObj *pdf__new(GPtrArray *ar, int type)
+static PObj *pdf__init(GPtrArray *ar, PObj *o, int type)
 {
-  PObj *o = g_new0(PObj, 1);
   o->type = (guint8)type;
   if (type == PO_ARR) o->v.a = g_ptr_array_new();
   else if (type == PO_DICT) o->v.d = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
   g_ptr_array_add(ar, o);
   return o;
 }
+static PObj *pdf__new(GPtrArray *ar, int type) { return pdf__init(ar, g_new0(PObj, 1), type); }
 
 static PObj *pdf__new_int(GPtrArray *ar, gint64 i) { PObj *o = pdf__new(ar, PO_INT); o->v.i = i; return o; }
 static PObj *pdf__new_real(GPtrArray *ar, double r) { PObj *o = pdf__new(ar, PO_REAL); o->v.r = r; return o; }
@@ -222,10 +226,78 @@ typedef struct {
   gsize n, pos;
   GPtrArray *ar;
   gboolean refs;
+  PObj *spare;                /* objects to use again, linked through v.name (pdf__run between operators) */
 } PLex;
 
-static gboolean pdf__ws(int c) { return c == 0 || c == 9 || c == 10 || c == 12 || c == 13 || c == 32; }
-static gboolean pdf__delim(int c) { return c && strchr("()<>[]{}/%", c) != NULL; }
+/* 1: white space, 2: delimiter */
+static const guint8 pdf__cc[256] = {[0] = 1, [9] = 1, [10] = 1, [12] = 1, [13] = 1, [32] = 1, ['('] = 2, [')'] = 2, ['<'] = 2,
+  ['>'] = 2, ['['] = 2, [']'] = 2, ['{'] = 2, ['}'] = 2, ['/'] = 2, ['%'] = 2};
+static gboolean pdf__ws(int c) { return pdf__cc[(guint8)c] & 1; }
+static gboolean pdf__delim(int c) { return pdf__cc[(guint8)c] & 2; }
+
+static PObj *pdf__lnew(PLex *L, int type)
+{
+  PObj *o = L->spare;
+  if (!o) return pdf__new(L->ar, type);
+  L->spare = (PObj *)(void *)o->v.name;
+  memset(o, 0, sizeof *o);
+  return pdf__init(L->ar, o, type);
+}
+/* The objects of the last operator go back to L->spare instead of to malloc. */
+static void pdf__lex_recycle(PLex *L)
+{
+  GPtrArray *ar = L->ar;
+  for (guint i = 0; i < ar->len; i++) {
+    PObj *o = ar->pdata[i];
+    pdf__obj_clear(o);
+    o->v.name = (char *)(void *)L->spare;
+    L->spare = o;
+  }
+  ar->len = 0;
+}
+static void pdf__lex_spare_free(PLex *L)
+{
+  while (L->spare) {
+    PObj *o = L->spare;
+    L->spare = (PObj *)(void *)o->v.name;
+    g_free(o);
+  }
+}
+
+/* The operators of content streams (and the one-character tokens), so that a keyword needs no copy: sorted by
+ * their bytes read as a little-endian number. */
+static const guint32 pdf__op_key[] = {
+  0x22, 0x27, 0x29, 0x3e, 0x42, 0x46, 0x47, 0x4a, 0x4b, 0x4d, 0x51, 0x53, 0x57, 0x5d, 0x62, 0x63, 0x64, 0x66, 0x67, 0x68,
+  0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x71, 0x73, 0x76, 0x77, 0x79, 0x7b, 0x7d, 0x2a42, 0x2a54, 0x2a57, 0x2a62, 0x2a66,
+  0x3064, 0x3164, 0x4353, 0x4449, 0x4454, 0x4752, 0x4942, 0x4945, 0x4a54, 0x4c54, 0x5044, 0x504d, 0x5343, 0x5442, 0x5445,
+  0x5842, 0x5845, 0x6354, 0x6373, 0x6454, 0x6572, 0x6654, 0x6772, 0x6873, 0x6972, 0x6a54, 0x6d54, 0x6d63, 0x6f44, 0x7254,
+  0x7354, 0x7363, 0x7367, 0x7754, 0x7a54, 0x434442, 0x434d42, 0x434d45, 0x4e4353, 0x6e6373};
+static const char *const pdf__op_str[] = {
+  "\"", "'", ")", ">", "B", "F", "G", "J", "K", "M", "Q", "S", "W", "]", "b", "c", "d", "f", "g", "h", "i", "j", "k", "l",
+  "m", "n", "q", "s", "v", "w", "y", "{", "}", "B*", "T*", "W*", "b*", "f*", "d0", "d1", "SC", "ID", "TD", "RG", "BI", "EI",
+  "TJ", "TL", "DP", "MP", "CS", "BT", "ET", "BX", "EX", "Tc", "sc", "Td", "re", "Tf", "rg", "sh", "ri", "Tj", "Tm", "cm",
+  "Do", "Tr", "Ts", "cs", "gs", "Tw", "Tz", "BDC", "BMC", "EMC", "SCN", "scn"};
+static const char *pdf__op_name(const char *t, gsize len)
+{
+  if (len > 3) return NULL;
+  guint32 k = 0;
+  for (gsize i = 0; i < len; i++) k |= (guint32)(guint8)t[i] << (8 * i);
+  int lo = 0, hi = (int)G_N_ELEMENTS(pdf__op_key) - 1;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    if (pdf__op_key[mid] == k) return pdf__op_str[mid];
+    if (pdf__op_key[mid] < k) lo = mid + 1; else hi = mid - 1;
+  }
+  return NULL;
+}
+static PObj *pdf__lex_kw(PLex *L, const char *t, gsize len)
+{
+  PObj *o = pdf__lnew(L, PO_KW);
+  const char *k = pdf__op_name(t, len);
+  if (k) o->v.name = (char *)k, o->cname = 1;
+  else o->v.name = g_strndup(t, len);
+  return o;
+}
 static int pdf__hexval(int c)
 {
   if (c >= '0' && c <= '9') return c - '0';
@@ -273,23 +345,33 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
   if (L->pos >= L->n || depth > 200) return NULL;
   int c = L->d[L->pos];
   if (c == '/') {
-    L->pos++;
-    GString *s = g_string_new(NULL);
-    while (L->pos < L->n && !pdf__ws(L->d[L->pos]) && !pdf__delim(L->d[L->pos])) {
-      int ch = L->d[L->pos++];
-      if (ch == '#' && L->pos + 1 < L->n && pdf__hexval(L->d[L->pos]) >= 0 && pdf__hexval(L->d[L->pos + 1]) >= 0) {
-        ch = pdf__hexval(L->d[L->pos]) * 16 + pdf__hexval(L->d[L->pos + 1]);
-        L->pos += 2;
+    gsize st = ++L->pos;
+    gboolean esc = FALSE;
+    while (L->pos < L->n && !pdf__cc[L->d[L->pos]]) esc |= L->d[L->pos++] == '#';
+    PObj *o = pdf__lnew(L, PO_NAME);
+    if (!esc) { o->v.name = g_strndup((const char *)L->d + st, L->pos - st); return o; }
+    char *s = g_malloc(L->pos - st + 1), *w = s;
+    for (gsize i = st; i < L->pos;) {
+      int ch = L->d[i++];
+      if (ch == '#' && i + 1 < L->n && pdf__hexval(L->d[i]) >= 0 && pdf__hexval(L->d[i + 1]) >= 0) {
+        ch = pdf__hexval(L->d[i]) * 16 + pdf__hexval(L->d[i + 1]);
+        i += 2;
       }
-      g_string_append_c(s, (char)ch);
+      *w++ = (char)ch;
     }
-    PObj *o = pdf__new(L->ar, PO_NAME);
-    o->v.name = g_string_free(s, FALSE);
+    *w = 0;
+    o->v.name = s;
     return o;
   }
   if (c == '(') {
-    L->pos++;
-    GByteArray *s = g_byte_array_new();
+    gsize q = ++L->pos;
+    for (int lv = 1; q < L->n; q++) {         /* the end, for the size: escapes only make it shorter */
+      if (L->d[q] == '\\') q++;
+      else if (L->d[q] == '(') lv++;
+      else if (L->d[q] == ')' && --lv == 0) break;
+    }
+    PObj *o = pdf__lnew(L, PO_STR);
+    guint8 *s = o->v.s.p = g_malloc(MIN(q, L->n) - L->pos + 1), *w = s;
     int level = 1;
     while (L->pos < L->n) {
       int ch = L->d[L->pos++];
@@ -313,17 +395,16 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
         }
       } else if (ch == '(') level++;
       else if (ch == ')') { if (--level == 0) break; }
-      guint8 b = (guint8)ch;
-      g_byte_array_append(s, &b, 1);
+      *w++ = (guint8)ch;
     }
-    PObj *o = pdf__new_str(L->ar, s->data, s->len);
-    g_byte_array_free(s, TRUE);
+    *w = 0;
+    o->v.s.n = (gsize)(w - s);
     return o;
   }
   if (c == '<') {
     if (L->pos + 1 < L->n && L->d[L->pos + 1] == '<') {
       L->pos += 2;
-      PObj *o = pdf__new(L->ar, PO_DICT);
+      PObj *o = pdf__lnew(L, PO_DICT);
       for (;;) {
         pdf__skip(L);
         if (L->pos >= L->n) break;
@@ -336,7 +417,7 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
         }
         if (k->type != PO_NAME) continue;
         pdf__skip(L);
-        if (L->pos + 1 < L->n && L->d[L->pos] == '>' && L->d[L->pos + 1] == '>') { pdf__dset(o, k->v.name, pdf__new(L->ar, PO_NULL)); continue; }
+        if (L->pos + 1 < L->n && L->d[L->pos] == '>' && L->d[L->pos + 1] == '>') { pdf__dset(o, k->v.name, pdf__lnew(L, PO_NULL)); continue; }
         PObj *v = pdf__lex_obj(L, depth + 1);
         if (!v) break;
         if (v->type == PO_KW) { if (v->v.name[0] == 0 || strlen(v->v.name) < 12) continue; }
@@ -344,25 +425,28 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
       }
       return o;
     }
-    L->pos++;
-    GByteArray *s = g_byte_array_new();
+    gsize q = ++L->pos;
+    const guint8 *gt = memchr(L->d + q, '>', L->n - q);
+    gsize e = gt ? (gsize)(gt - L->d) : L->n;
+    PObj *o = pdf__lnew(L, PO_STR);
+    guint8 *s = o->v.s.p = g_malloc((e - q) / 2 + 2), *w = s;
     int hi = -1;
-    while (L->pos < L->n && L->d[L->pos] != '>') {
-      int h = pdf__hexval(L->d[L->pos++]);
+    for (; L->pos < e; L->pos++) {
+      int h = pdf__hexval(L->d[L->pos]);
       if (h < 0) continue;
       if (hi < 0) hi = h;
-      else { guint8 b = (guint8)(hi * 16 + h); g_byte_array_append(s, &b, 1); hi = -1; }
+      else *w++ = (guint8)(hi * 16 + h), hi = -1;
     }
-    if (hi >= 0) { guint8 b = (guint8)(hi * 16); g_byte_array_append(s, &b, 1); }
+    if (hi >= 0) *w++ = (guint8)(hi * 16);
     if (L->pos < L->n) L->pos++;
-    PObj *o = pdf__new_str(L->ar, s->data, s->len);
+    *w = 0;
+    o->v.s.n = (gsize)(w - s);
     o->hex = 1;
-    g_byte_array_free(s, TRUE);
     return o;
   }
   if (c == '[') {
     L->pos++;
-    PObj *o = pdf__new(L->ar, PO_ARR);
+    PObj *o = pdf__lnew(L, PO_ARR);
     for (;;) {
       pdf__skip(L);
       if (L->pos >= L->n) break;
@@ -378,18 +462,26 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
   if (c == ']' || c == ')' || c == '>' || c == '{' || c == '}') {
     L->pos++;
     if (c == '>' && L->pos < L->n && L->d[L->pos] == '>') L->pos++;
-    PObj *o = pdf__new(L->ar, PO_KW);
-    char one[2] = {(char)c, 0};
-    o->v.name = g_strdup(one);
-    return o;
+    char one = (char)c;
+    return pdf__lex_kw(L, &one, 1);
   }
   /* number or keyword */
   gsize st = L->pos;
-  while (L->pos < L->n && !pdf__ws(L->d[L->pos]) && !pdf__delim(L->d[L->pos])) L->pos++;
+  while (L->pos < L->n && !pdf__cc[L->d[L->pos]]) L->pos++;
   if (L->pos == st) { L->pos++; return pdf__lex_obj(L, depth); }
   gsize len = L->pos - st;
   const char *t = (const char *)L->d + st;
   int c0 = (guchar)t[0];
+  if (g_ascii_isdigit(c0) && len <= 18) {   /* plain digits: what strtoll gives, without copying them */
+    gint64 v = 0;
+    gsize i = 0;
+    while (i < len && g_ascii_isdigit(t[i])) v = v * 10 + (t[i++] - '0');
+    if (i == len) {
+      PObj *o = pdf__lnew(L, PO_INT);
+      o->v.i = v;
+      return L->refs ? pdf__lex_ref_tail(L, o) : o;
+    }
+  }
   if (g_ascii_isdigit(c0) || c0 == '-' || c0 == '+' || c0 == '.') {
     gboolean isint = TRUE, ok = FALSE;
     for (gsize i = 0; i < len; i++) {
@@ -406,24 +498,22 @@ static PObj *pdf__lex_obj(PLex *L, int depth)
       const char *b = buf;
       while (b[0] == '-' && b[1] == '-') b++;
       if (isint && strchr(b + 1, '-') == NULL) {
-        PObj *o = pdf__new(L->ar, PO_INT);
+        PObj *o = pdf__lnew(L, PO_INT);
         gint64 v = g_ascii_strtoll(b, NULL, 10);
         o->v.i = v;
         if (L->refs && v >= 0 && b[0] != '+' && b[0] != '-') return pdf__lex_ref_tail(L, o);
         return o;
       }
-      PObj *o = pdf__new(L->ar, PO_REAL);
+      PObj *o = pdf__lnew(L, PO_REAL);
       double v = g_ascii_strtod(b, NULL);
       o->v.r = isfinite(v) ? v : 0;
       return o;
     }
   }
-  if (len == 4 && !memcmp(t, "true", 4)) { PObj *o = pdf__new(L->ar, PO_BOOL); o->v.b = TRUE; return o; }
-  if (len == 5 && !memcmp(t, "false", 5)) return pdf__new(L->ar, PO_BOOL);
-  if (len == 4 && !memcmp(t, "null", 4)) return pdf__new(L->ar, PO_NULL);
-  PObj *o = pdf__new(L->ar, PO_KW);
-  o->v.name = g_strndup(t, len);
-  return o;
+  if (len == 4 && !memcmp(t, "true", 4)) { PObj *o = pdf__lnew(L, PO_BOOL); o->v.b = TRUE; return o; }
+  if (len == 5 && !memcmp(t, "false", 5)) return pdf__lnew(L, PO_BOOL);
+  if (len == 4 && !memcmp(t, "null", 4)) return pdf__lnew(L, PO_NULL);
+  return pdf__lex_kw(L, t, len);
 }
 
 /* ------------------------------------------------------------------ filters */
@@ -2032,6 +2122,8 @@ typedef struct PFont {
   guint8 *c2g;
   gsize nc2g;
   PObj *cprocs, *res3, *dict;
+  GHashTable *pcache;        /* Type3: glyph name -> decoded procedure (its length, then the bytes) */
+  gsize pcache_bytes;
   double fm[6];
   cairo_font_face_t *tface;
   cairo_font_face_t *cface;  /* the embedded font program */
@@ -2056,6 +2148,7 @@ static void pdf__free_font(gpointer p)
   if (f->wr) g_array_free(f->wr, TRUE);
   pdf__cmap_free(f->enc); pdf__cmap_free(f->tou);
   if (f->lcache) g_hash_table_destroy(f->lcache);
+  if (f->pcache) g_hash_table_destroy(f->pcache);
   g_free(f->c2g);
   if (f->tface) cairo_font_face_destroy(f->tface);
 #ifdef CATS_PDF_WITH_FREETYPE
@@ -3189,6 +3282,112 @@ static void pdf__fill_stroke_current(PCtx *x, int mode)
   cairo_new_path(cr);
 }
 
+/* The procedure of a Type3 glyph, kept with the font (4 MB at most) so that a glyph drawn again is not
+ * decoded again.  A procedure of operators with numbers only (the usual outline: d1, m, l, c, h, f) is
+ * also kept read: its operators and their numbers, so that drawing it again does not lex it again.
+ * pdf__t3_run does exactly what pdf__run does with the bytes. */
+typedef struct { const char *op; guint first, n; } PT3Op;
+typedef struct {
+  gsize l;         /* the bytes, when not read */
+  PT3Op *ops;      /* when read */
+  guint nops;
+  PObj *args;
+  guint8 bytes[];
+} PT3;
+static void pdf__t3_free(gpointer p)
+{
+  PT3 *e = p;
+  g_free(e->ops);
+  g_free(e->args);
+  g_free(e);
+}
+static void pdf__t3_read(PT3 *e)
+{
+  GPtrArray *ar = pdf__arena_new();
+  PLex L = {e->bytes, e->l, 0, ar, FALSE};
+  GArray *ops = g_array_new(FALSE, FALSE, sizeof(PT3Op)), *args = g_array_new(FALSE, FALSE, sizeof(PObj));
+  guint pend = 0;
+  gboolean ok = TRUE;
+  for (;;) {
+    PObj *t = pdf__lex_obj(&L, 0);
+    if (!t) break;
+    if (t->type != PO_KW) {
+      if (t->type != PO_INT && t->type != PO_REAL) { ok = FALSE; break; }
+      if (pend < 64) {
+        PObj c = {0};
+        c.type = t->type;
+        c.v = t->v;
+        g_array_append_val(args, c);
+        pend++;
+      }
+      continue;
+    }
+    /* an operator named in the table, and not an inline image (which reads on in the bytes) */
+    if (!t->cname || !strcmp(t->v.name, "BI")) { ok = FALSE; break; }
+    PT3Op o = {t->v.name, args->len - pend, pend};
+    g_array_append_val(ops, o);
+    pend = 0;
+    pdf__lex_recycle(&L);
+  }
+  if (ok && ops->len) {
+    g_array_set_size(args, args->len - pend);
+    e->nops = ops->len;
+    e->ops = (PT3Op *)(void *)g_array_free(ops, FALSE);
+    e->args = (PObj *)(void *)g_array_free(args, FALSE);
+  } else {
+    g_array_free(ops, TRUE);
+    g_array_free(args, TRUE);
+  }
+  pdf__lex_spare_free(&L);
+  g_ptr_array_free(ar, TRUE);
+}
+static void pdf__exec(PCtx *x, const char *op, GPtrArray *a, PLex *L);
+static void pdf__t3_run(PCtx *x, const PT3 *e, PObj *res)
+{
+  PObj *saved_res = x->res;
+  if (res) x->res = res;
+  gboolean saved_nocolor = x->nocolor;
+  gpointer pv[64];
+  GPtrArray a = {pv, 0, 64, NULL};
+  for (guint i = 0; i < e->nops && x->ops < CATS_PDF__MAX_OPS; i++) {
+    const PT3Op *o = &e->ops[i];
+    x->ops++;
+    if (cairo_status(x->cr) != CAIRO_STATUS_SUCCESS) continue;
+    for (guint k = 0; k < o->n; k++) pv[k] = &e->args[o->first + k];
+    a.len = o->n;
+    pdf__exec(x, o->op, &a, NULL);
+  }
+  x->nocolor = saved_nocolor;
+  x->res = saved_res;
+}
+/* *own is set when the caller has to free the bytes (the cache is full) */
+static const PT3 *pdf__t3_proc(CatsPdf *pdf, PFont *f, const char *gn, PObj *proc, guint8 **own, gsize *ol)
+{
+  *own = NULL;
+  PT3 *hit = f->pcache ? g_hash_table_lookup(f->pcache, gn) : NULL;
+  if (hit) return hit;
+  const char *st;
+  gsize l;
+  guint8 *d = pdf__stream(pdf, proc, &l, &st, NULL);
+  if (!d) return NULL;
+  if (f->pcache_bytes + l > (4u << 20)) { *ol = l; *own = d; return NULL; }
+  if (!f->pcache) f->pcache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, pdf__t3_free);
+  PT3 *e = g_malloc0(sizeof *e + l + 1);
+  e->l = l;
+  memcpy(e->bytes, d, l);
+  g_free(d);
+  pdf__t3_read(e);
+  if (e->ops) { /* the bytes are not needed again */
+    PT3 *r = g_realloc(e, sizeof *e);
+    e = r;
+    e->l = 0;
+    l = e->nops * sizeof(PT3Op) + (e->ops[e->nops - 1].first + e->ops[e->nops - 1].n) * sizeof(PObj);
+  }
+  g_hash_table_insert(f->pcache, g_strdup(gn), e);
+  f->pcache_bytes += l + sizeof *e;
+  return e;
+}
+
 static void pdf__show_string(PCtx *x, const guint8 *s, gsize n)
 {
   PGS *g = &x->gs;
@@ -3207,8 +3406,11 @@ static void pdf__show_string(PCtx *x, const guint8 *s, gsize n)
         const char *gn = f->gname[c.code & 255];
         PObj *proc = (gn && f->cprocs) ? pdf__dget(x->pdf, f->cprocs, gn) : NULL;
         if (proc && proc->has_stream && x->depth < CATS_PDF__MAX_DEPTH) {
-          gsize l; const char *st;
-          guint8 *data = pdf__stream(x->pdf, proc, &l, &st, NULL);
+          gsize l = 0;
+          guint8 *own;
+          const PT3 *e = pdf__t3_proc(x->pdf, f, gn, proc, &own, &l);
+          const guint8 *data = e ? e->bytes : own;
+          if (e && !e->ops) l = e->l;
           if (data) {
             guint depth_stack = x->stack->len;
             cairo_save(cr);
@@ -3223,7 +3425,8 @@ static void pdf__show_string(PCtx *x, const guint8 *s, gsize n)
             cairo_transform(cr, &F);
             gboolean nc = x->nocolor;
             x->depth++;
-            pdf__run(x, data, l, f->res3 ? f->res3 : x->res);
+            if (e && e->ops) pdf__t3_run(x, e, f->res3 ? f->res3 : x->res);
+            else pdf__run(x, data, l, f->res3 ? f->res3 : x->res);
             x->depth--;
             x->nocolor = nc;
             while (x->stack->len > depth_stack) {
@@ -3235,7 +3438,7 @@ static void pdf__show_string(PCtx *x, const guint8 *s, gsize n)
             x->gs = saved;
             x->tm = tm; x->tlm = tlm;
             cairo_restore(cr);
-            g_free(data);
+            g_free(own);
           }
         }
       } else {
@@ -3636,12 +3839,13 @@ static void pdf__run(PCtx *x, const guint8 *d, gsize n, PObj *res)
       pdf__exec(x, t->v.name, args, &L);
     }
     g_ptr_array_set_size(args, 0);
-    g_ptr_array_set_size(ar, 0);
+    pdf__lex_recycle(&L);
   }
   /* unbalanced q at the end of a stream is the caller's business; unbalanced BDC is not */
   x->nocolor = saved_nocolor;
   g_ptr_array_free(args, TRUE);
   g_ptr_array_free(ar, TRUE);
+  pdf__lex_spare_free(&L);
   x->res = saved_res;
 }
 
@@ -3806,6 +4010,8 @@ static inline guint8 *cats_pdf_render_rect(CatsPdf *pdf, int page, int width, in
         guint32 argb = src[xx];
         guint a = argb >> 24;
         dst[3] = 255;
+        if (a == 255) { dst[0] = (guint8)(argb >> 16); dst[1] = (guint8)(argb >> 8); dst[2] = (guint8)argb; continue; }
+        if (!a) { dst[0] = dst[1] = dst[2] = 255; continue; }
         for (guint c = 0; c < 3; c++) {
           guint channel = (argb >> ((2 - c) * 8)) & 255;
           dst[c] = a ? (guint8)MIN(255u, (channel * 255 + a / 2) / a) : 255;

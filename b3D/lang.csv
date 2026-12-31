@@ -731,6 +731,7 @@ bones missing in pose:,pose に無い骨:
 Lines,線
 The VRM has no shapes,VRM に形がありません
 Cannot be read as glTF,glTF として読めません
+The shapes are compressed (%s): export the file without compression,形状が圧縮されています (%s)。圧縮なしで書き出してください
 The glTF is empty,glTF に何も入っていません
 There are no shapes in it,形が入っていません
 "Objects that are not faces, such as curves and text, not read: %u",曲線や文字など、面でない %u 個は読み込んでいません

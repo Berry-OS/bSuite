@@ -61,9 +61,7 @@ define MAC_PLIST
 <key>LSMinimumSystemVersion</key><string>11.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>PDF</string><key>CFBundleTypeRole</key><string>Editor</string>
-<key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array></dict>
-<dict><key>CFBundleTypeName</key><string>EPUB</string><key>CFBundleTypeRole</key><string>Viewer</string>
-<key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>org.idpf.epub-container</string></array></dict></array>
+<key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>com.adobe.pdf</string></array></dict></array>
 </dict></plist>
 endef
 export MAC_PLIST
@@ -97,7 +95,7 @@ Comment[ja]=PDF のツール・閲覧・編集
 Exec=bpdf %f
 Icon=bpdf
 Categories=Office;Viewer;
-MimeType=application/pdf;application/epub+zip;
+MimeType=application/pdf;
 endef
 export DESKTOP
 
@@ -294,7 +292,7 @@ install: all
 	install -d $(DESTDIR)$(PREFIX)/share/applications $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
 	printf '%s\n' "$$DESKTOP" > $(DESTDIR)$(PREFIX)/share/applications/bpdf.desktop
 	printf '%s\n' "$$ICON_SVG" > $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/bpdf.svg
-LIBS := -lm
+LIBS := -lm -pthread
 endif
 
 cli: $(B)/bpdf-cli

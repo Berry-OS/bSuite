@@ -298,8 +298,11 @@ static void clamp_view(void) {
   D->sx = CLAMP(D->sx, 0, (float)D->w);
   D->sy = CLAMP(D->sy, 0, (float)D->h);
 }
+static float fit_zoom(void) {
+  return CLAMP(fminf((g_view.w - 36) / (float)D->w, (g_view.h - 36) / (float)D->h) * g_px, .01f, 32);
+}
 static void fit_view(void) {
-  D->zoom = CLAMP(fminf((g_view.w - 36) / (float)D->w, (g_view.h - 36) / (float)D->h) * g_px, .01f, 32);
+  D->zoom = fit_zoom();
   D->sx = (float)D->w / 2;
   D->sy = (float)D->h / 2;
   ui(UI_STAT);
@@ -1912,22 +1915,12 @@ static void dlg_head(Buf *o, const char *t) {
   sl_drop('p');
   buf_fmt(o, "<div class=\"dt\">%s</div>", t);
 }
-static void dlg_in(Buf *o, const char *label, const char *id, const char *v) {
-  buf_fmt(o, "<div class=\"fd\"><div class=\"dl\">%s</div><input class=\"di\" type=\"text\" id=\"%s\" value=\"", label, id);
-  hesc(o, v);
-  buf_str(o, "\"></div>");
-}
+#define DLG_OWN_CLOSE
+#include "../common/dialog.h"
 static void dlg_num(Buf *o, const char *label, const char *id, double v) {
   char t[32];
   snprintf(t, sizeof t, "%.6g", v);
   dlg_in(o, label, id, t);
-}
-static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
-  int i;
-  g_seg[g] = on;
-  buf_str(o, "<div class=\"segs\">");
-  for (i = 0; i < n; i++) buf_fmt(o, "<div class=\"seg%s\" id=\"s-%d-%d\" onclick=\"cmd\">%s</div>", i == on ? " on" : "", g, i, l[i]);
-  buf_str(o, "</div>");
 }
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
   int side = kind == DL_OP || kind == DL_FX || kind == DL_BRUSH;
@@ -1945,26 +1938,6 @@ static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const ch
   luna_focus_element(focus ? by_id(focus) : -1);
   if (focus && by_id(focus) >= 0) luna_input_select_all(by_id(focus));
   redraw();
-}
-static double num(const char *id, double lo, double hi, double def) {
-  char *e;
-  const char *s = val(id);
-  double v = strtod(s, &e);
-  return e == s || !(v == v) ? def : CLAMP(v, lo, hi);
-}
-static void info(const char *title, const char *msg) {
-  Buf o = {0};
-  const char *s, *e;
-  dlg_head(&o, title);
-  for (s = msg; *s; s = *e ? e + 1 : e) {
-    char t[600];
-    e = s + strcspn(s, "\n");
-    snprintf(t, sizeof t, "%.*s", (int)(e - s), s);
-    buf_str(&o, "<div class=\"dm\">");
-    hesc(&o, t);
-    buf_str(&o, "</div>");
-  }
-  dlg_open(DL_INFO, &o, "OK", NULL, NULL);
 }
 static int paintable(void) {
   Layer *l = doc_cur(D);
@@ -5890,11 +5863,8 @@ static void on_render(int fw, int fh, void *ud) {
     last = g_view;
     if (D->fit && g_view.w > 40) fit_view();
   }
-  else if (D->fit && g_view.w > 40) {
-    float z = D->zoom;
-    fit_view();
-    if (z == D->zoom) g_ui &= ~UI_STAT;
-  }
+  /* Fitted already, the view must not ask for another frame: that kept the window drawing 60 times a second. */
+  else if (D->fit && g_view.w > 40 && (fit_zoom() != D->zoom || D->sx != (float)D->w / 2 || D->sy != (float)D->h / 2)) fit_view();
   luna_p_glDisable(GL_SCISSOR_TEST);
   upload(doc_update(D));
   upload_sel();
@@ -5931,7 +5901,7 @@ static void on_render(int fw, int fh, void *ud) {
     }
   }
   g_frames++;
-  if (g_frames < 6 || g_ui) redraw();
+  if (g_frames < 6 || g_ui || *g_shot) redraw();                     /* a shot counts frames */
   if (*g_shot && g_script_end && g_frames == g_script_end + 20) luna_request_screenshot(g_shot);
   luna_flush_pending_screenshot();
   if (*g_shot && g_script_end && g_frames > g_script_end + 24) exit(0);

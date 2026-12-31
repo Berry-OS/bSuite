@@ -8,30 +8,17 @@
 #include "bd.h"
 #include <time.h>
 #include <stdarg.h>
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#endif
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_STATIC
-#include "stb_truetype.h"
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_STATIC
-#define STBI_NO_STDIO
-#define STBI_NO_HDR
-#include "stb_image.h"
-#include "../common/deflate.h"
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#define STB_IMAGE_WRITE_STATIC
-#define STBI_WRITE_NO_STDIO
-#include "stb_image_write.h"
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 #ifdef _WIN32
 #include <windows.h>
+#elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#define BD_MAP 1
 #endif
+#include "../common/image.h"
+#include "../common/stb.h"
 
 void *bd_alloc(size_t n) {
   void *p = calloc(1, n ? n : 1);
@@ -566,6 +553,19 @@ uint8_t *bd_read_file(const char *path, size_t *n) {
   if (!f) return NULL;
   uint8_t *d = NULL;
   size_t cap = 0, len = 0;
+  long size;
+  /* The size of a plain file is known: one block of just that size, not doublings and copies of up to twice it. */
+  if (!fseek(f, 0, SEEK_END) && (size = ftell(f)) >= 0 && size < 0x7FFFFFF0L && !fseek(f, 0, SEEK_SET)) {
+    if (!(d = malloc((size_t)size + 1))) {
+      fclose(f);
+      return NULL;
+    }
+    int c;
+    cap = (size_t)size;
+    len = fread(d, 1, cap, f);
+    if (len < cap || (c = fgetc(f)) == EOF) goto done;
+    ungetc(c, f);                                                        /* it grew meanwhile: read on */
+  } else clearerr(f);
   for (;;) {
     if (cap - len < 65536) {
       cap = cap ? cap * 2 : 1 << 17;
@@ -581,6 +581,7 @@ uint8_t *bd_read_file(const char *path, size_t *n) {
     if (!k) break;
     len += k;
   }
+done:;
   int bad = ferror(f);
   fclose(f);
   if (bad) {
@@ -621,6 +622,48 @@ uint8_t *bd_read_resource(const char *path, size_t *n) {
     if (d) return d;
   }
   return bd_read_file(path, n);
+}
+/* Fonts are only read, and only the pages with the glyphs in use are needed: mapped, they are the system's cache. */
+#ifdef BD_MAP
+static uint8_t *map_file(const char *path, size_t *n) {
+  struct stat st;
+  void *p = MAP_FAILED;
+  int h = open(path, O_RDONLY | O_CLOEXEC);
+  if (h < 0) return NULL;
+  if (!fstat(h, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && (unsigned long long)st.st_size < 0x7FFFFFF0ull)
+    p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, h, 0);
+  close(h);
+  if (p == MAP_FAILED) return NULL;
+  *n = (size_t)st.st_size;
+  return p;
+}
+#endif
+uint8_t *bd_map_resource(const char *path, size_t *n, int *mapped) {
+  *mapped = 0;
+  *n = 0;
+#ifdef BD_MAP
+  char t[1200];
+  for (int i = 0; i < nres; i++) {
+    if (snprintf(t, sizeof t, "%s/%s", res_dir[i], path) >= (int)sizeof t) continue;
+    uint8_t *d = map_file(t, n);
+    if (d) {
+      *mapped = 1;
+      return d;
+    }
+  }
+#endif
+  return bd_read_resource(path, n);
+}
+void bd_unmap_resource(uint8_t *p, size_t n, int mapped) {
+#ifdef BD_MAP
+  if (mapped) {
+    if (p) munmap(p, n);
+    return;
+  }
+#endif
+  (void)n;
+  (void)mapped;
+  free(p);
 }
 
 /* ── matrices and outlines ── */
@@ -1428,12 +1471,12 @@ void bd_doc_free(BdDoc *d) {
   free(d->pa);
   free(d);
 }
-static void *dup(const void *p, int n, size_t e) {
+static void *copy_of(const void *p, int n, size_t e) {
   void *q = bd_alloc((size_t)(n ? n : 1) * e);
   if (n) memcpy(q, p, (size_t)n * e);
   return q;
 }
-#define DUP(a, n, c) (o->a = dup(d->a, d->n, sizeof *d->a), o->c = BD_MAX(d->n, 1))
+#define DUP(a, n, c) (o->a = copy_of(d->a, d->n, sizeof *d->a), o->c = BD_MAX(d->n, 1))
 BdDoc *bd_doc_clone(const BdDoc *d) {
   BdDoc *o = bd_alloc(sizeof *o);
   *o = *d;
@@ -1452,11 +1495,11 @@ BdDoc *bd_doc_clone(const BdDoc *d) {
   DUP(pa, npa, cpa);
   for (int i = 0; i < o->nitem; i++) {
     BdItem *it = &o->item[i];
-    it->pt = it->npt ? dup(it->pt, it->npt, sizeof(BdAnchor)) : NULL;
-    it->tw = it->tw ? dup(it->tw, it->ncol + 2 * it->nrow, sizeof(float)) : NULL;
+    it->pt = it->npt ? copy_of(it->pt, it->npt, sizeof(BdAnchor)) : NULL;
+    it->tw = it->tw ? copy_of(it->tw, it->ncol + 2 * it->nrow, sizeof(float)) : NULL;
   }
   for (int i = 0; i < o->nstory; i++) {
-    o->story[i].c = dup(d->story[i].c, d->story[i].n, sizeof(BdChar));
+    o->story[i].c = copy_of(d->story[i].c, d->story[i].n, sizeof(BdChar));
     o->story[i].cap = BD_MAX(d->story[i].n, 1);
   }
   for (int i = 0; i < o->nimage; i++) o->image[i].blob->refs++;
@@ -2117,11 +2160,12 @@ int bd_fonts_init(void) {
   uint8_t *d;
   for (size_t i = 0; i < sizeof b / sizeof *b; i++) {
     char p[96];
+    int mapped;
     snprintf(p, sizeof p, "data/%s.ttf", b[i].file);
-    if (!(d = bd_read_resource(p, &n))) continue;
+    if (!(d = bd_map_resource(p, &n, &mapped))) continue;
     BdFont *f = font_open(d, n);
     if (!f) {
-      free(d);
+      bd_unmap_resource(d, n, mapped);
       continue;
     }
     bd_copy(f->family, sizeof f->family, b[i].family);
@@ -5624,9 +5668,6 @@ void bd_render_page(BdCanvas *c, BdComposer *cp, const BdDoc *d, int index, BdMa
   for (int i = 0; i < n; i++) bd_render_item(c, cp, d, v[i], m, d->page[index].id);
   free(v);
 }
-static void png_put(void *u, void *data, int n) {
-  bd_buf_put(u, data, (size_t)n);
-}
 uint8_t *bd_export_png(BdComposer *cp, const BdDoc *d, int index, double dpi, size_t *n) {
   double s = BD_CLAMP(dpi, 9, 1200) / 72;
   if (d->w * s * d->h * s > 3e8) s = sqrt(3e8 / (d->w * d->h));
@@ -5636,11 +5677,9 @@ uint8_t *bd_export_png(BdComposer *cp, const BdDoc *d, int index, double dpi, si
   bd_render_page(&c, cp, d, index, (BdMat) {
     s, 0, 0, s, 0, 0
   });
-  BdBuf b = {0};
-  stbi_write_png_to_func(png_put, &b, c.w, c.h, 4, c.px, c.w * 4);
+  uint8_t *p = png_pack(c.px, c.w, c.h, 4, n);
   bd_canvas_free(&c);
-  *n = (size_t)b.n;
-  return (uint8_t *)b.s;
+  return p;
 }
 
 /* ════════ PDF ════════ */
@@ -5658,11 +5697,11 @@ static void pdf_begin(Pdf *p, int id) {
   bd_buf_fmt(&p->o, "%d 0 obj\n", id);
 }
 static void pdf_stream(Pdf *p, int id, const char *dict, const void *data, size_t n, int pack) {
-  int zn = 0;
-  unsigned char *z = pack ? stbi_zlib_compress((unsigned char *)data, (int)n, &zn, 8) : NULL;
+  size_t zn = 0;
+  uint8_t *z = pack ? df_zlib(data, n, &zn) : NULL;
   pdf_begin(p, id);
-  bd_buf_fmt(&p->o, "<<%s%s/Length %d>>\nstream\n", dict, z ? "/Filter/FlateDecode" : "", z ? zn : (int)n);
-  bd_buf_put(&p->o, z ? (void *)z : data, z ? (size_t)zn : n);
+  bd_buf_fmt(&p->o, "<<%s%s/Length %d>>\nstream\n", dict, z ? "/Filter/FlateDecode" : "", (int)(z ? zn : n));
+  bd_buf_put(&p->o, z ? (void *)z : data, z ? zn : n);
   bd_buf_str(&p->o, "\nendstream\nendobj\n");
   free(z);
 }
@@ -5851,6 +5890,7 @@ static int pdf_image(Px *x, int ix) {
   int id = pdf_new(&x->p), sm = 0;
   size_t n = (size_t)b->w * (size_t)b->h;
   char t[256];
+  PdfPic pic = {0};
   const uint8_t *px = b->mip[0].px;
   char cs[32];
   int inv;
@@ -5867,6 +5907,9 @@ static int pdf_image(Px *x, int ix) {
     bd_icc_free(pr);
     snprintf(t, sizeof t, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace%s%s/Filter/DCTDecode", b->w, b->h, comp == 1 ? "/DeviceGray" : comp == 4 ? "/DeviceCMYK" : cs, comp == 4 && inv ? "/Decode[1 0 1 0 1 0 1 0]" : "");
     pdf_stream(&x->p, id, t, b->bytes, b->len, 0);
+  } else if (!x->cmyk && pdf_pic(b->bytes, b->len, &pic) && pic.comps == 3 && !pic.icc) {
+    snprintf(t, sizeof t, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace%s%s", b->w, b->h, pdf_rgbcs(x, cs), strstr(pic.dict, "/Filter"));
+    pdf_stream(&x->p, id, t, pic.p, pic.n, 0);
   } else {
     uint8_t *q = bd_alloc(n * 4);
     int nc = x->cmyk ? 4 : 3;
@@ -5890,6 +5933,7 @@ static int pdf_image(Px *x, int ix) {
     pdf_stream(&x->p, id, t, q, n * (size_t)nc, 1);
     free(q);
   }
+  free(pic.own);
   free(ic);
   return x->imgobj[ix] = id;
 }
@@ -6397,9 +6441,9 @@ static void p32(BdBuf *b, uint32_t v) {
   p16(b, v >> 16);
 }
 static void zip_put(Zip *z, const char *name, BdBuf *b, int pack) {       /* empties b */
-  int cn = 0;
+  size_t cn = 0;
   uint32_t crc = df_crc32(0, (uint8_t *)b->s, (size_t)b->n), at = (uint32_t)z->o.n;
-  unsigned char *c = pack ? stbi_zlib_compress((unsigned char *)b->s, b->n, &cn, 6) : NULL;
+  uint8_t *c = pack ? df_zlib(b->s, (size_t)b->n, &cn) : NULL;
   uint32_t cs = c ? (uint32_t)cn - 6 : (uint32_t)b->n;                    /* without the zlib frame */
   for (int dir = 0; dir < 2; dir++) {
     BdBuf *o = dir ? &z->dir : &z->o;

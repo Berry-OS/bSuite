@@ -19,7 +19,7 @@ Windows では、リリースページの zip をダウンロードして展開�
 
 ## Linux 版
 
-`make -j8 bsuite` で9アプリ共通の実行ファイルを作ります。GCC、GNU Make、binutils、pkg-config、GLFW 3 と OpenGL の開発ファイルが必要です。bPdf 用の CATS ヘッダーは `bPdf/thirdparty/cats/` に同梱しています。
+`make -j8 bsuite` で 10 アプリ共通の実行ファイルを作ります。GCC、GNU Make、binutils、pkg-config、GLFW 3 と OpenGL の開発ファイルが必要です。bPdf 用の CATS ヘッダーは `bPdf/thirdparty/cats/` に同梱しています。
 
 ```sh
 ./bsuite --list
@@ -66,16 +66,16 @@ RPM には /usr/bin/bsuite、各アプリの起動用リンク（bWord と bword
 
 `bSuite.html` は一覧だけを表示し、選んだアプリのHTMLを読み込みます。各HTMLにはフォントとプログラムが含まれ、`bWord.html` のように直接開けます。従来の `bSuite.html?app=bWord` も使えます。
 
-9アプリを1つの HTML にまとめるには、ルートで `make -j4 html`（または `make -j4 wasm-suite`）を実行します。ビルドには Emscripten と Python 3 が必要です。初回は日本語フォントをダウンロードします。配布するのは次の2つです。
+10 アプリを1つの HTML にまとめるには、ルートで `make -j4 html`（または `make -j4 wasm-suite`）を実行します。ビルドには Emscripten と Python 3 が必要です。初回は日本語フォントをダウンロードします。配布するのは次の2つです。
 
 ```
-build/web/bSuite.html   9アプリ本体（約 7 MB）
+build/web/bSuite.html   10 アプリ本体（約 7 MB）
 build/web/fonts/        フォント（約 26 MB）
 ```
 
 2つを同じ場所に置けば、ファイルをダブルクリックしても、Web サーバーで配信しても動きます。フォントは選んだアプリに必要な分だけ読み込みます。`file://` でも読めるように `.js` 形式で保存してあります。`fonts` が無い場合や版が違う場合は、足りないファイル名を表示します。フォント込みの単一 HTML が必要なときは、`make web` で作るアプリごとの HTML を使ってください。
 
-- `bSuite.html` をブラウザーで開くと、9アプリの一覧が表示されます。作業を保存してからブラウザーの「戻る」で一覧に戻れます。
+- `bSuite.html` をブラウザーで開くと、10 アプリの一覧が表示されます。作業を保存してからブラウザーの「戻る」で一覧に戻れます。
 - `bSuite.html?app=bWord` のように指定するか、ファイル名を `bWord.html` にすると、目的のアプリを直接起動できます。ほかのアプリもディレクトリ名で指定でき、大文字と小文字は区別しません。
 
 ## 夏祭りの書類
@@ -101,7 +101,7 @@ build/web/fonts/        フォント（約 26 MB）
 | --- | --- |
 | ![英語表示の bSheet](shots/bSheet-en.png) | ![日本語表示の bSheet](shots/bSheet-ja.png) |
 
-9 アプリとも、システムの言語に合わせて英語か日本語で表示します。`LUNA_LANG=en` または `LUNA_LANG=ja` で切り替えられます。訳は各アプリの `lang.csv` にあり、列を足してビルドし直すと別の言語を追加できます。
+10 アプリとも、システムの言語に合わせて英語か日本語で表示します。`LUNA_LANG=en` または `LUNA_LANG=ja` で切り替えられます。訳は各アプリの `lang.csv` にあり、列を足してビルドし直すと別の言語を追加できます。
 
 ## 3D のアプリ
 

@@ -1117,36 +1117,8 @@ static void F(comp)(Doc *d, int lo, int hi, int depth, Rect r, SMP *buf) {
 #include <string.h>
 #include "ph.h"
 #include "../common/tr.h"
-static const char *as_written(const char *s) {
-  return s;
-}
-const char *(*text_tr)(const char *) = as_written;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#ifdef __clang__                          /* stb shifts and multiplies signed numbers when a picture is damaged */
-#pragma clang attribute push(__attribute__((no_sanitize("shift", "signed-integer-overflow"))), apply_to = function)
-#endif
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_PSD
-#define STBI_NO_PIC
-#define STBI_NO_LINEAR
-#define STBI_NO_HDR
-#define STBI_MAX_DIMENSIONS PH_MAX
-#include "stb_image.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../common/deflate.h"
-#include "stb_image_write.h"
-#ifdef __clang__
-#pragma clang attribute pop
-#endif
-#pragma GCC diagnostic pop
+#include "../common/image.h"
+#include "../common/stb.h"
 #define PIf 3.14159265f
 #define U8(v) ((uint8_t)CLAMP((v) + .5f, 0, 255))
 
@@ -5778,23 +5750,24 @@ static void scan(const char *dir, int depth) {
   closedir(h);
 }
 #endif
-static unsigned char *load_named(const char *name, size_t *n) {
+static unsigned char *load_named(const char *name, size_t *n, int *mapped) {    /* mapped: give it back with file_unmap */
   char p[1024];
   unsigned char *d;
+  *mapped = 1;
 #ifdef _WIN32
   const char *w = getenv("WINDIR"), *l = getenv("LOCALAPPDATA");
   snprintf(p, sizeof p, "%s\\Fonts\\%s", w ? w : "C:\\Windows", name);
-  if ((d = file_read(p, n))) return d;
+  if ((d = file_map(p, n))) return d;
   if (l) {
     snprintf(p, sizeof p, "%s\\Microsoft\\Windows\\Fonts\\%s", l, name);
-    if ((d = file_read(p, n))) return d;
+    if ((d = file_map(p, n))) return d;
   }
 #else
   static const char *const dirs[] = { "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", "/system/fonts", NULL };
   int i;
   for (i = 0; dirs[i]; i++) {
     snprintf(p, sizeof p, "%s/%s", dirs[i], name);
-    if ((d = file_read(p, n))) return d;
+    if ((d = file_map(p, n))) return d;
   }
   if (g_nff < 0) {
     const char *h = getenv("HOME");
@@ -5810,8 +5783,9 @@ static unsigned char *load_named(const char *name, size_t *n) {
       scan(p, 2);
     }
   }
-  for (i = 0; i < g_nff; i++) if (!strcasecmp(strrchr(g_ff[i], '/') + 1, name) && (d = file_read(g_ff[i], n))) return d;
+  for (i = 0; i < g_nff; i++) if (!strcasecmp(strrchr(g_ff[i], '/') + 1, name) && (d = file_map(g_ff[i], n))) return d;
 #endif
+  *mapped = 0;
   if (font_resource) {
     snprintf(p, sizeof p, "fonts/%s", name);
     if ((d = font_resource(p, n))) return d;
@@ -5824,13 +5798,17 @@ typedef struct {
   float em, asc, desc;
   char key[200];
 } Face;
+static void face_drop(unsigned char *d, size_t n, int mapped) {
+  if (mapped) file_unmap(d, n);
+  else free(d);
+}
 static Face *g_face[128];
 static int g_nface;
-static Face *face_add(const char *key, unsigned char *d, int idx) {
+static Face *face_add(const char *key, unsigned char *d, size_t n, int mapped, int idx) {
   Face *f;
   int a, e, g, off;
   if (g_nface == COUNT(g_face)) {
-    free(d);
+    face_drop(d, n, mapped);
     return NULL;
   }
   f = g_face[g_nface++] = xalloc(sizeof *f);
@@ -5845,7 +5823,7 @@ static Face *face_add(const char *key, unsigned char *d, int idx) {
     f->asc = (float)a * f->em;
     f->desc = (float)-e * f->em;
   }
-  else free(d);
+  else face_drop(d, n, mapped);
   return f;
 }
 static Face *first(const char *list) {
@@ -5863,14 +5841,17 @@ static Face *first(const char *list) {
     for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, k)) f = g_face[i];
     if (!f) {
       char q[200];
-      size_t len;
+      size_t len = 0;
+      int mapped;
+      unsigned char *d;
       strcpy(q, k);
       idx = 0;
       if ((h = strrchr(q, '#'))) {
         idx = atoi(h + 1);
         *h = 0;
       }
-      f = face_add(k, load_named(q, &len), idx);
+      d = load_named(q, &len, &mapped);
+      f = face_add(k, d, len, mapped, idx);
     }
     if (f && f->ok) return f;
   }
@@ -5879,12 +5860,12 @@ static Face *first(const char *list) {
 static Face *role(int r) {
   char k[16];
   int i;
-  size_t n;
+  size_t n = 0;
   Face *f;
   snprintf(k, sizeof k, "role:%d", r);
   for (i = 0; i < g_nface; i++) if (!strcmp(g_face[i]->key, k)) return g_face[i]->ok ? g_face[i] : NULL;
   if (!font_role) return NULL;
-  f = face_add(k, font_role(r, &n), 0);
+  f = face_add(k, font_role(r, &n), n, 0, 0);
   return f && f->ok ? f : NULL;
 }
 typedef struct {
@@ -7209,12 +7190,6 @@ static Icc *icc_find(const uint8_t *b, size_t n) {               /* the profile 
 }
 
 /* ── deflate: with codes made for each block, and in pieces that threads can share ── */
-static uint32_t adler_join(uint32_t a, uint32_t b, size_t nb) {
-  uint32_t M = 65521, r = (uint32_t)(nb % M), s1 = a & 65535, s2 = (uint32_t)((uint64_t)r * s1 % M);
-  s1 += (b & 65535) + M - 1;
-  s2 += (a >> 16) + (b >> 16) + M - r;
-  return s2 % M << 16 | s1 % M;
-}
 static void deflate_piece(Buf *o, const uint8_t *s, size_t n, int last) {
   buf_room(o, DF_BOUND(n));
   o->n += df_raw((uint8_t *)o->p + o->n, s, n, last);
@@ -7776,8 +7751,8 @@ static void exp_rows(const Exp *e, int y, int h, uint8_t *out) {                
 }
 static void png_band(void *v, int a, int b) {
   Exp *e = v;
-  size_t bp = (size_t)(e->ch * e->bits / 8), row = (size_t)e->d->w * bp, i;
-  int k, y, f;
+  size_t bp = (size_t)(e->ch * e->bits / 8), row = (size_t)e->d->w * bp;
+  int k, y;
   for (k = a; k < b; k++) {
     int y0 = k * e->step, h = MIN(e->step, e->d->h - y0), up = y0 > 0;
     uint8_t *s = xrealloc(NULL, row * (size_t)(h + 1)), *o = xrealloc(NULL, (row + 1) * (size_t)h), *q = o, *t = xrealloc(NULL, row);
@@ -7787,29 +7762,7 @@ static void png_band(void *v, int a, int b) {
       memset(s, 0, row);
       exp_rows(e, 0, h, s + row);
     }
-    for (y = 0; y < h; y++, q += row + 1) {                  /* the filter that leaves the smallest numbers */
-      const uint8_t *c = s + (size_t)(y + 1) * row, *u = c - row;
-      uint64_t best = ~0ull;
-      for (f = 0; f < 5; f++) {
-        uint8_t *w = t;
-        uint64_t sum = 0;
-        for (i = 0; i < bp; i++) w[i] = (uint8_t)(c[i] - (f == 2 || f == 4 ? u[i] : f == 3 ? u[i] / 2 : 0));
-        if (f == 0) memcpy(w, c, row);
-        else if (f == 1) for (i = bp; i < row; i++) w[i] = (uint8_t)(c[i] - c[i - bp]);
-        else if (f == 2) for (i = bp; i < row; i++) w[i] = (uint8_t)(c[i] - u[i]);
-        else if (f == 3) for (i = bp; i < row; i++) w[i] = (uint8_t)(c[i] - (c[i - bp] + u[i]) / 2);
-        else for (i = bp; i < row; i++) {
-            int A = c[i - bp], B = u[i], C = u[i - bp], pa = abs(B - C), pb = abs(A - C), pc = abs(A + B - 2 * C);
-            w[i] = (uint8_t)(c[i] - (pa <= pb && pa <= pc ? A : pb <= pc ? B : C));
-          }
-        for (i = 0; i < row; i++) sum += (uint64_t)abs((int8_t)w[i]);
-        if (sum < best) {
-          best = sum;
-          q[0] = (uint8_t)f;
-          memcpy(q + 1, w, row);
-        }
-      }
-    }
+    for (y = 0; y < h; y++, q += row + 1) png_row(q, s + (size_t)(y + 1) * row, s + (size_t)y * row, row, bp, t);
     w4(z, 0);
     buf_str(z, "IDAT");
     if (!k) {

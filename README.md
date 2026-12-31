@@ -1,6 +1,6 @@
 # bSuite
 
-### Nine editors. One Linux executable. One offline HTML page for the whole suite.
+### Nine editors and a reader. One Linux executable. One offline HTML page for the whole suite.
 
 [![License](https://img.shields.io/badge/license-MPL--2.0-5450c4.svg)](#license)
 [![Linux](https://img.shields.io/badge/Linux-multicall-172448.svg)](#quick-start)
@@ -20,7 +20,7 @@
 
 Write the script, draw the artwork, lay out the poster and send it to print. Then design a part, or model a scene and animate it. bSuite brings a word processor, spreadsheet, slide editor, vector and photo tools, page layout, PDF editing, 3D CAD and 3D animation together in C with [Luna UI](https://github.com/Berry-OS/luna-ui).
 
-On Linux, all nine editors share one copy of the UI engine. Like BusyBox, the program picks an app from its first argument or the name you launch it under. The same executable can open a window, evaluate a spreadsheet formula or export a deck from a shell script.
+On Linux, all ten apps share one copy of the UI engine. Like BusyBox, the program picks an app from its first argument or the name you launch it under. The same executable can open a window, evaluate a spreadsheet formula or export a deck from a shell script.
 
 ## Install
 
@@ -108,7 +108,7 @@ Opening `.doc`, `.docx`, `.xls` and `.xlsx` files aims at the line breaks, page 
   <img src="shots/bSheet-ja.png" width="49%" alt="The same workbook with the ribbon in Japanese">
 </p>
 
-All nine apps follow the language of your system. Set `LUNA_LANG=en` or `LUNA_LANG=ja` to choose one. Their texts live in one `lang.csv` per app: add a column to translate an app into another language, then rebuild.
+All ten apps follow the language of your system. Set `LUNA_LANG=en` or `LUNA_LANG=ja` to choose one. Their texts live in one `lang.csv` per app: add a column to translate an app into another language, then rebuild.
 
 ### From a dimension to an animation
 
@@ -214,9 +214,9 @@ The lightweight `bSuite.html` launcher links to each editor’s standalone HTML 
 
 ## Offline web apps
 
-With Emscripten and Python 3 available, run `make -j4 html` to build **`build/web/bSuite.html`**. The first build downloads Japanese fonts. Copy it together with the **`build/web/fonts/`** folder to take all nine editors offline. The HTML file holds the apps (about 7 MB); the browser loads only the fonts the selected app needs. Both opening the file from disk and serving the folder over HTTP work.
+With Emscripten and Python 3 available, run `make -j4 html` to build **`build/web/bSuite.html`**. The first build downloads Japanese fonts. Copy it together with the **`build/web/fonts/`** folder to take all ten apps offline. The HTML file holds the apps (about 7 MB); the browser loads only the fonts the selected app needs. Both opening the file from disk and serving the folder over HTTP work.
 
-Open the file to choose an editor. Use the browser’s Back button to return to the launcher after saving your work. For direct access, open `bSuite.html?app=bWord` or rename the file to `bWord.html`. All nine app names work, regardless of case.
+Open the file to choose an editor. Use the browser’s Back button to return to the launcher after saving your work. For direct access, open `bSuite.html?app=bWord` or rename the file to `bWord.html`. All ten app names work, regardless of case.
 
 For separate downloads, run `make -j4 wasm`. Each app packs its JavaScript, WebAssembly and assets into one compressed HTML file.
 
@@ -226,16 +226,16 @@ Open `bWord/build/web/bWord.html` directly in a modern browser, or copy just tha
 
 `make dist` builds every package on Linux and puts them in `dist/`; `make dist-windows`, `dist-macos`, `dist-linux` or `dist-html` builds one of them. It runs `./_make-release.sh`, which also takes several, as in `--windows --macos`.
 
-- **Windows** needs `mingw64-gcc` (`gcc-mingw-w64-x86-64` on Ubuntu) and `zip`. The archive holds nine programs that share the `fonts` and `data` folders next to them.
-- **macOS** needs clang, lld, llvm and curl. The first run downloads the macOS SDK and `rcodesign` to `~/.cache/bsuite/macos`; set `SDKROOT` to use your own SDK. The nine apps run on Apple Silicon and Intel with macOS 11 or later. They are not notarized: after downloading them, run `xattr -dr com.apple.quarantine *.app` in the extracted folder before opening them.
+- **Windows** needs `mingw64-gcc` (`gcc-mingw-w64-x86-64` on Ubuntu) and `zip`. The archive holds ten programs that share the `fonts` and `data` folders next to them.
+- **macOS** needs clang, lld, llvm and curl. The first run downloads the macOS SDK and `rcodesign` to `~/.cache/bsuite/macos`; set `SDKROOT` to use your own SDK. The ten apps run on Apple Silicon and Intel with macOS 11 or later. They are not notarized: after downloading them, run `xattr -dr com.apple.quarantine *.app` in the extracted folder before opening them.
 
 ## RPM
 
-Install `rpm-build`, `desktop-file-utils` and `shared-mime-info` alongside the Linux build dependencies, then run `make rpm`. The resulting RPM appears in the project root. It installs one executable, launch links such as `bWord` and `bword`, nine desktop entries, fonts and layout resources.
+Install `rpm-build`, `desktop-file-utils` and `shared-mime-info` alongside the Linux build dependencies, then run `make rpm`. The resulting RPM appears in the project root. It installs one executable, launch links such as `bWord` and `bword`, ten desktop entries, fonts and layout resources.
 
 ### Linux file associations
 
-After installation, right-click a document and choose **Open With**. The [desktop entries](platform/linux/) register the formats each editor can open. For example, SVG opens with bIllust, DOCX with bWord, XLSX with bSheet and PPTX with bPre. Both bPhoto and bIllust accept PNG files. The package also registers `.bcad` models, `.b3d` scenes, `.bdesign` layouts and `.bph` layered images. b3D is offered for VRM, VRoid, FBX, OBJ, STL, PLY, 3MF, glTF, COLLADA, 3DS, OFF, Blender, STEP, BREP and FreeCAD files. It leaves existing user defaults alone.
+After installation, right-click a document and choose **Open With**. The [desktop entries](platform/linux/) register the formats each editor can open. For example, SVG opens with bIllust, DOCX with bWord, XLSX with bSheet and PPTX with bPre. Both bPhoto and bIllust accept PNG files. The package also registers `.bcad` models, `.b3d` scenes, `.bdesign` layouts and `.bph` layered images. EPUB books open with [bEpub](bEpub/README.md), and GLB / glTF, FBX, OBJ, STL and other meshes are offered to bCad as well as b3D. b3D is also offered for VRM, VRoid, COLLADA, 3DS, OFF, Blender, STEP, BREP and FreeCAD files. It leaves existing user defaults alone.
 
 To set a personal default, use your file manager or run a command such as `xdg-mime default bphoto.desktop image/png`. Check it with `xdg-mime query default image/png`.
 

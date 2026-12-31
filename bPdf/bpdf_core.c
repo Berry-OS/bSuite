@@ -17,16 +17,13 @@
 #include <string.h>
 #include <time.h>
 #include "../common/deflate.h"
+#include "../common/thread.h"
 #include "cats/cats_glib.h"
 #define cats_zlib_compress df_zlib                           /* faster, smaller and for much less memory */
 #include "cats/cats_pdf.h"
 #include "cats/cats_svg.h"
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_HDR
-#define STBI_NO_LINEAR
-#define STBI_NO_STDIO
-#include "stb_image.h"
+#define STB_NO_TRUETYPE                                      /* cats_font.h has its own */
+#include "../common/stb.h"
 
 /* ################################################################## hashes and ciphers */
 #include <stdint.h>
@@ -492,6 +489,7 @@ static void bp_out(BpJob *j, const char *name, guint8 *data, gsize size)
   j->out[j->nout].data = data;
   j->out[j->nout].size = size;
   j->nout++;
+  if (j->sink) j->sink(j);
 }
 static void bp_out_suffix(BpJob *j, const char *suffix, guint8 *data, gsize size)
 {
@@ -2545,6 +2543,11 @@ static guint8 *bp_rgb(const BpRaster *r, int ch, const double *back) /* 3 or 1 c
 {
   gsize n = (gsize)r->w * r->h;
   guint8 *o = g_malloc(n * (gsize)ch + 1);
+  if (!back && ch == 3) {                                    /* the usual case: only drop the alpha */
+    const guint8 *p = r->px;
+    for (gsize i = 0; i < n; i++, p += 4) o[i * 3] = p[0], o[i * 3 + 1] = p[1], o[i * 3 + 2] = p[2];
+    return o;
+  }
   for (gsize i = 0; i < n; i++) {
     int c[3];
     const guint8 *p = r->px + i * 4;
@@ -2682,28 +2685,53 @@ static guint bp_image_jpeg(CatsPdf *pdf, guint8 *data, gsize n, int w, int h, in
   bp_stream_set(o, data, n);
   return pdf__add_obj(pdf, o);
 }
-static guint bp_image_raster(CatsPdf *pdf, const BpRaster *r, int quality) /* quality 0 = lossless */
+/* A picture for the PDF in two steps: bp_pic_make packs the pixels (and needs no document, so that it can run on
+ * another thread), bp_pic_add puts the objects into the document. */
+typedef struct {
+  int w, h, ch;
+  gboolean alpha;
+  guint8 *px, *jd, *a;       /* the samples, the JPEG (or NULL), the alpha (or NULL) */
+  gsize jn;
+} BpPic;
+static void bp_pic_make(BpPic *p, BpRaster *r, int quality, gboolean take) /* quality 0 = lossless; take: frees r->px early */
 {
   gsize n = (gsize)r->w * r->h;
-  gboolean alpha = FALSE;
-  for (gsize i = 0; i < n && !alpha; i++) alpha = r->px[i * 4 + 3] != 255;
-  int ch = bp_is_gray(r) ? 1 : 3;
-  guint8 *px = bp_rgb(r, ch, NULL);
+  memset(p, 0, sizeof *p);
+  p->w = r->w;
+  p->h = r->h;
+  for (gsize i = 0; i < n && !p->alpha; i++) p->alpha = r->px[i * 4 + 3] != 255;
+  p->ch = bp_is_gray(r) ? 1 : 3;
+  p->px = bp_rgb(r, p->ch, NULL);
+  if (p->alpha) {
+    p->a = g_malloc(n + 1);
+    for (gsize i = 0; i < n; i++) p->a[i] = r->px[i * 4 + 3];
+  }
+  if (take) {
+    g_free(r->px);
+    r->px = NULL;
+  }
+  if (quality) p->jd = bp_jpeg(p->px, p->w, p->h, p->ch, quality, &p->jn);
+}
+static guint bp_pic_add(CatsPdf *pdf, BpPic *p) /* takes the buffers */
+{
+  gsize n = (gsize)p->w * p->h;
   guint num = 0;
-  if (quality) {
-    gsize jn;
-    guint8 *jd = bp_jpeg(px, r->w, r->h, ch, quality, &jn);
-    if (jd) num = bp_image_jpeg(pdf, jd, jn, r->w, r->h, ch);
+  if (p->jd) num = bp_image_jpeg(pdf, p->jd, p->jn, p->w, p->h, p->ch);
+  if (!num) num = bp_stream_new(pdf, bp_image_dict(pdf, p->w, p->h, p->ch == 1 ? "DeviceGray" : "DeviceRGB"), (char *)p->px, n * (gsize)p->ch);
+  g_free(p->px);
+  if (p->alpha) {
+    pdf__dset(pdf__get(pdf, num), "SMask", bp_ref(pdf, bp_stream_new(pdf, bp_image_dict(pdf, p->w, p->h, "DeviceGray"), (char *)p->a, n)));
+    g_free(p->a);
   }
-  if (!num) num = bp_stream_new(pdf, bp_image_dict(pdf, r->w, r->h, ch == 1 ? "DeviceGray" : "DeviceRGB"), (char *)px, n * (gsize)ch);
-  g_free(px);
-  if (alpha) {
-    guint8 *a = g_malloc(n + 1);
-    for (gsize i = 0; i < n; i++) a[i] = r->px[i * 4 + 3];
-    pdf__dset(pdf__get(pdf, num), "SMask", bp_ref(pdf, bp_stream_new(pdf, bp_image_dict(pdf, r->w, r->h, "DeviceGray"), (char *)a, n)));
-    g_free(a);
-  }
+  memset(p, 0, sizeof *p);
   return num;
+}
+static guint bp_image_raster(CatsPdf *pdf, const BpRaster *r, int quality) /* quality 0 = lossless */
+{
+  BpPic p;
+  BpRaster c = *r;
+  bp_pic_make(&p, &c, quality, FALSE);
+  return bp_pic_add(pdf, &p);
 }
 /* any image file as an image XObject. A JPEG is embedded as it is, without another loss. 0 = unknown format */
 static guint bp_image_embed(CatsPdf *pdf, const guint8 *d, gsize n, int *w, int *h)
@@ -4991,10 +5019,9 @@ static int t_pdf2table(BpJob *j) /* CSV or XLSX */
 }
 
 /* one image per page, or all pages in one TIFF */
-static void bp_tiff_page(GByteArray *o, gsize *prev_link, const guint8 *px, int w, int h, int ch, double dpi)
+/* a page of the TIFF from its packed samples (z: zlib, taken) */
+static void bp_tiff_page(GByteArray *o, gsize *prev_link, guint8 *z, gsize zn, int w, int h, int ch, double dpi)
 {
-  gsize zn;
-  guint8 *z = cats_zlib_compress(px, (gsize)w * h * ch, &zn);
   if (!o->len) {
     g_byte_array_append(o, (const guint8 *)"II*\0\0\0\0\0", 8);
     *prev_link = 4;
@@ -5060,6 +5087,42 @@ static guint8 *bp_bmp(const guint8 *px, int w, int h, gsize *n) /* RGB in */
   *n = o->len;
   return g_byte_array_free(o, FALSE);
 }
+/* Page pictures encoded on other threads while the next pages are drawn (pages are drawn one at a time:
+ * the document is not shared) and written in order. The files are the same as when everything runs on one thread. */
+/* how many pages of w x h may wait for their helpers: at most nt, and about 96 MB of pixels */
+static int bp_pages_at_once(int nt, int w, int h)
+{
+  double each = (double)w * h * 4;
+  int k = each > 0 ? (int)(96e6 / each) : nt;
+  return CLAMP(k, 1, nt);
+}
+typedef struct {
+  guint8 *px, *d;
+  int w, h, ch, q, kind;     /* kind: 0 png, 1 jpg, 2 bmp, 3 a page of the TIFF (zlib) */
+  gsize dn;
+} BpImgJob;
+static void bp_img_work(void *p)
+{
+  BpImgJob *e = p;
+  e->d = e->kind == 1 ? bp_jpeg(e->px, e->w, e->h, e->ch, e->q, &e->dn) : e->kind == 2 ? bp_bmp(e->px, e->w, e->h, &e->dn) :
+         e->kind == 3 ? cats_zlib_compress(e->px, (gsize)e->w * e->h * e->ch, &e->dn) : bp_png(e->px, e->w, e->h, e->ch, &e->dn);
+  g_free(e->px);
+  e->px = NULL;
+}
+static int bp_img_out(BpJob *j, BpImgJob *e, const char *stem, int page, const char *ext, GByteArray *tiff, gsize *link, double dpi)
+{
+  if (e->kind == 3) {
+    bp_tiff_page(tiff, link, e->d, e->dn, e->w, e->h, e->ch, dpi);
+    e->d = NULL;
+    return 1;
+  }
+  if (!e->d) return 1;
+  char *nm = g_strdup_printf("%s_%03d.%s", stem, page + 1, ext);
+  bp_out(j, nm, e->d, e->dn);
+  g_free(nm);
+  e->d = NULL;
+  return 1;
+}
 static int t_pdf2img(BpJob *j)
 {
   CatsPdf *pdf = bp_load(j, 0);
@@ -5071,46 +5134,51 @@ static int t_pdf2img(BpJob *j)
   }
   double dpi = CLAMP(PN(j, "dpi"), 18, 600);
   const char *id = j->tool->id;
+  const char *ext = strstr(id, "jpg") ? "jpg" : strstr(id, "bmp") ? "bmp" : "png";
+  int kind = strstr(id, "tiff") ? 3 : *ext == 'j' ? 1 : *ext == 'b' ? 2 : 0;
   char *stem = bp_stem(j->in[0].name);
   GByteArray *tiff = g_byte_array_new();
   gsize link = 0;
-  int ch = PB(j, "gray") ? 1 : 3;
+  int ch = PB(j, "gray") ? 1 : 3, nt = bs_thread_count(), head = 0, busy = 0, done = 0;
+  BpImgJob enc[8];
+  BsThread th[8];
+  int page[8];
+  bp_crc32(0, NULL, 0);                                      /* its table, before a thread uses it */
   for (int i = 0; i < n && ok; i++) {
     BpRaster b;
     if (!bp_render(pdf, r[i], dpi, &b)) {
       ok = bp_fail(j, "A page could not be rendered");
       break;
     }
-    guint8 *px = bp_rgb(&b, ch, NULL), *d = NULL;
-    gsize dn = 0;
-    const char *ext = "png";
-    if (strstr(id, "jpg")) {
-      d = bp_jpeg(px, b.w, b.h, ch, q, &dn);
-      ext = "jpg";
+    guint8 *px = bp_rgb(&b, ch, NULL);
+    if (kind == 2 && ch == 1) {
+      g_free(px);
+      double w1[3] = {1, 1, 1};
+      px = bp_rgb(&b, 1, w1);
+      guint8 *p3 = g_malloc((gsize)b.w * b.h * 3);
+      for (gsize k = 0; k < (gsize)b.w * b.h; k++) p3[k * 3] = p3[k * 3 + 1] = p3[k * 3 + 2] = px[k];
+      g_free(px);
+      px = p3;
     }
-    else if (strstr(id, "tiff")) bp_tiff_page(tiff, &link, px, b.w, b.h, ch, dpi);
-    else if (strstr(id, "bmp")) {
-      if (ch == 1) {
-        g_free(px);
-        double w1[3] = {1, 1, 1};
-        px = bp_rgb(&b, 1, w1);
-        guint8 *p3 = g_malloc((gsize)b.w * b.h * 3);
-        for (gsize k = 0; k < (gsize)b.w * b.h; k++) p3[k * 3] = p3[k * 3 + 1] = p3[k * 3 + 2] = px[k];
-        g_free(px);
-        px = p3;
-      }
-      d = bp_bmp(px, b.w, b.h, &dn);
-      ext = "bmp";
-    }
-    else d = bp_png(px, b.w, b.h, ch, &dn);
-    if (d) {
-      char *nm = g_strdup_printf("%s_%03d.%s", stem, r[i] + 1, ext);
-      bp_out(j, nm, d, dn);
-      g_free(nm);
-    }
-    g_free(px);
     g_free(b.px);
-    ok = bp_step(j, i + 1, n);
+    int lim = kind == 2 ? 1 : bp_pages_at_once(nt, b.w, b.h);  /* a BMP is quickly written */
+    while (ok && busy >= lim) {                              /* the oldest page is ready: its file comes first */
+      bs_thread_join(&th[head]);
+      ok = bp_img_out(j, &enc[head], stem, page[head], ext, tiff, &link, dpi) && bp_step(j, ++done, n);
+      head = (head + 1) % nt;
+      busy--;
+    }
+    if (!ok) { g_free(px); break; }
+    int k = (head + busy) % nt;
+    enc[k] = (BpImgJob) {px, NULL, b.w, b.h, ch, q, kind, 0};
+    page[k] = r[i];
+    bs_thread_start(&th[k], bp_img_work, &enc[k]);           /* encoded while the next pages are drawn */
+    busy++;
+  }
+  for (; busy; busy--, head = (head + 1) % nt) {             /* the rest, in order */
+    bs_thread_join(&th[head]);
+    if (ok) ok = bp_img_out(j, &enc[head], stem, page[head], ext, tiff, &link, dpi) && bp_step(j, ++done, n);
+    else g_free(enc[head].d);
   }
   if (ok && tiff->len) {
     gsize tn = tiff->len;
@@ -7130,12 +7198,43 @@ static int t_rewrite(BpJob *j) /* repair, unlock / decrypt */
   if (!strcmp(id, "repair")) bp_note(j, TR("%s; wrote %d pages anew"), pdf->rebuilt ? TR("Rebuilt the damaged cross references") : TR("The structure was intact"), cats_pdf_page_count(pdf));
   return bp_finish(j, pdf, 0, NULL, !strcmp(id, "repair") ? "_repaired.pdf" : "_unlocked.pdf");
 }
+/* the pictures of pages packed on other threads while the next pages are drawn */
+typedef struct {
+  BpRaster r;
+  int quality;
+  gboolean gray;
+  BpPic pic;
+} BpRasterJob;
+static void bp_raster_work(void *p)
+{
+  BpRasterJob *e = p;
+  BpRaster *r = &e->r;
+  if (e->gray) {
+    guint8 *g = bp_rgb(r, 1, NULL);
+    for (gsize k = 0; k < (gsize)r->w * r->h; k++) r->px[k * 4] = r->px[k * 4 + 1] = r->px[k * 4 + 2] = g[k];
+    g_free(g);
+  }
+  bp_pic_make(&e->pic, r, e->quality, TRUE);
+}
+/* the page of a packed picture: the objects come in the same order as when everything runs on one thread */
+static void bp_raster_page(CatsPdf *o, BpRasterJob *e, double W, double H)
+{
+  GString *c = g_string_new(NULL);
+  PObj *res = bp_dict(o), *xo = bp_dict(o);
+  pdf__dset(xo, "Im", bp_ref(o, bp_pic_add(o, &e->pic)));
+  pdf__dset(res, "XObject", xo);
+  bp_ops(c, "cm /Im Do", 6, W, 0.0, 0.0, H, 0.0, 0.0);
+  bp_page_new(o, W, H, c->str, c->len, res);
+  g_string_free(c, TRUE);
+}
 static int t_rasterize(BpJob *j)
 {
   CatsPdf *pdf = bp_load(j, 0), *o;
   if (!pdf) return 0;
-  int n = cats_pdf_page_count(pdf), ok = 1;
-  double dpi = CLAMP(PN(j, "dpi"), 36, 600);
+  int n = cats_pdf_page_count(pdf), ok = 1, nt = bs_thread_count(), head = 0, busy = 0, done = 0;
+  double dpi = CLAMP(PN(j, "dpi"), 36, 600), pw[8], ph[8];
+  BpRasterJob e[8];
+  BsThread th[8];
   o = bp_empty();
   for (int i = 0; i < n && ok; i++) {
     BpRaster r;
@@ -7145,20 +7244,30 @@ static int t_rasterize(BpJob *j)
       break;
     }
     cats_pdf_page_size(pdf, i, &W, &H);
-    GString *c = g_string_new(NULL);
-    PObj *res = bp_dict(o), *xo = bp_dict(o);
-    if (PB(j, "gray")) {
-      guint8 *g = bp_rgb(&r, 1, NULL);
-      for (gsize k = 0; k < (gsize)r.w * r.h; k++) r.px[k * 4] = r.px[k * 4 + 1] = r.px[k * 4 + 2] = g[k];
-      g_free(g);
+    int lim = bp_pages_at_once(nt, r.w, r.h);
+    while (ok && busy >= lim) {                              /* the oldest page is packed: it comes first */
+      bs_thread_join(&th[head]);
+      bp_raster_page(o, &e[head], pw[head], ph[head]);
+      ok = bp_step(j, ++done, n);
+      head = (head + 1) % nt;
+      busy--;
     }
-    pdf__dset(xo, "Im", bp_ref(o, bp_image_raster(o, &r, CLAMP(PI_(j, "quality"), 1, 100))));
-    pdf__dset(res, "XObject", xo);
-    bp_ops(c, "cm /Im Do", 6, W, 0.0, 0.0, H, 0.0, 0.0);
-    bp_page_new(o, W, H, c->str, c->len, res);
-    g_string_free(c, TRUE);
-    g_free(r.px);
-    ok = bp_step(j, i + 1, n);
+    if (!ok) { g_free(r.px); break; }
+    int k = (head + busy) % nt;
+    e[k] = (BpRasterJob) {r, CLAMP(PI_(j, "quality"), 1, 100), PB(j, "gray"), {0}};
+    pw[k] = W;
+    ph[k] = H;
+    bs_thread_start(&th[k], bp_raster_work, &e[k]);
+    busy++;
+  }
+  for (; busy; busy--, head = (head + 1) % nt) {             /* the rest, in order */
+    bs_thread_join(&th[head]);
+    if (ok) {
+      bp_raster_page(o, &e[head], pw[head], ph[head]);
+      ok = bp_step(j, ++done, n);
+    } else {
+      g_free(e[head].pic.px); g_free(e[head].pic.jd); g_free(e[head].pic.a);
+    }
   }
   cats_pdf_free(pdf);
   if (!ok) {

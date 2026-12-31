@@ -51,7 +51,7 @@ linux: $(B)/linux/bpre
 $(B)/linux/bpre: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm -pthread
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -113,7 +113,7 @@ test: $(B)/unit
 	@$(B)/unit $(B)/test
 $(B)/unit: test.c pre.c pre.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)/test
-	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -Wno-deprecated-declarations -fsanitize=address,undefined test.c pre.c -o $@ -lm
+	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -Wno-deprecated-declarations -fsanitize=address,undefined test.c pre.c -o $@ -lm -pthread
 
 clean:
 	rm -rf $(B)

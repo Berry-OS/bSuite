@@ -1723,22 +1723,85 @@ static void cats_jpg_idct(const int qcoef[64], const unsigned short q[64],
       out[y * 8 + x] = (unsigned char)cats_jpg_clamp((int)cats_jpg_floor_int(a * 0.25 + 128.5));
     }
 }
+#if defined(__GNUC__) || defined(__clang__)
+typedef double cats_jpg_v2d __attribute__((vector_size(16)));
+#define CATS_JPG_V2D 1
+#endif
 static void cats_jpg_fdct(const unsigned char input[64], const unsigned char q[64],
                           const double b[8][8], int output[64])
 {
   double t[8][8];
   int y, x, u, v;
-  for (v = 0; v < 8; v++) for (x = 0; x < 8; x++) {
-      double a = 0;
-      for (y = 0; y < 8; y++) a += b[y][v] * ((int)input[y * 8 + x] - 128);
-      t[v][x] = a;
+  /* Each sum adds its terms in the same order as one sum after another would; the eight sums of a row are
+   * side by side, in vector registers (two by two: the same multiplications and additions, one at a time). */
+#ifdef CATS_JPG_V2D
+  cats_jpg_v2d in[8][4], tv[8][4];
+  for (y = 0; y < 8; y++) for (x = 0; x < 4; x++) {
+      cats_jpg_v2d e = {(double)((int)input[y * 8 + x * 2] - 128), (double)((int)input[y * 8 + x * 2 + 1] - 128)};
+      in[y][x] = e;
     }
-  for (v = 0; v < 8; v++) for (u = 0; u < 8; u++) {
-      double a = 0;
-      for (x = 0; x < 8; x++) a += b[x][u] * t[v][x];
-      a = a / (4.0 * q[v * 8 + u]);
-      output[v * 8 + u] = (int)(cats_jpg_round_int(a));
+  for (v = 0; v < 8; v++) {
+    cats_jpg_v2d a0 = {0, 0}, a1 = a0, a2 = a0, a3 = a0;
+    for (y = 0; y < 8; y++) {
+      cats_jpg_v2d c = {b[y][v], b[y][v]};
+      cats_jpg_v2d m0 = c * in[y][0], m1 = c * in[y][1], m2 = c * in[y][2], m3 = c * in[y][3];
+      a0 = a0 + m0; a1 = a1 + m1; a2 = a2 + m2; a3 = a3 + m3;
     }
+    tv[v][0] = a0; tv[v][1] = a1; tv[v][2] = a2; tv[v][3] = a3;
+  }
+  memcpy(t, tv, sizeof t);
+  {
+    cats_jpg_v2d bv[8][4];
+    memcpy(bv, b, sizeof bv);
+    for (v = 0; v < 8; v++) {
+      cats_jpg_v2d a0 = {0, 0}, a1 = a0, a2 = a0, a3 = a0;
+      for (x = 0; x < 8; x++) {
+        cats_jpg_v2d c = {t[v][x], t[v][x]};
+        cats_jpg_v2d m0 = bv[x][0] * c, m1 = bv[x][1] * c, m2 = bv[x][2] * c, m3 = bv[x][3] * c;
+        a0 = a0 + m0; a1 = a1 + m1; a2 = a2 + m2; a3 = a3 + m3;
+      }
+      double a[8];
+      memcpy(a, &a0, 16); memcpy(a + 2, &a1, 16); memcpy(a + 4, &a2, 16); memcpy(a + 6, &a3, 16);
+      for (u = 0; u < 8; u++) output[v * 8 + u] = (int)(cats_jpg_round_int(a[u] / (4.0 * q[v * 8 + u])));
+    }
+  }
+#else
+  for (v = 0; v < 8; v++) {
+    double a[8] = {0};
+    for (y = 0; y < 8; y++) {
+      double c = b[y][v];
+      for (x = 0; x < 8; x++) a[x] += c * ((int)input[y * 8 + x] - 128);
+    }
+    for (x = 0; x < 8; x++) t[v][x] = a[x];
+  }
+  for (v = 0; v < 8; v++) {
+    double a[8] = {0};
+    for (x = 0; x < 8; x++) {
+      double c = t[v][x];
+      for (u = 0; u < 8; u++) a[u] += b[x][u] * c;
+    }
+    for (u = 0; u < 8; u++) output[v * 8 + u] = (int)(cats_jpg_round_int(a[u] / (4.0 * q[v * 8 + u])));
+  }
+#endif
+}
+/* The same block as the last one (a plain page is mostly white): the same coefficients. */
+typedef struct { unsigned char in[64]; int out[64], ok; } cats_jpg_memo;
+static void cats_jpg_fdct_memo(cats_jpg_memo *m, const unsigned char input[64], const unsigned char q[64], int output[64])
+{
+  if (m->ok && !memcmp(m->in, input, 64)) { memcpy(output, m->out, sizeof m->out); return; }
+  if (!memcmp(input, input + 1, 63)) {
+    /* one value: cats_jpg_fdct gives these coefficients (the other 63 round to 0; checked for every value
+     * and quality), from the same multiplications and additions */
+    double s = 0, a = 0;
+    int k;
+    for (k = 0; k < 8; k++) s = s + cats_jpg_basis[k][0] * (double)((int)input[0] - 128);
+    for (k = 0; k < 8; k++) a = a + cats_jpg_basis[k][0] * s;
+    memset(output, 0, 64 * sizeof(int));
+    output[0] = cats_jpg_round_int(a / (4.0 * q[0]));
+  } else cats_jpg_fdct(input, q, cats_jpg_basis, output);
+  memcpy(m->in, input, 64);
+  memcpy(m->out, output, sizeof m->out);
+  m->ok = 1;
 }
 
 typedef struct cats_jpg_huff {
@@ -2794,6 +2857,33 @@ static void cats_jpg_fill_block_v1707(const unsigned char *pixels, unsigned w, u
       block[y * 8u+x] = (unsigned char)((sum + dx * dy / 2u) / (dx * dy));
     }
 }
+/* The same blocks as cats_jpg_fill_block_v1707 for pixels side by side and no subsampling: one look at
+ * each pixel for all planes (mask: the planes wanted), no division, and no clamping inside the picture. */
+static void cats_jpg_fill_full(const unsigned char *pixels, unsigned w, unsigned h, unsigned channels,
+                               unsigned sx, unsigned sy, unsigned mask, unsigned char blocks[3][64])
+{
+  unsigned x, y, last = 0xffffffffu;
+  unsigned char c0 = 0, c1 = 0, c2 = 0;
+  for (y = 0; y < 8; y++) {
+    unsigned iy = sy + y < h ? sy + y : h - 1u;
+    const unsigned char *row = pixels + (size_t)iy * w * channels;
+    for (x = 0; x < 8; x++) {
+      unsigned ix = sx + x < w ? sx + x : w - 1u, key;
+      const unsigned char *p = row + (size_t)ix * channels;
+      if (channels == 1) { blocks[0][y * 8u + x] = p[0]; continue; }
+      key = (unsigned)p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16;
+      if (key != last) { /* a pixel like the one before (most of a page) is not converted again */
+        last = key;
+        if (mask & 1u) c0 = (unsigned char)cats_jpg_clamp(cats_jpg_floor_int(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2] + 0.5));
+        if (mask & 2u) c1 = (unsigned char)cats_jpg_clamp(cats_jpg_floor_int(-0.168736 * p[0] - 0.331264 * p[1] + 0.5 * p[2] + 128.5));
+        if (mask & 4u) c2 = (unsigned char)cats_jpg_clamp(cats_jpg_floor_int(0.5 * p[0] - 0.418688 * p[1] - 0.081312 * p[2] + 128.5));
+      }
+      blocks[0][y * 8u + x] = c0;
+      blocks[1][y * 8u + x] = c1;
+      blocks[2][y * 8u + x] = c2;
+    }
+  }
+}
 static void cats_jpg_rst_v1707(cats_jpg_writer *w, unsigned *rst, int pred[3])
 {
   cats_jpg_flush_bits(w);
@@ -2808,10 +2898,12 @@ static int cats_jpg_encode_impl(const unsigned char *pixels, unsigned width, uns
 {
   cats_jpg_writer w;
   cats_jpg_huff *h = NULL;
-  unsigned char q[2][64], block[64];
+  unsigned char q[2][64], block[64], blocks[3][64];
   int coef[64], pred[3] = {0, 0, 0};
-  unsigned x, y, i, j, plane, nc, hs, vs, mx, my, unit = 0, rst = 0;
+  cats_jpg_memo memo[2];
+  unsigned x, y, i, j, plane, nc, hs, vs, mx, my, unit = 0, rst = 0, full;
   int scale, status = CATS_JPEG_INVALID;
+  memo[0].ok = memo[1].ok = 0;
   if (!encoded || !encoded_size)return CATS_JPEG_INVALID;
   *encoded = NULL;
   *encoded_size = 0;
@@ -2884,13 +2976,16 @@ static int cats_jpg_encode_impl(const unsigned char *pixels, unsigned width, uns
   cats_jpg_put(&w, 0);
   cats_jpg_put(&w, progressive ? 0 : 63);
   cats_jpg_put(&w, 0);
+  full = !planar && hs == 1u && vs == 1u;
   for (y = 0; y < my; y++)for (x = 0; x < mx; x++) {
+      if (full) cats_jpg_fill_full(pixels, width, height, channels, x * 8u, y * 8u, 7u, blocks);
       for (plane = 0; plane < nc; plane++) {
         unsigned bx, by, nx = plane ? 1u : hs, ny = plane ? 1u : vs;
         for (by = 0; by < ny; by++)for (bx = 0; bx < nx; bx++) {
-            cats_jpg_fill_block_v1707(pixels, width, height, channels, (x * nx + bx) * 8u,
+            if (full) memcpy(block, blocks[plane], 64);
+            else cats_jpg_fill_block_v1707(pixels, width, height, channels, (x * nx + bx) * 8u,
                                       (y * ny + by) * 8u, plane, hs, vs, planar, block);
-            cats_jpg_fdct(block, q[plane ? 1 : 0], cats_jpg_basis, coef);
+            cats_jpg_fdct_memo(&memo[plane ? 1 : 0], block, q[plane ? 1 : 0], coef);
             if (progressive)cats_jpg_write_dc(&w, &h[plane ? 2 : 0], coef[0], &pred[plane]);
             else cats_jpg_write_block(&w, &h[plane ? 2 : 0], &h[plane ? 3 : 1], coef, &pred[plane]);
           }
@@ -2912,8 +3007,11 @@ static int cats_jpg_encode_impl(const unsigned char *pixels, unsigned width, uns
       cats_jpg_put(&w, 63);
       cats_jpg_put(&w, 0);
       for (y = 0; y < bh; y++)for (x = 0; x < bw; x++) {
-          cats_jpg_fill_block_v1707(pixels, width, height, channels, x * 8u, y * 8u, plane, hs, vs, planar, block);
-          cats_jpg_fdct(block, q[plane ? 1 : 0], cats_jpg_basis, coef);
+          if (full) {
+            cats_jpg_fill_full(pixels, width, height, channels, x * 8u, y * 8u, 1u << plane, blocks);
+            memcpy(block, blocks[plane], 64);
+          } else cats_jpg_fill_block_v1707(pixels, width, height, channels, x * 8u, y * 8u, plane, hs, vs, planar, block);
+          cats_jpg_fdct_memo(&memo[plane ? 1 : 0], block, q[plane ? 1 : 0], coef);
           cats_jpg_write_ac(&w, &h[plane ? 3 : 1], coef);
           ++unit;
           if (ri && unit % ri == 0u && unit != bw * bh)cats_jpg_rst_v1707(&w, &rst, pred);

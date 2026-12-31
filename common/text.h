@@ -7,7 +7,17 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
+#elif !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
+
+/* what tr.h asks for, until an app sets another one */
+static const char *as_written(const char *s) {
+  return s;
+}
+const char *(*text_tr)(const char *) = as_written;
 
 /* ── UTF-8 ─────────────────────────────────────────────────────────── */
 int u8_get(const char **s) {                                 /* the next code point, 0 at the end */
@@ -62,6 +72,34 @@ unsigned char *file_read(const char *path, size_t *n) {      /* followed by a 0 
   }
   fclose(f);
   return p;
+}
+/* A file that is only read and kept, such as a font: mapped where that is possible, so only the pages in use take
+ * memory, and those are the system's cache, shared and given back under pressure.  No 0 follows it.  Give it back
+ * with file_unmap. */
+unsigned char *file_map(const char *path, size_t *n) {
+#if defined(_WIN32) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+  return file_read(path, n);
+#else
+  struct stat st;
+  void *p = MAP_FAILED;
+  int h = open(path, O_RDONLY | O_CLOEXEC);
+  if (n) *n = 0;
+  if (h < 0) return NULL;
+  if (!fstat(h, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && (unsigned long long)st.st_size < 0x7FFFFFF0ull)
+    p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, h, 0);
+  close(h);
+  if (p == MAP_FAILED) return NULL;
+  if (n) *n = (size_t)st.st_size;
+  return p;
+#endif
+}
+void file_unmap(unsigned char *p, size_t n) {
+#if defined(_WIN32) || defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+  (void)n;
+  free(p);
+#else
+  if (p && n) munmap(p, n);
+#endif
 }
 static int file_put(const char *path, const void *p, size_t n) {
   FILE *f = open_u8(path, "wb");

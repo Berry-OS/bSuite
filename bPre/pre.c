@@ -10,10 +10,6 @@
 #endif
 #include "pre.h"
 #include "../common/tr.h"
-static const char *as_written(const char *s) {
-  return s;
-}
-const char *(*text_tr)(const char *) = as_written;
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -27,29 +23,8 @@ const char *(*text_tr)(const char *) = as_written;
 #endif
 
 /* ════════════════════ memory, strings, formats, images, ZIP and XML ════════════════════ */
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#endif
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_HDR
-#define STBI_NO_LINEAR
-#define STBI_NO_PSD
-#define STBI_NO_PIC
-#define STBI_NO_PNM
-#define STBI_NO_TGA
-#define STBI_MAX_DIMENSIONS 16384
-#include "stb_image.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "../common/deflate.h"
-#include "stb_image_write.h"
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+#include "../common/image.h"
+#include "../common/stb.h"
 
 /* ── memory, strings ───────────────────────────────────────────────── */
 #include "../common/buf.h"
@@ -190,9 +165,9 @@ uint32_t color_rgb(const Theme *t, Color c) {
 static Image **g_img;
 static int g_nimg;
 int image_add(const unsigned char *data, size_t n) {
-  int i, w, h, c;
+  int i, w, h;
   Image *m;
-  if (n < 8 || n > 0x7FFFFFF0 || !stbi_info_from_memory(data, (int)n, &w, &h, &c) || w < 1 || h < 1 || (double)w * h > 60e6) return 0;
+  if (!picture_size(data, n, &w, &h)) return 0;
   for (i = 0; i < g_nimg; i++) if (g_img[i]->n == n && !memcmp(g_img[i]->data, data, n)) return i + 1;
   m = xalloc(sizeof *m);
   m->data = xdup(data, n);
@@ -239,11 +214,12 @@ Image *image_ready(int id) {
   }
   return m;
 }
-static void to_buf(void *u, void *p, int n) {
-  buf_add(u, p, (size_t)n);
-}
 int png_encode(const uint8_t *rgba, int w, int h, Buf *out) {
-  return stbi_write_png_to_func(to_buf, out, w, h, 4, rgba, w * 4);
+  size_t n;
+  uint8_t *p = png_pack(rgba, w, h, 4, &n);
+  if (p) buf_add(out, p, n);
+  free(p);
+  return p != NULL;
 }
 int zlib_pack(const void *p, size_t n, Buf *out) {
   size_t len;
@@ -462,17 +438,6 @@ int xb(const Node *n, const char *key, int def) {
 }
 
 /* ════════════════════ fonts ════════════════════ */
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#endif
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
-#if defined(__clang__) || defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 
 /* ── font files ────────────────────────────────────────────────────── */
 struct Face {
@@ -5388,25 +5353,41 @@ static void draw_table(Dev *d, const State *st, const Shape *s, Mat m, int no, i
       }
 }
 static void blur(uint8_t *a, int w, int h, int r) {                              /* three box passes on one byte per pixel */
-  int n = MAX(w, h), i, j, pass;
-  uint8_t *t;
-  if (r < 1) return;
+  int n = MAX(w, h), i, j, x, pass, d = 2 * r + 1;
+  uint64_t M = d < 4104 ? 0x100000000ull / (unsigned)d + 1 : 0;                  /* s * M >> 32 is s / d for s <= 255 d */
+  size_t W = (size_t)w;
+#define BLUR_DIV(s) (M ? (uint8_t)((uint64_t)(unsigned)(s) * M >> 32) : (uint8_t)((s) / d))
+  uint8_t *t, *c;
+  int *sum;
+  if (r < 1 || w < 1 || h < 1) return;
   t = xalloc((size_t)n);
-  for (pass = 0; pass < 6; pass++) {
-    int v = pass & 1, L = v ? h : w, M = v ? w : h;
-    size_t s = v ? (size_t)w : 1, e = v ? 1 : (size_t)w;
-    for (j = 0; j < M; j++) {
-      uint8_t *p = a + (size_t)j * e;
-      int sum = 0;
-      for (i = 0; i < L; i++) t[i] = p[(size_t)i * s];
-      for (i = 0; i < r && i < L; i++) sum += t[i];
-      for (i = 0; i < L; i++) {
-        if (i + r < L) sum += t[i + r];
-        if (i - r - 1 >= 0) sum -= t[i - r - 1];
-        p[(size_t)i * s] = (uint8_t)(sum / (2 * r + 1));
+  c = xalloc(W * (size_t)h);
+  sum = xalloc(sizeof *sum * W);
+  for (pass = 0; pass < 3; pass++) {
+    for (j = 0; j < h; j++) {                                                   /* across: along a row */
+      uint8_t *p = a + (size_t)j * W;
+      int s = 0;
+      memcpy(t, p, W);
+      for (i = 0; i < r && i < w; i++) s += t[i];
+      for (i = 0; i < w; i++) {
+        if (i + r < w) s += t[i + r];
+        if (i - r - 1 >= 0) s -= t[i - r - 1];
+        p[i] = BLUR_DIV(s);
       }
     }
+    memcpy(c, a, W * (size_t)h);                                                /* down: a sum per column, a row at a time */
+    memset(sum, 0, sizeof *sum * W);
+    for (i = 0; i < r && i < h; i++) for (x = 0; x < w; x++) sum[x] += c[(size_t)i * W + (size_t)x];
+    for (i = 0; i < h; i++) {
+      uint8_t *p = a + (size_t)i * W;
+      if (i + r < h) for (x = 0; x < w; x++) sum[x] += c[(size_t)(i + r) * W + (size_t)x];
+      if (i - r - 1 >= 0) for (x = 0; x < w; x++) sum[x] -= c[(size_t)(i - r - 1) * W + (size_t)x];
+      for (x = 0; x < w; x++) p[x] = BLUR_DIV(sum[x]);
+    }
   }
+#undef BLUR_DIV
+  free(sum);
+  free(c);
   free(t);
 }
 static void draw_shadow(Dev *d, const State *st, const Slide *sl, const Shape *s, int no, int flags) {
@@ -8255,10 +8236,15 @@ static int rgba_obj(Pdf *p, const uint8_t *px, int w, int h) {                  
   int id, m = 0, alpha = 0, k;
   char dict[256];
   uint8_t *rgb = xrealloc(NULL, n * 3), *a = xrealloc(NULL, n);
+  uint64_t r[256];                                           /* v * r[d] >> 32 is v / d for every v <= 255 * 255 */
+  for (k = 1; k < 256; k++) r[k] = ((1ull << 32) + (uint64_t)k - 1) / (uint64_t)k;
   for (i = 0; i < n; i++) {
     a[i] = px[i * 4 + 3];
-    if (a[i] != 255) alpha = 1;
-    for (k = 0; k < 3; k++) rgb[i * 3 + (size_t)k] = a[i] ? (uint8_t)MIN(255, px[i * 4 + (size_t)k] * 255 / a[i]) : 0;
+    if (a[i] == 255) memcpy(rgb + i * 3, px + i * 4, 3);                       /* opaque: as it is */
+    else {
+      alpha = 1;
+      for (k = 0; k < 3; k++) rgb[i * 3 + (size_t)k] = a[i] ? (uint8_t)MIN(255, (uint32_t)((uint64_t)px[i * 4 + (size_t)k] * 255 * r[a[i]] >> 32)) : 0;
+    }
   }
   if (alpha) {
     m = obj_new(p);
@@ -8277,33 +8263,14 @@ static int rgba_obj(Pdf *p, const uint8_t *px, int w, int h) {                  
 static int img_obj(Pdf *p, int img) {
   int i, id = 0;
   Image *im = image_get(img);
-  char dict[256];
-  const unsigned char *s;
+  PdfPic f;
   for (i = 0; i < p->nim; i++) if (p->im[i].img == img) return p->im[i].obj;
   if (!im) return 0;
-  s = im->data;
-  if (!strcmp(im->ext, "jpg")) {                                               /* baseline and progressive JPEG go in as they are */
-    size_t k = 2;
-    int comps = 0;
-    while (k + 9 < im->n && s[k] == 0xFF) {
-      int c = s[k + 1];
-      if (c == 0xFF) {
-        k++;
-        continue;
-      }
-      if (c >= 0xC0 && c <= 0xC2) {
-        comps = s[k + 9];
-        break;
-      }
-      if (c == 0xDA) break;
-      k += 2 + (size_t)(s[k + 2] << 8 | s[k + 3]);
-    }
-    if (comps == 1 || comps == 3) {
-      snprintf(dict, sizeof dict, "/Type/XObject/Subtype/Image/Width %d/Height %d/BitsPerComponent 8/ColorSpace/%s/Filter/DCTDecode", im->w, im->h, comps == 1 ? "DeviceGray" : "DeviceRGB");
-      id = obj_new(p);
-      obj_stream(p, id, dict, s, im->n, 0);
-      ADD(p->xo, p->nxo, id);
-    }
+  if (pdf_pic(im->data, im->n, &f)) {                                          /* goes in as it is */
+    id = obj_new(p);
+    obj_stream(p, id, f.dict, f.p, f.n, 0);
+    free(f.own);
+    ADD(p->xo, p->nxo, id);
   }
   if (!id && image_ready(img)) id = rgba_obj(p, im->mip[0].px, im->w, im->h);
   PImg q = { img, id };
@@ -8386,7 +8353,10 @@ void pdf_glyph(Pdf *p, const GRef *g, uint32_t cp, Mat m, uint32_t rgb, float al
 void pdf_rgba(Pdf *p, const uint8_t *px, int w, int h, Mat m) {
   int i, id;
   uint8_t *q = xdup(px, (size_t)w * (size_t)h * 4);
-  for (i = 0; i < w * h; i++) for (int k = 0; k < 3; k++) q[i * 4 + k] = (uint8_t)(q[i * 4 + k] * q[i * 4 + 3] / 255);
+  for (i = 0; i < w * h; i++) if (q[i * 4 + 3] != 255) for (int k = 0; k < 3; k++) {   /* (opaque: no change) */
+        unsigned v = (unsigned)q[i * 4 + k] * q[i * 4 + 3];
+        q[i * 4 + k] = (uint8_t)((v + (v >> 8) + 1) >> 8);                  /* v / 255 for v <= 255 * 255 */
+      }
   id = rgba_obj(p, q, w, h);
   free(q);
   buf_str(&p->c, "q\n");

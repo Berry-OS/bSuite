@@ -51,7 +51,7 @@ linux: $(B)/linux/bword
 $(B)/linux/bword: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm -pthread
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -109,14 +109,14 @@ android: $(DEP)
 		LIB_PATH=$(abspath $(AND)/libluna-example.so) OUTPUT_APK=$(abspath $(AND)/$(APP).apk) sh $(AND)/build-apk.sh
 
 # ASan and UBSan are on; the long groups run in parts, side by side
-TESTS := edit.0 table.0 layout.0 spacing.0 older.0 look.0 files.0 md.0 md.1 random.0 random.1 random.2 damage.0 damage.1 damage.2 damage.3
+TESTS := edit.0 table.0 layout.0 spacing.0 older.0 look.0 fmt.0 files.0 md.0 md.1 random.0 random.1 random.2 damage.0 damage.1 damage.2 damage.3
 test: $(B)/unit
 	@$(MAKE) --no-print-directory -j4 $(TESTS:%=run-%)
 run-%: $(B)/unit
 	@$(B)/unit $(subst ., $(B)/test ,$*)
 $(B)/unit: test.c word.c word.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
-	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined test.c word.c -o $@ -lm $(if $(filter Darwin,$(UNAME)),-liconv)
+	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined test.c word.c -o $@ -lm -pthread $(if $(filter Darwin,$(UNAME)),-liconv)
 
 clean:
 	rm -rf $(B)

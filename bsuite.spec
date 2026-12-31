@@ -2,7 +2,7 @@
 Name:           bsuite
 Version:        %{build_date}
 Release:        b1
-Summary:        Nine desktop editors in one multicall executable
+Summary:        Nine desktop editors and an EPUB reader in one multicall executable
 License:        MPL-2.0 AND OFL-1.1 AND CC0-1.0
 Source0:        %{name}-%{version}.tar
 
@@ -18,8 +18,8 @@ BuildRequires:  pkgconfig(glfw3)
 BuildRequires:  pkgconfig(gl)
 
 %description
-bSuite provides b3D, bCad, bDesign, bIllust, bPdf, bPhoto, bPre, bSheet and bWord.
-Run bsuite --list to list the editors, or launch them by name.
+bSuite provides b3D, bCad, bDesign, bEpub, bIllust, bPdf, bPhoto, bPre, bSheet and bWord.
+Run bsuite --list to list the applications, or launch them by name.
 
 %prep
 %autosetup -p1
@@ -52,6 +52,7 @@ done
 %{_bindir}/b3[Dd]
 %{_bindir}/b[Cc]ad
 %{_bindir}/b[Dd]esign
+%{_bindir}/b[Ee]pub
 %{_bindir}/b[Ii]llust
 %{_bindir}/b[Pp]df
 %{_bindir}/b[Pp]hoto
@@ -64,6 +65,9 @@ done
 %{_datadir}/fonts/luna/
 
 %changelog
+* Thu Dec 31 2026 bSuite maintainers - 20261231-b1
+- Add bEpub, an EPUB reader with vertical text, search, markers and notes.
+
 * Thu Dec 24 2026 bSuite maintainers - 20261224-b2
 - Register the seven desktop editors and their supported document formats.
 - Add bCad, a parametric 3D CAD editor.

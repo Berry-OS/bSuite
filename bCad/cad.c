@@ -10,10 +10,6 @@
 #endif
 #include "cad.h"
 #include "../common/tr.h"
-static const char *as_written(const char *s) {
-  return s;
-}
-const char *(*text_tr)(const char *) = as_written;
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -23,22 +19,15 @@ const char *(*text_tr)(const char *) = as_written;
 #ifdef _WIN32
 #include <windows.h>
 #endif
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#endif
-#include "stb_truetype.h"
-#define STB_IMAGE_WRITE_STATIC
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#define STBI_WRITE_NO_STDIO
-#include "../common/deflate.h"
-#include "stb_image_write.h"
+#include "../common/image.h"
+#include "../common/stb.h"
 #define qsort(p, n, size, cmp) do { if ((n) > 1) qsort(p, n, size, cmp); } while (0)      /* an empty list may be NULL */
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
+
+/* the same as in the library, but without a call: they are asked millions of times */
+static inline double max_(double a, double b) { return a > b || b != b ? a : b; }
+static inline double min_(double a, double b) { return a < b || b != b ? a : b; }
+#define fmax(a, b) max_(a, b)
+#define fmin(a, b) min_(a, b)
 
 /* the 3D formats of other programs; each header stands on its own */
 #include "../common/cats_stl.h"
@@ -2012,6 +2001,7 @@ int sk_solve(Sketch *s, int drag, double x, double y) {
 
 /* fonts for text in sketches */
 unsigned char *(*font_loader)(int k, size_t *n);
+void (*font_unloader)(unsigned char *d, size_t n);
 static struct { stbtt_fontinfo f; int ok; } g_font[8];
 static int g_nfont = -1;
 static void fonts_load(void) {
@@ -2024,7 +2014,10 @@ static void fonts_load(void) {
     int o;
     if (!d) break;
     o = stbtt_GetFontOffsetForIndex(d, 0);
-    if (o < 0 || !stbtt_InitFont(&g_font[g_nfont].f, d, o)) free(d);
+    if (o < 0 || !stbtt_InitFont(&g_font[g_nfont].f, d, o)) {
+      if (font_unloader) font_unloader(d, n);
+      else free(d);
+    }
     else g_nfont++;
   }
 }
@@ -8039,8 +8032,11 @@ unsigned char *sheet_picture(const Sheet *s, int w, int *h) {/* rgb */
 }
 /* ── pictures ──────────────────────────────────────────────────────── */
 V3 picture_from = { 1, -1.35, .95 };
-static void png_put(void *o, void *p, int n) {
-  buf_add(o, p, (size_t)n);
+static void png_put(Buf *o, const unsigned char *rgb, int w, int h) {
+  size_t n;
+  uint8_t *p = png_pack(rgb, w, h, 3, &n);
+  if (p) buf_add(o, p, n);
+  free(p);
 }
 unsigned char *doc_picture(Doc *d, int w, int h, V3 from, uint32_t body) {
   enum { SS = 2 };
@@ -8075,8 +8071,20 @@ unsigned char *doc_picture(Doc *d, int w, int h, V3 from, uint32_t body) {
         const float *nn = t->nrm + j * 9;
         int x0 = (int)fmax(floor(fmin(a.x, fmin(b.x, e.x))), 0), x1 = (int)fmin(ceil(fmax(a.x, fmax(b.x, e.x))), W - 1), y0 = (int)fmax(floor(fmin(a.y, fmin(b.y, e.y))), 0), y1 = (int)fmin(ceil(fmax(a.y, fmax(b.y, e.y))), H - 1);
         if (fabs(ar) < 1e-12) continue;
-        for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
-            double px = x + .5, py = y + .5, u = ((b.x - px) * (e.y - py) - (e.x - px) * (b.y - py)) / ar, v = ((e.x - px) * (a.y - py) - (a.x - px) * (e.y - py)) / ar, q = 1 - u - v, dep, li;
+        for (y = y0; y <= y1; y++) {
+          double py = y + .5, lo = x0, hi = x1, g[3][2];
+          for (k = 0; k < 2; k++) {                          /* the part of the row that is inside, and a little more */
+            double px = (k ? x1 : x0) + .5;
+            g[0][k] = ((b.x - px) * (e.y - py) - (e.x - px) * (b.y - py)) / ar, g[1][k] = ((e.x - px) * (a.y - py) - (a.x - px) * (e.y - py)) / ar, g[2][k] = 1 - g[0][k] - g[1][k];
+          }
+          for (k = 0; k < 3; k++) {
+            double at = x0 + (x1 - x0) * (g[k][0] / (g[k][0] - g[k][1]));
+            if (g[k][0] < -1e-9 && g[k][1] < -1e-9) hi = -1;
+            else if (g[k][0] < 0 && g[k][1] > 0) lo = fmax(lo, floor(at) - 1);
+            else if (g[k][0] > 0 && g[k][1] < 0) hi = fmin(hi, ceil(at) + 1);
+          }
+          for (x = (int)lo; x <= (int)hi; x++) {
+            double px = x + .5, u = ((b.x - px) * (e.y - py) - (e.x - px) * (b.y - py)) / ar, v = ((e.x - px) * (a.y - py) - (a.x - px) * (e.y - py)) / ar, q = 1 - u - v, dep, li;
             V3 n;
             if (u < 0 || v < 0 || q < 0) continue;
             dep = u * a.z + v * b.z + q * e.z;
@@ -8086,6 +8094,7 @@ unsigned char *doc_picture(Doc *d, int w, int h, V3 from, uint32_t body) {
             li = .42 + .4 * fmax(vdot(n, light), 0) + .24 * fabs(vdot(n, f.z));
             for (k = 0; k < 3; k++) c[(y * W + x) * 3 + k] = (unsigned char)fmin((col >> (16 - 8 * k) & 255) * li, 255);
           }
+        }
       }
     }
   for (i = 0; i < s->n; i++) if (wanted(d, &s->b[i], body)) {
@@ -8135,7 +8144,7 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
   else if (ext_is(path, "step") || ext_is(path, "stp")) fine = out_step(d, body, &o);
   else if (ext_is(path, "png") && !export_drawing) {
     unsigned char *p = doc_picture(d, 1000, 750, picture_from, body);
-    stbi_write_png_to_func(png_put, &o, 1000, 750, 3, p, 3000);
+    png_put(&o, p, 1000, 750);
     free(p);
   }
   else if (ext_is(path, "svg") || ext_is(path, "pdf") || ext_is(path, "dxf") || ext_is(path, "png")) {
@@ -8147,7 +8156,7 @@ int doc_export(Doc *d, const char *path, uint32_t body, char *err, size_t cap_) 
     else {
       int ph, pw = MIN((int)(h.w * 6), 3600);
       unsigned char *p = sheet_picture(&h, pw, &ph);
-      stbi_write_png_to_func(png_put, &o, pw, ph, 3, p, pw * 3);
+      png_put(&o, p, pw, ph);
       free(p);
     }
     sheet_free(&h);

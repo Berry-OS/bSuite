@@ -29,7 +29,7 @@ endif
 linux: $(B)/linux/bdesign
 $(B)/linux/bdesign: $(DEP)
 	mkdir -p $(@D)
-	$(CC) $(ALL) $(shell pkg-config --cflags glfw3) $(SRC) -o $@ $(shell pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(ALL) $(shell pkg-config --cflags glfw3) $(SRC) -o $@ $(shell pkg-config --libs glfw3) -lGL -lm -pthread
 	cp -r data $(@D)/
 
 WINCC   ?= x86_64-w64-mingw32-gcc

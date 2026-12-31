@@ -21,27 +21,8 @@
 #ifndef _WIN32
 #include <unistd.h>
 #endif
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_NO_STDIO
-#define STBI_NO_PNM
-#define STBI_NO_PIC
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
-#endif
-#include "stb_image.h"
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 #define FOR(i, n) for (int i = 0; i < (n); i++)
-/* the same as in the library, but without a call: they are asked millions of times for each picture */
-static inline double max_(double a, double b) { return a > b || b != b ? a : b; }
-static inline double min_(double a, double b) { return a < b || b != b ? a : b; }
 static inline double sq_(double x) { return x * x; }
-#define fmax(a, b) max_(a, b)
-#define fmin(a, b) min_(a, b)
 #define NO(...) do { snprintf(err, cap, __VA_ARGS__); return 0; } while (0)
 #define SET3(d, p) ((d)[0] = (p).x, (d)[1] = (p).y, (d)[2] = (p).z)
 #define V3A(a) v3((a)[0], (a)[1], (a)[2])
@@ -6846,6 +6827,13 @@ static int gltf_import(Scene *s, const char *path, unsigned char *f, size_t n, c
     if (!*err) snprintf(err, cap, _("Cannot be read as glTF"));
     return 0;
   }
+  if ((a = j_get(j, "extensionsRequired"))) FOR(i, a->n) {   /* shapes that would come out empty */
+      const char *x = a->a[i].t == J_STR ? a->a[i].s : "";
+      if (strcmp(x, "KHR_draco_mesh_compression") && strcmp(x, "EXT_meshopt_compression")) continue;
+      snprintf(err, cap, _("The shapes are compressed (%s): export the file without compression"), x);
+      j_free(j);
+      return 0;
+    }
   g.j = j;
   if ((a = j_get(j, "buffers"))) {
     g.n = a->n;
@@ -10962,7 +10950,7 @@ int png_save(const char *path, const unsigned char *rgba, int w, int h) {
   const char *e = path_ext(path);
   int ok;
   if (!strcasecmp(e, "jpg") || !strcasecmp(e, "jpeg")) stbi_write_jpg_to_func(png_buf, &b, w, h, 4, rgba, 92);
-  else stbi_write_png_to_func(png_buf, &b, w, h, 4, rgba, w * 4);
+  else b.p = (char *)png_pack(rgba, w, h, 4, &b.n);
   ok = b.n && file_write(path, b.p, b.n);
   free(b.p);
   return ok;

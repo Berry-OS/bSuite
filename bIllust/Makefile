@@ -52,7 +52,7 @@ linux: $(B)/linux/billust
 $(B)/linux/billust: $(DEP)
 	@mkdir -p $(B)/linux/fonts
 	@cp $(FONTS) $(B)/linux/fonts/
-	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm
+	$(CC) $(CFLAGS) $(LANG_FLAGS) -I$(UI) $$(pkg-config --cflags glfw3) $(SRC) -o $@ $$(pkg-config --libs glfw3) -lGL -lm -pthread
 
 # Windows (MinGW-w64; "zig cc -target x86_64-windows-gnu" works as WINDOWS_CC, too)
 WINDOWS_CC ?= x86_64-w64-mingw32-gcc
@@ -117,7 +117,7 @@ run-%: $(B)/unit
 	@$(B)/unit $(subst ., ,$*) $(B)/test
 $(B)/unit: test.c $(ENG) il.h $(wildcard ../common/*.h)
 	@mkdir -p $(B)
-	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined -fno-sanitize=shift test.c $(ENG) -o $@ -lm
+	$(CC) -I$(UI) -O1 -g -std=gnu11 -Wall -Wextra -Wno-deprecated-declarations -fsanitize=address,undefined -fno-sanitize=shift test.c $(ENG) -o $@ -lm -pthread
 
 clean:
 	rm -rf $(B)

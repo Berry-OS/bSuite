@@ -9,7 +9,7 @@
 set -euo pipefail
 
 REPO=Berry-OS/bSuite
-APPS="b3D bCad bDesign bIllust bPdf bPhoto bPre bSheet bWord"
+APPS="b3D bCad bDesign bEpub bIllust bPdf bPhoto bPre bSheet bWord"
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
@@ -186,7 +186,7 @@ main() {
   "install_$OS" "$source"
 
   if [ "$OS" = macos ]; then log "Installed 8 apps in $APP_DIR"; else log "Installed bSuite in $LIB"; fi
-  log "Commands in $PREFIX/bin: b3d bcad bdesign billust bpdf bphoto bpre bsheet bword"
+  log "Commands in $PREFIX/bin: b3d bcad bdesign bepub billust bpdf bphoto bpre bsheet bword"
   case :$PATH: in
     *:"$PREFIX/bin":*) ;;
     *) warn "$PREFIX/bin is not in PATH. Add this to your shell profile: export PATH=\"$PREFIX/bin:\$PATH\"" ;;

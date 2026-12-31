@@ -2231,6 +2231,23 @@ void fmt_general(double v, char *o, size_t cap) {
     strip_zeros(t);
   } else {
     int id = a >= 1 ? (int)floor(log10(a)) + 1 : 1, dec = 10 - id;
+    double p = 1;
+    for (int n = 0; n <= dec && n <= 6; n++, p *= 10) {
+      double k = rint(a * p);
+      if (k / p == a) {                                    /* a is k / 10^n: those are the digits, without printf */
+        uint64_t q = (uint64_t)k, P = (uint64_t)p;
+        int i = (int)sizeof t;
+        t[--i] = 0;
+        for (; n > 0 && q % 10 == 0; n--) q /= 10, P /= 10;
+        for (; n > 0; n--, q /= 10) t[--i] = (char)('0' + q % 10);
+        if (P > 1) t[--i] = '.';
+        do t[--i] = (char)('0' + q % 10);
+        while (q /= 10);
+        if (v < 0) t[--i] = '-';
+        snprintf(o, cap, "%s", t + i);
+        return;
+      }
+    }
     snprintf(t, sizeof t, "%.*f", dec < 0 ? 0 : dec, v);
     strip_zeros(t);
     if (!strcmp(t, "-0")) strcpy(t, "0");
@@ -8798,6 +8815,7 @@ typedef struct {
 } BitIn;
 typedef struct {
   uint16_t cnt[16], sym[288];
+  uint16_t fast[512];        /* the next 9 bits: length << 9 | symbol, 0 = longer (huff_get bit by bit) */
 } Huff;
 static uint32_t bits_in(BitIn *b, int n) {
   while (b->nb < n) {
@@ -8820,8 +8838,33 @@ static void huff_make(Huff *h, const uint8_t *len, int n) {
   h->cnt[0] = 0;
   for (int i = 1; i < 15; i++) off[i + 1] = (uint16_t)(off[i] + h->cnt[i]);
   for (int i = 0; i < n; i++) if (len[i]) h->sym[off[len[i]]++] = (uint16_t)i;
+  for (int v = 0; v < 512; v++) {                            /* what huff_get finds for these 9 bits */
+    int code = 0, first = 0, idx = 0;
+    h->fast[v] = 0;
+    for (int l = 1; l < 10; l++) {
+      code |= v >> (l - 1) & 1;
+      int c = h->cnt[l];
+      if (code - c < first) {
+        h->fast[v] = (uint16_t)(l << 9 | h->sym[idx + code - first]);
+        break;
+      }
+      idx += c;
+      first = (first + c) << 1;
+      code <<= 1;
+    }
+  }
 }
 static int huff_get(BitIn *b, const Huff *h) {
+  while (b->nb < 9 && b->p < b->end) {
+    b->bits |= (uint32_t)*b->p++ << b->nb;
+    b->nb += 8;
+  }
+  int f = h->fast[b->bits & 511];
+  if (f && f >> 9 <= b->nb) {
+    b->bits >>= f >> 9;
+    b->nb -= f >> 9;
+    return f & 511;
+  }
   int code = 0, first = 0, idx = 0;
   for (int l = 1; l < 16; l++) {
     code |= (int)bits_in(b, 1);
@@ -8844,6 +8887,7 @@ static uint8_t *inflate_raw(const uint8_t *p, size_t n, size_t size) {   /* NULL
     last = (int)bits_in(&b, 1);
     int type = (int)bits_in(&b, 2);
     if (type == 0) {
+      b.p -= b.nb / 8;                                       /* whole bytes that huff_get read ahead */
       b.bits = 0;
       b.nb = 0;
       if (b.end - b.p < 4) break;
@@ -9148,7 +9192,7 @@ static int xml_next(Xml *x) {
     x->kind = p[1] == '/' ? 2 : 1;
     p += x->kind;
     const char *t = p;
-    while (*p && !strchr(" \t\r\n/>", *p)) {
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' && *p != '/' && *p != '>') {
       if (*p == ':') t = p + 1;
       p++;
     }
@@ -9174,9 +9218,19 @@ static int tag_is(const Xml *x, const char *n) {
 }
 #define OPEN(n) (x.kind == 1 && tag_is(&x, n))
 #define CLOSE(n) (x.kind == 2 && tag_is(&x, n))
+static int xml_plain(char c) {                              /* xml_text copies it as it is */
+  return c != '&' && c != '\r' && c != '_';
+}
 static void xml_text(Buf *o, const char *p, size_t n) {
   const char *e = p + n;
   while (p < e) {
+    if (xml_plain(*p)) {                                       /* a run of plain bytes at once */
+      const char *q = p + 1;
+      while (q < e && xml_plain(*q)) q++;
+      buf_add(o, p, (size_t)(q - p));
+      p = q;
+      continue;
+    }
     if (*p == '&') {
       const char *s = memchr(p, ';', (size_t)(e - p < 12 ? e - p : 12));
       if (s) {
@@ -9218,7 +9272,7 @@ static void xml_text(Buf *o, const char *p, size_t n) {
 static const char *attr_raw(const Xml *x, const char *name, size_t *n) {
   size_t l = strlen(name);
   for (const char *p = x->at; p < x->ae;) {
-    while (p < x->ae && strchr(" \t\r\n/", *p)) p++;
+    while (p < x->ae && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '/')) p++;
     const char *k = p;
     while (p < x->ae && *p != '=') p++;
     const char *ke = p;
@@ -9242,6 +9296,17 @@ static int attr(const Xml *x, const char *name, char *o, size_t cap) {
   const char *v = attr_raw(x, name, &n);
   *o = 0;
   if (!v) return 0;
+  size_t i = 0;
+  while (i < n && xml_plain(v[i])) i++;
+  if (i == n) {                                              /* nothing to decode: what xml_text would give */
+    if (n >= cap) {
+      n = cap - 1;
+      while (n && (v[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(o, v, n);
+    o[n] = 0;
+    return 1;
+  }
   Buf b = { 0 };
   buf_str(&b, "");
   xml_text(&b, v, n);
@@ -9494,10 +9559,21 @@ static BaseFont base_font(const char *name, float size) {
   return f;
 }
 int font_row(const char *name, float size) {
+  static char last[128];                                   /* asked for every cell: the same font again and again */
+  static float last_size = -1;
+  static int last_row;
   int z = 0, k;
+  size_t n = strlen(name);
+  if (size == last_size && n < sizeof last && !memcmp(name, last, n + 1)) return last_row;
   BaseFont f = base_font(name, size);
   for (k = 1; k < BASE_SIZES; k++) if (fabsf(BASE_SIZE[k] - size) < fabsf(BASE_SIZE[z] - size)) z = k;
-  return f.known && size > 0 ? (int)ceilf((float)f.n * size / BASE_SIZE[z] - .01f) : 0;
+  k = f.known && size > 0 ? (int)ceilf((float)f.n * size / BASE_SIZE[z] - .01f) : 0;
+  if (n < sizeof last) {
+    memcpy(last, name, n + 1);
+    last_size = size;
+    last_row = k;
+  }
+  return k;
 }
 static void base_paper(Sheet *s, BaseFont f) {
   s->prx = (float)f.dots / ((float)f.digit * 6.25f);

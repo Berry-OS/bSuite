@@ -1098,34 +1098,12 @@ enum { DL_NONE, DL_INFO, DL_SAVE, DL_LOST, DL_FILES, DL_NEW, DL_SETUP, DL_EXPORT
 static int g_dlg, g_seg[4];
 static char g_after[1100];
 static Pt g_shape_at;
-static void dlg_close(void) {
-  if (g_dlg) {
-    g_dlg = DL_NONE;
-    show(E_BACK, 0);
-    luna_focus_element(-1);
-    touch();
-  }
-}
-static void dlg_head(Buf *o, const char *t) {
-  menu_close();
-  buf_fmt(o, "<div class=\"dt\">%s</div>", t);
-}
-static void dlg_in(Buf *o, const char *label, const char *id, const char *val) {
-  buf_fmt(o, "<div class=\"fd\"><div class=\"dl\">%s</div><input class=\"di\" type=\"text\" id=\"%s\" value=\"", label, id);
-  hesc(o, val);
-  buf_str(o, "\"></div>");
-}
+#define DLG_OWN_NUM
+#include "../common/dialog.h"
 static void dlg_two(Buf *o, const char *a, const char *ia, double va, const char *b, const char *ib, double vb) {
   buf_str(o, "<div class=\"cols\">");
   dlg_in(o, a, ia, nf(va));
   if (b) dlg_in(o, b, ib, nf(vb));
-  buf_str(o, "</div>");
-}
-static void dlg_seg(Buf *o, int g, int on, const char *const *l, int n) {
-  int i;
-  g_seg[g] = on;
-  buf_str(o, "<div class=\"segs\">");
-  for (i = 0; i < n; i++) buf_fmt(o, "<div class=\"seg%s\" id=\"s-%d-%d\" onclick=\"cmd\">%s</div>", i == on ? " on" : "", g, i, l[i]);
   buf_str(o, "</div>");
 }
 static void dlg_open(int kind, Buf *o, const char *ok, const char *mid, const char *focus) {
@@ -1176,20 +1154,6 @@ static double measure(const char *s, double def) {           /* a number with a 
 static double num(const char *id, double lo, double hi, double def) {
   double v = measure(val(id), def);
   return CLAMP(v, lo, hi);
-}
-static void info(const char *title, const char *msg) {
-  Buf o = {0};
-  const char *s, *e;
-  dlg_head(&o, title);
-  for (s = msg; *s; s = *e ? e + 1 : e) {
-    char t[700];
-    e = s + strcspn(s, "\n");
-    snprintf(t, sizeof t, "%.*s", (int)(e - s), s);
-    buf_str(&o, "<div class=\"dm\">");
-    hesc(&o, t);
-    buf_str(&o, "</div>");
-  }
-  dlg_open(DL_INFO, &o, "OK", NULL, NULL);
 }
 static void dlg_show(int k) {
   Buf o = {0};
@@ -1618,6 +1582,11 @@ static unsigned g_edit;
 static int g_car, g_anc, g_plen, g_typed;
 static char g_pre[512];
 static double g_blink;
+/* The caret blinks for a while after the last change and then stays lit, so a window left alone draws nothing. */
+static int caret_lit(void) {
+  double t = g_now - g_blink;
+  return t > 10 || fmod(t, 1.06) < .56;
+}
 static int edit_node(void) {
   return g_edit ? node_find(D, g_edit) : -1;
 }
@@ -4681,7 +4650,7 @@ static void draw_edit(void) {
   g_caret = (Box) {
     (float)MIN(p.x, q.x), (float)MIN(p.y, q.y), 1, (float)fabs(q.y - p.y)
   };
-  if (fmod(g_now - g_blink, 1.06) < .56) ln(p, q, 1.5, 0x111111, 1);
+  if (caret_lit()) ln(p, q, 1.5, 0x111111, 1);
 }
 static void overlay(void) {
   int i, j, e, k;
@@ -4932,7 +4901,7 @@ static void on_frame(double dt, void *ud) {
     g_ui = 0;
   }
   else if (g_ui) redraw();
-  b = g_edit ? fmod(g_now - g_blink, 1.06) < .56 : -1;
+  b = g_edit ? caret_lit() : -1;
   if (b != blink || (T.on && !T.dead) || g_toast_end) {
     blink = b;
     redraw();
