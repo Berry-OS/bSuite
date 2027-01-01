@@ -70,6 +70,8 @@ typedef enum cats_jpeg_status {
 } cats_jpeg_status;
 
 static inline int cats_jpeg_decode(const void *data, size_t size, cats_jpeg_image *output);
+/* The picture at 1/1, 1/2, 1/4 or 1/8 of its size (shift 0..3, rounded up), which is much faster than making it small afterwards. */
+static inline int cats_jpeg_decode_scaled(const void *data, size_t size, int shift, cats_jpeg_image *output);
 /* channels may be 1 (gray), 3 (RGB), or 4 (RGBA, alpha ignored).
    quality: 1 to 100. Output is malloc owned; on failure NULL/0. */
 static inline int cats_jpeg_encode(const unsigned char *pixels, unsigned width, unsigned height,
@@ -1698,6 +1700,41 @@ static const double cats_jpg_basis[8][8] = {
   { 0.70710678118654746, -0.83146961230254535, 0.38268343236509, 0.19509032201612878, -0.70710678118654713, 0.98078528040323065, -0.92387953251128641, 0.55557023301960151 },
   { 0.70710678118654746, -0.98078528040323043, 0.92387953251128652, -0.83146961230254512, 0.70710678118654657, -0.55557023301960151, 0.38268343236508956, -0.19509032201612858 }
 };
+/* [shift][frequency][sample]: cats_jpg_basis, and its means over 2, 4 and 8 samples */
+static const double cats_jpg_scaled[4][8][8] = {
+  {{0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475},
+   {0.9807852804032304, 0.8314696123025452, 0.5555702330196023, 0.19509032201612833, -0.1950903220161282, -0.555570233019602, -0.8314696123025453, -0.9807852804032304},
+   {0.9238795325112867, 0.38268343236508984, -0.3826834323650897, -0.9238795325112867, -0.9238795325112868, -0.38268343236509034, 0.38268343236509, 0.9238795325112865},
+   {0.8314696123025452, -0.1950903220161282, -0.9807852804032304, -0.5555702330196022, 0.5555702330196018, 0.9807852804032304, 0.19509032201612878, -0.8314696123025451},
+   {0.7071067811865476, -0.7071067811865475, -0.7071067811865477, 0.7071067811865474, 0.7071067811865477, -0.7071067811865467, -0.7071067811865471, 0.7071067811865466},
+   {0.5555702330196023, -0.9807852804032304, 0.1950903220161283, 0.8314696123025455, -0.8314696123025451, -0.19509032201612803, 0.9807852804032307, -0.5555702330196015},
+   {0.38268343236508984, -0.9238795325112868, 0.9238795325112865, -0.3826834323650899, -0.38268343236509056, 0.9238795325112867, -0.9238795325112864, 0.38268343236508956},
+   {0.19509032201612833, -0.5555702330196022, 0.8314696123025455, -0.9807852804032307, 0.9807852804032304, -0.831469612302545, 0.5555702330196015, -0.19509032201612858}},
+  {{0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0.7071067811865475, 0, 0, 0, 0},
+   {0.9061274463528879, 0.3753302775178653, -0.3753302775178651, -0.9061274463528879, 0, 0, 0, 0},
+   {0.6532814824381883, -0.6532814824381883, -0.6532814824381886, 0.6532814824381883, 0, 0, 0, 0},
+   {0.3181896451432085, -0.7681777567114163, 0.7681777567114161, -0.3181896451432082, 0, 0, 0, 0},
+   {5.551115123125783e-17, -1.6653345369377348e-16, 4.996003610813204e-16, -2.7755575615628914e-16, 0, 0, 0, 0},
+   {-0.21260752369181407, 0.5132799671593369, -0.5132799671593365, 0.21260752369181457, 0, 0, 0, 0},
+   {-0.2705980500730985, 0.27059805007309834, 0.2705980500730981, -0.27059805007309845, 0, 0, 0, 0},
+   {-0.18023995550173694, -0.0746578340503426, 0.07465783405034271, 0.18023995550173647, 0, 0, 0, 0}},
+  {{0.7071067811865475, 0.7071067811865475, 0, 0, 0, 0, 0, 0},
+   {0.6407288619353766, -0.6407288619353765, 0, 0, 0, 0, 0, 0},
+   {2.7755575615628914e-17, -1.6653345369377348e-16, 0, 0, 0, 0, 0, 0},
+   {-0.2249940557841039, 0.22499405578410397, 0, 0, 0, 0, 0, 0},
+   {-5.551115123125783e-17, 1.1102230246251565e-16, 0, 0, 0, 0, 0, 0},
+   {0.1503362217337614, -0.150336221733761, 0, 0, 0, 0, 0, 0},
+   {-9.71445146547012e-17, -1.6653345369377348e-16, 0, 0, 0, 0, 0, 0},
+   {-0.12744889477603977, 0.1274488947760396, 0, 0, 0, 0, 0, 0}},
+  {{0.7071067811865475, 0, 0, 0, 0, 0, 0, 0},
+   {4.5102810375396984e-17, 0, 0, 0, 0, 0, 0, 0},
+   {-6.938893903907228e-17, 0, 0, 0, 0, 0, 0, 0},
+   {4.5102810375396984e-17, 0, 0, 0, 0, 0, 0, 0},
+   {2.7755575615628914e-17, 0, 0, 0, 0, 0, 0, 0},
+   {2.0122792321330962e-16, 0, 0, 0, 0, 0, 0, 0},
+   {-1.3183898417423734e-16, 0, 0, 0, 0, 0, 0, 0},
+   {-8.673617379884035e-17, 0, 0, 0, 0, 0, 0, 0}}
+};
 static int cats_jpg_floor_int(double v)
 {
   int n = (int)v;
@@ -1707,21 +1744,42 @@ static int cats_jpg_round_int(double v)
 {
   return v < 0 ? -cats_jpg_floor_int(-v + 0.5) : cats_jpg_floor_int(v + 0.5);
 }
-static void cats_jpg_idct(const int qcoef[64], const unsigned short q[64],
-                          const double b[8][8], unsigned char out[64])
+/* The block at 1/1, 1/2, 1/4 or 1/8 of its width and height (sx, sy: 0..3): each sample is the mean of the full-size samples it stands for.
+ * Terms that are zero are left out; the others are added in the same order as in the full sum. */
+static void cats_jpg_idct(const int qcoef[64], const unsigned short q[64], int sx, int sy, unsigned char out[64])
 {
-  double t[8][8];
-  int y, x, u, v;
-  for (y = 0; y < 8; y++) for (u = 0; u < 8; u++) {
-      double a = 0;
-      for (v = 0; v < 8; v++) a += b[y][v] * ((double)qcoef[v * 8 + u] * q[v * 8 + u]);
-      t[y][u] = a;
+  const int nx = 8 >> sx, ny = 8 >> sy;
+  double t[8][8] = {{0}}, c[8][8];
+  unsigned char rows[8], cols[8];
+  int nr = 0, nc = 0, used = 0, y, x, u, v, i;
+  for (v = 0; v < 8; v++) {
+    int any = 0;
+    for (u = 0; u < 8; u++) if (qcoef[v * 8 + u]) any |= 1 << u;
+    if (any) {
+      rows[nr++] = (unsigned char)v;
+      used |= any;
+      for (u = 0; u < 8; u++) c[v][u] = (double)qcoef[v * 8 + u] * q[v * 8 + u];
     }
-  for (y = 0; y < 8; y++) for (x = 0; x < 8; x++) {
-      double a = 0;
-      for (u = 0; u < 8; u++) a += b[x][u] * t[y][u];
-      out[y * 8 + x] = (unsigned char)cats_jpg_clamp((int)cats_jpg_floor_int(a * 0.25 + 128.5));
+  }
+  if (!(used & ~1) && (!nr || (nr == 1 && !rows[0]))) { /* one flat colour */
+    double a = nr ? cats_jpg_basis[0][0] * (cats_jpg_basis[0][0] * c[0][0]) : 0;
+    memset(out, cats_jpg_clamp((int)(a * 0.25 + 128.5)), 64);
+    return;
+  }
+  for (u = 0; u < 8; u++) if (used >> u & 1) cols[nc++] = (unsigned char)u;
+  for (y = 0; y < ny; y++) for (i = 0; i < nr; i++) {
+      const double *s = c[rows[i]], b = cats_jpg_scaled[sy][rows[i]][y];
+      double *o = t[y];
+      for (u = 0; u < 8; u++) o[u] += b * s[u];
     }
+  for (y = 0; y < ny; y++) {
+    double a[8] = {0};
+    for (i = 0; i < nc; i++) {
+      const double *b = cats_jpg_scaled[sx][cols[i]], k = t[y][cols[i]];
+      for (x = 0; x < 8; x++) a[x] += b[x] * k;
+    }
+    for (x = 0; x < nx; x++) out[y * 8 + x] = (unsigned char)cats_jpg_clamp((int)(a[x] * 0.25 + 128.5));
+  }
 }
 #if defined(__GNUC__) || defined(__clang__)
 typedef double cats_jpg_v2d __attribute__((vector_size(16)));
@@ -1809,6 +1867,7 @@ typedef struct cats_jpg_huff {
   unsigned short codes[256];
   unsigned char sizes[256];
   int mincode[17], maxcode[17], valptr[17], n;
+  unsigned short look[512]; /* next 9 bits -> length << 8 | symbol; 0: a longer code */
 } cats_jpg_huff;
 static int cats_jpg_huff_init(cats_jpg_huff *h)
 {
@@ -1816,6 +1875,7 @@ static int cats_jpg_huff_init(cats_jpg_huff *h)
   for (i = 0; i < 16; i++) n += h->counts[i];
   if (n < 1 || n > 256) return 0;
   h->n = n;
+  memset(h->look, 0, sizeof(h->look));
   for (i = 1; i <= 16; i++) {
     if (h->counts[i - 1]) {
       h->mincode[i] = code;
@@ -1828,6 +1888,10 @@ static int cats_jpg_huff_init(cats_jpg_huff *h)
       if (code >= (1 << i)) return 0;
       h->codes[h->vals[k]] = (unsigned short)code;
       h->sizes[h->vals[k]] = (unsigned char)i;
+      if (i <= 9) {
+        int first = code << (9 - i), all = 1 << (9 - i), e;
+        for (e = 0; e < all; e++) h->look[first + e] = (unsigned short)(i << 8 | h->vals[k]);
+      }
       ++code;
       ++k;
     }
@@ -1841,46 +1905,57 @@ typedef struct cats_jpg_bits {
   uint64_t data;
   int nbits, error;
 } cats_jpg_bits;
-static int cats_jpg_bit(cats_jpg_bits *bs)
+/* Reads ahead, but never into a marker: p stays in front of it. */
+static void cats_jpg_fill(cats_jpg_bits *bs)
 {
-  int x;
-  if (bs->error) return -1;
-  if (!bs->nbits) {
-    unsigned c;
-    if (bs->p >= bs->end) {
-      bs->error = 1;
-      return -1;
-    }
-    c = *bs->p++;
+  while (bs->nbits <= 56 && bs->p < bs->end) {
+    unsigned c = *bs->p;
     if (c == 255) {
-      if (bs->p >= bs->end || *bs->p++ != 0) {
-        bs->error = 1;
-        return -1;
-      }
+      if (bs->end - bs->p < 2 || bs->p[1] != 0) return;
+      ++bs->p;
     }
-    bs->data = c;
-    bs->nbits = 8;
+    ++bs->p;
+    bs->data = bs->data << 8 | c;
+    bs->nbits += 8;
   }
-  x = (int)((bs->data >> (--bs->nbits)) & 1u);
-  return x;
+}
+/* All bytes that were read have been used, so p is where the next marker must be. */
+static int cats_jpg_at_marker(const cats_jpg_bits *bs)
+{
+  return bs->nbits < 8;
 }
 static int cats_jpg_get(cats_jpg_bits *bs, int n)
 {
-  int x = 0, i, bit;
-  if (n < 0 || n > 16) {
+  if (bs->error || n < 0 || n > 16) {
     bs->error = 1;
     return -1;
   }
-  for (i = 0; i < n; i++) {
-    bit = cats_jpg_bit(bs);
-    if (bit < 0)return -1;
-    x = (x << 1) | bit;
+  if (!n) return 0;
+  if (bs->nbits < n) {
+    cats_jpg_fill(bs);
+    if (bs->nbits < n) {
+      bs->error = 1;
+      return -1;
+    }
   }
-  return x;
+  bs->nbits -= n;
+  return (int)(bs->data >> bs->nbits & ((1u << n) - 1u));
+}
+static int cats_jpg_bit(cats_jpg_bits *bs)
+{
+  return cats_jpg_get(bs, 1);
 }
 static int cats_jpg_symbol(cats_jpg_bits *bs, const cats_jpg_huff *h)
 {
   int i, code = 0, bit, idx;
+  if (bs->nbits < 16) cats_jpg_fill(bs);
+  if (bs->nbits >= 9 && !bs->error) {
+    unsigned e = h->look[bs->data >> (bs->nbits - 9) & 511u];
+    if (e) {
+      bs->nbits -= (int)(e >> 8);
+      return (int)(e & 255u);
+    }
+  }
   for (i = 1; i <= 16; i++) {
     bit = cats_jpg_bit(bs);
     if (bit < 0)return -1;
@@ -1912,10 +1987,12 @@ static int cats_jpg_receive(cats_jpg_bits *bs, int n, int *out)
 
 typedef struct cats_jpg_comp {
   int id, h, v, tq, dc, ac, pred;
+  int sx, sy; /* how much its blocks are reduced */
   unsigned char blocks[16][64];
 } cats_jpg_comp;
 typedef struct cats_jpg_decoder {
   unsigned w, h, nc, mh, mv, ri;
+  int shift; /* of the samples: see cats_jpeg_decode_scaled */
   int scan_n;
   int scan_idx[3];
   unsigned short quant[4][64];
@@ -1951,12 +2028,13 @@ static int cats_jpg_block(cats_jpg_bits *bs, cats_jpg_decoder *d, cats_jpg_comp 
     if (k >= 64 || sz > 10 || !cats_jpg_receive(bs, sz, &v))return 0;
     coef[cats_jpg_zig[k++]] = v;
   }
-  cats_jpg_idct(coef, d->quant[c->tq], cats_jpg_basis, out);
+  cats_jpg_idct(coef, d->quant[c->tq], c->sx, c->sy, out);
   return !bs->error;
 }
 static int cats_jpg_restart(cats_jpg_bits *bs, int expected)
 {
   int marker;
+  if (!cats_jpg_at_marker(bs))return 0;
   bs->nbits = 0;
   if (bs->end - bs->p < 2 || *bs->p++ != 255)return 0;
   do {
@@ -2250,7 +2328,7 @@ static int cats_jpg_prog_scan(cats_jpg_decoder *d, cats_jpg_prog_comp pc[3],
     }
   }
   if (eobrun)return 0;
-  if (bs.p >= end || *bs.p != 255)return 0;
+  if (!cats_jpg_at_marker(&bs) || bs.p >= end || *bs.p != 255)return 0;
   *next = bs.p;
   for (i = 0; i < ns; i++)for (j = (int)ss; j <= (int)se; j++)pc[indices[i]].stage[j] = (unsigned char)al;
   return 1;
@@ -2269,8 +2347,8 @@ static int cats_jpg_planes_alloc(const cats_jpg_decoder *d, unsigned mx, unsigne
 {
   memset(pl, 0, 3 * sizeof(pl[0]));
   for (int i = 0; i < (int)d->nc && i < 3; i++) {
-    pl[i].w = mx * (unsigned)d->comp[i].h * 8u;
-    pl[i].h = my * (unsigned)d->comp[i].v * 8u;
+    pl[i].w = mx * (unsigned)d->comp[i].h * (8u >> d->comp[i].sx);
+    pl[i].h = my * (unsigned)d->comp[i].v * (8u >> d->comp[i].sy);
     pl[i].stride = pl[i].w;
     pl[i].p = (unsigned char *)malloc((size_t)pl[i].w * pl[i].h);
     if (!pl[i].p) { cats_jpg_planes_free(pl); return 0; }
@@ -2280,10 +2358,11 @@ static int cats_jpg_planes_alloc(const cats_jpg_decoder *d, unsigned mx, unsigne
 
 static void cats_jpg_plane_put(cats_jpg_plane *pl, const cats_jpg_comp *c, unsigned mcu_x, unsigned mcu_y)
 {
+  const unsigned nx = 8u >> c->sx, ny = 8u >> c->sy;
   for (unsigned j = 0; j < (unsigned)(c->h * c->v); j++) {
     unsigned bx = mcu_x * (unsigned)c->h + j % (unsigned)c->h, by = mcu_y * (unsigned)c->v + j / (unsigned)c->h;
-    for (unsigned y = 0; y < 8; y++)
-      memcpy(pl->p + (size_t)(by * 8 + y) * pl->stride + bx * 8, c->blocks[j] + y * 8, 8);
+    for (unsigned y = 0; y < ny; y++)
+      memcpy(pl->p + (size_t)(by * ny + y) * pl->stride + bx * nx, c->blocks[j] + y * 8, nx);
   }
 }
 
@@ -2382,7 +2461,35 @@ static int cats_jpg_planes_finish(const cats_jpg_decoder *d, const cats_jpg_plan
   return 1;
 }
 
-static int cats_jpg_progressive_decode(const unsigned char *data, size_t size,
+/* Colour that is stored at half the resolution is reduced one step less instead of being enlarged again. */
+static void cats_jpg_scale_begin(cats_jpg_decoder *d)
+{
+  for (unsigned i = 0; i < d->nc; i++) {
+    cats_jpg_comp *c = &d->comp[i];
+    unsigned fh = d->nc == 1 ? 1 : d->mh / (unsigned)c->h, fv = d->nc == 1 ? 1 : d->mv / (unsigned)c->v;
+    for (c->sx = d->shift; c->sx && fh % 2 == 0; fh /= 2) c->sx--;
+    for (c->sy = d->shift; c->sy && fv % 2 == 0; fv /= 2) c->sy--;
+  }
+}
+/* After the last block: w, h and the sampling factors become those of the reduced planes. */
+static void cats_jpg_scale_end(cats_jpg_decoder *d)
+{
+  const unsigned m = (1u << d->shift) - 1u;
+  d->w = (d->w + m) >> d->shift;
+  d->h = (d->h + m) >> d->shift;
+  for (unsigned i = 0; i < d->nc; i++) {
+    d->comp[i].h <<= d->shift - d->comp[i].sx;
+    d->comp[i].v <<= d->shift - d->comp[i].sy;
+  }
+}
+/* the samples of the output, never 0 */
+static size_t cats_jpg_scaled_bytes(const cats_jpg_decoder *d)
+{
+  const size_t m = (1u << d->shift) - 1u;
+  return ((d->w + m) >> d->shift) * ((d->h + m) >> d->shift) * d->nc;
+}
+
+static int cats_jpg_progressive_decode(const unsigned char *data, size_t size, int shift,
                                        cats_jpeg_image *output)
 {
   cats_jpg_plane planes[3] = {{0}};
@@ -2390,13 +2497,14 @@ static int cats_jpg_progressive_decode(const unsigned char *data, size_t size,
   cats_jpg_prog_comp pc[3];
   const unsigned char *p = data + 2,*end = data + size;
   unsigned char *pixels = NULL;
-  size_t output_size = 0, coeff_bytes = 0;
+  size_t coeff_bytes = 0;
   int status = CATS_JPEG_INVALID, seen_sof = 0, seen_scan = 0, seen_eoi = 0;
   unsigned i, mx, my, mcu_x, mcu_y, mcu_w, mcu_h;
   int marker, seglen;
   memset(pc, 0, sizeof(pc));
   d = (cats_jpg_decoder*)calloc(1, sizeof(*d));
   if (!d)return CATS_JPEG_NOMEM;
+  d->shift = shift;
   while (p < end) {
     const unsigned char *s;
     size_t n;
@@ -2427,7 +2535,6 @@ static int cats_jpg_progressive_decode(const unsigned char *data, size_t size,
         status = CATS_JPEG_UNSUPPORTED;
         goto end_progressive;
       }
-      output_size = (size_t)d->w * d->h * d->nc;
       mx = (d->w + d->mh * 8u-1u) / (d->mh * 8u);
       my = (d->h + d->mv * 8u-1u) / (d->mv * 8u);
       for (i = 0; i < d->nc; i++) {
@@ -2469,16 +2576,13 @@ static int cats_jpg_progressive_decode(const unsigned char *data, size_t size,
     unsigned k;
     for (k = 0; k < 64; k++)if (pc[i].stage[k] == 255)goto end_progressive;
   }
-  pixels = (unsigned char*)malloc(output_size);
-  if (!pixels) {
-    status = CATS_JPEG_NOMEM;
-    goto end_progressive;
-  }
   mcu_w = d->mh * 8u;
   mcu_h = d->mv * 8u;
   mx = (d->w + mcu_w - 1u) / mcu_w;
   my = (d->h + mcu_h - 1u) / mcu_h;
-  if (!cats_jpg_planes_alloc(d, mx, my, planes)) { status = CATS_JPEG_NOMEM; goto end_progressive; }
+  cats_jpg_scale_begin(d);
+  pixels = (unsigned char*)malloc(cats_jpg_scaled_bytes(d));
+  if (!pixels || !cats_jpg_planes_alloc(d, mx, my, planes)) { status = CATS_JPEG_NOMEM; goto end_progressive; }
   for (mcu_y = 0; mcu_y < my; mcu_y++)for (mcu_x = 0; mcu_x < mx; mcu_x++) {
       for (i = 0; i < d->nc; i++) {
         cats_jpg_comp *c = &d->comp[i];
@@ -2488,11 +2592,12 @@ static int cats_jpg_progressive_decode(const unsigned char *data, size_t size,
           unsigned bx = mcu_x * (unsigned)c->h + j % (unsigned)c->h;
           unsigned by = mcu_y * (unsigned)c->v + j / (unsigned)c->h;
           cats_jpg_idct(q->coeff + ((size_t)by * q->stride + bx) * 64u,
-                        d->quant[c->tq], cats_jpg_basis, c->blocks[j]);
+                        d->quant[c->tq], c->sx, c->sy, c->blocks[j]);
         }
       }
       for (i = 0; i < d->nc; i++)cats_jpg_plane_put(&planes[i], &d->comp[i], mcu_x, mcu_y);
     }
+  cats_jpg_scale_end(d);
   if (cats_jpg_planes_finish(d, planes, pixels) != 1) { status = CATS_JPEG_NOMEM; goto end_progressive; }
   output->pixels = pixels;
   output->width = d->w;
@@ -2514,6 +2619,10 @@ static inline void cats_jpeg_free(void *p)
 }
 static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image *output)
 {
+  return cats_jpeg_decode_scaled(src, size, 0, output);
+}
+static inline int cats_jpeg_decode_scaled(const void *src, size_t size, int shift, cats_jpeg_image *output)
+{
   const unsigned char *data = (const unsigned char*)src, *p,*end;
   cats_jpg_decoder *d = NULL;
   cats_jpg_bits bs;
@@ -2525,9 +2634,10 @@ static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image
   unsigned mx, my, mcu_w, mcu_h, mcu_x, mcu_y, mcu_idx = 0, total_mcus;
   if (!output)return CATS_JPEG_INVALID;
   memset(output, 0, sizeof(*output));
-  if (!data || size < 4 || data[0] != 255 || data[1] != 0xd8)return CATS_JPEG_INVALID;
+  if (!data || size < 4 || data[0] != 255 || data[1] != 0xd8 || shift < 0 || shift > 3)return CATS_JPEG_INVALID;
   d = (cats_jpg_decoder*)calloc(1, sizeof(*d));
   if (!d)return CATS_JPEG_NOMEM;
+  d->shift = shift;
   p = data + 2;
   end = data + size;
   while (p < end) {
@@ -2553,7 +2663,7 @@ static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image
         if (seen_sof++ || !cats_jpg_parse_sof(d, s, n))goto finish;
       } else if (marker == 0xc2) {
         free(d);
-        return cats_jpg_progressive_decode(data, size, output);
+        return cats_jpg_progressive_decode(data, size, shift, output);
       } else if (marker == 0xdd) {
         if (n != 2)goto finish;
         d->ri = (unsigned)cats_jpg_u16(s);
@@ -2575,11 +2685,6 @@ static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image
     status = CATS_JPEG_UNSUPPORTED;
     goto finish;
   }
-  result = (unsigned char*)malloc(result_size);
-  if (!result) {
-    status = CATS_JPEG_NOMEM;
-    goto finish;
-  }
   memset(&bs, 0, sizeof(bs));
   bs.p = p;
   bs.end = end;
@@ -2589,7 +2694,9 @@ static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image
   my = (d->h + mcu_h - 1) / mcu_h;
   if ((size_t)mx * my > UINT_MAX)goto finish;
   total_mcus = mx * my;
-  if (!cats_jpg_planes_alloc(d, mx, my, planes)) { status = CATS_JPEG_NOMEM; goto finish; }
+  cats_jpg_scale_begin(d);
+  result = (unsigned char*)malloc(cats_jpg_scaled_bytes(d));
+  if (!result || !cats_jpg_planes_alloc(d, mx, my, planes)) { status = CATS_JPEG_NOMEM; goto finish; }
   for (mcu_y = 0; mcu_y < my; mcu_y++)for (mcu_x = 0; mcu_x < mx; mcu_x++) {
       for (i = 0; i < d->scan_n; i++) {
         cats_jpg_comp *c = &d->comp[d->scan_idx[i]];
@@ -2606,10 +2713,11 @@ static inline int cats_jpeg_decode(const void *src, size_t size, cats_jpeg_image
   /* A completed baseline scan must terminate with EOI. Reject truncation. */
   {
     const unsigned char *tail = bs.p;
-    if (tail >= end || *tail != 255)goto finish;
+    if (!cats_jpg_at_marker(&bs) || tail >= end || *tail != 255)goto finish;
     while (tail < end && *tail == 255)tail++;
     if (tail >= end || *tail != 0xd9)goto finish;
   }
+  cats_jpg_scale_end(d);
   if (cats_jpg_planes_finish(d, planes, result) != 1) { status = CATS_JPEG_NOMEM; goto finish; }
   output->width = d->w;
   output->height = d->h;
@@ -3801,6 +3909,7 @@ static int cats_jpeg12__decode_impl(const void *source, size_t bytes, cats_jpeg1
             }
           idx++;
         }
+      if (!cats_jpg_at_marker(&bs))goto done;
       p = bs.p; /* entropy bits may end with a pad in the current byte */
       if ((size_t)(end - p) < 2u || p[0] != 255u || p[1] != 0xd9 || p + 2 != end)goto done;
       result->width = d->w;

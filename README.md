@@ -237,6 +237,8 @@ Install `rpm-build`, `desktop-file-utils` and `shared-mime-info` alongside the L
 
 After installation, right-click a document and choose **Open With**. The [desktop entries](platform/linux/) register the formats each editor can open. For example, SVG opens with bIllust, DOCX with bWord, XLSX with bSheet and PPTX with bPre. Both bPhoto and bIllust accept PNG files. The package also registers `.bcad` models, `.b3d` scenes, `.bdesign` layouts and `.bph` layered images. EPUB books open with [bEpub](bEpub/README.md), and GLB / glTF, FBX, OBJ, STL and other meshes are offered to bCad as well as b3D. b3D is also offered for VRM, VRoid, COLLADA, 3DS, OFF, Blender, STEP, BREP and FreeCAD files. It leaves existing user defaults alone.
 
+Right-click an empty spot in a folder and choose **Create New** for an empty Word document, Excel workbook or PowerPoint presentation. PCManFM and Dolphin offer them for every account after the RPM is installed. Nautilus, Nemo, Caja and Thunar only show the files of your own *Templates* folder: `install.sh` puts them there, and after installing the RPM you can copy them from `/usr/share/templates/`.
+
 To set a personal default, use your file manager or run a command such as `xdg-mime default bphoto.desktop image/png`. Check it with `xdg-mime query default image/png`.
 
 | Make target | Output |

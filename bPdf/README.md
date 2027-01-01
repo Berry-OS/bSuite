@@ -10,6 +10,10 @@ All processing happens on your device. There is no networking code, and the web 
 - **Workflows**: chain tools and run them in one go. The steps can be saved as text (passwords are not saved)
 - Japanese / English, light / dark, phone-width layout and touch
 
+## Selecting and copying text
+
+Drag over text with the hand tool, which is the one that is active at first; a drag beside the text scrolls. Double-click selects a word, triple-click a line, Shift+click extends the selection, and a drag beyond the edge goes on to the next pages. Ctrl+A selects the text of the whole document and Ctrl+C copies it (⌘ on a Mac). The right button opens a menu to copy the selection, all text or the page, and to highlight, underline or strike out what is selected. On a touch screen, press and hold. Scans contain no text to select.
+
 ## Filling in PDF forms
 
 Open a PDF in the editor and click a pale purple field with the hand tool. Type in place, then press Enter or click outside the field to confirm. In multi-line fields, Enter starts a new line and Ctrl+Enter (⌘+Enter on a Mac) confirms. Esc discards the change. Tab and Shift+Tab move between the text and choice fields on the same page. Click to set checkboxes, radio buttons and choices. Save writes what you entered into the PDF. The pale purple markers are not saved.

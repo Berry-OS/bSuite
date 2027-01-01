@@ -63,6 +63,8 @@ install-bsuite: bsuite
 	done
 	install -m644 platform/linux/*.desktop "$(DESTDIR)$(DATADIR)/applications/"
 	install -Dm644 platform/linux/bsuite.xml "$(DESTDIR)$(DATADIR)/mime/packages/bsuite.xml"
+	install -d "$(DESTDIR)$(DATADIR)/templates"
+	install -m644 platform/linux/templates/* "$(DESTDIR)$(DATADIR)/templates/"
 ifeq ($(DESTDIR),)
 	update-mime-database "$(DATADIR)/mime"
 	update-desktop-database "$(DATADIR)/applications"

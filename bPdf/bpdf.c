@@ -427,6 +427,8 @@ static struct {
   char *name;
   Page *pg;
   int npg, first, page, tool, color, width, fsize;
+  int gen;                    /* of pg: changes when its pages do */
+  int loading;                /* the notice that a file is being opened is shown */
   double zoom;
   int fit;
   double zoomed;
@@ -438,6 +440,15 @@ static struct {
   int sel_page, sel;
   double sr[4];
   int resize;
+  /* selected text: from the place it was started at to the pointer; characters of a page, the end is not part of it */
+  int ts_p0, ts_i0, ts_p1, ts_i1;
+  int selecting, clicks;      /* selecting: 1 = pressed, 2 = the pointer has moved */
+  double click_t, click_x, click_y;
+  int hover;                  /* the page whose pointer is the text cursor, or -1 */
+  int menu, menu_page, menu_annot; /* the menu is open; the note under it, or -1 */
+  float menu_scroll;
+  int finger;                 /* a finger is down: it scrolls, held still it selects a word */
+  double hold, hold_x, hold_y;
   unsigned char *work;
   Snap undo[40];
   int nundo;
@@ -539,12 +550,13 @@ static void got_file(int purpose, int index, const char *name, unsigned char *da
 /* ================================================================== pages of the window */
 
 static const char *const app_html =
-  "<body><div id=\"app\" translate=\"no\"><div id=\"top\"></div><div id=\"main\"></div><div id=\"dlg\" class=\"off\"></div><div id=\"toast\" class=\"off\"></div></div></body>";
+  "<body><div id=\"app\" translate=\"no\"><div id=\"top\"></div><div id=\"main\"></div><div id=\"menu\" class=\"off\"></div><div id=\"dlg\" class=\"off\"></div><div id=\"toast\" class=\"off\"></div></div></body>";
 
 static const char *const app_css =
   "body{margin:0;width:100%;height:100%;overflow:hidden;font-size:14px;}"
   "#app{--bg:#f4f5f9;--card:#ffffff;--ink:#1d2230;--sub:#69718a;--line:#e0e3ec;--soft:#eceef6;--acc:#4f46e5;--accs:#e6e5fc;--stage:#dfe2ea;--bad:#c62828;--good:#1b7f4b;"
-  "position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:var(--bg);color:var(--ink);}"
+  "position:relative;display:flex;flex-direction:column;width:100%;height:100%;background:var(--bg);color:var(--ink);user-select:none;}"
+  ".note,.bad{user-select:text;}"
   "#app.dark{--bg:#14161d;--card:#1f222c;--ink:#e9ebf3;--sub:#9aa2b8;--line:#333846;--soft:#292d3a;--acc:#8b85ff;--accs:#33325a;--stage:#0e1015;--bad:#ff8a80;--good:#7ddba5;}"
   ".off{display:none !important;}"
   "#top{display:flex;align-items:center;height:56px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);flex-shrink:0;}"
@@ -625,6 +637,12 @@ static const char *const app_css =
   "#stage{flex:1;min-width:0;overflow:auto;background:var(--stage);}"
   "#pages{display:flex;flex-direction:column;align-items:center;padding:14px;min-width:100%;box-sizing:border-box;}"
   ".pg{position:relative;background-color:#fff;background-size:100% 100%;margin-bottom:14px;flex-shrink:0;box-shadow:0 2px 9px rgba(0,0,0,.22);}"
+  ".pg.txt{cursor:text;}"
+  "#menu{position:absolute;left:0;top:0;width:250px;padding:5px;background:var(--card);border:1px solid var(--line);border-radius:11px;box-shadow:0 8px 28px rgba(0,0,0,.28);z-index:30;box-sizing:border-box;}"
+  ".mi{display:flex;align-items:center;height:30px;padding:0 9px;border-radius:7px;cursor:pointer;white-space:nowrap;font-size:13px;}"
+  ".mi:hover{background:var(--accs);color:var(--acc);}"
+  ".mg{width:25px;color:var(--sub);flex-shrink:0;}.mk{margin-left:auto;font-size:12px;color:var(--sub);}"
+  ".ms{height:1px;margin:4px 6px;background:var(--line);}"
   "#fieldEdit{position:absolute;background:#fff;color:#17172a;border:1px solid var(--acc);border-radius:2px;padding:0 2px;line-height:1.2;z-index:2;}"
   "#fieldList{position:absolute;background:var(--card);border:1px solid var(--acc);overflow-y:auto;z-index:3;box-sizing:border-box;}"
   "#fieldList .opt{margin:0;border:0;border-radius:0;flex-shrink:0;}"
@@ -894,9 +912,154 @@ static void draw_flow(void)
 /* ================================================================== editor */
 
 static const char *const tool_ic[T_N] = {"\uf256", "\uf246", "\uf245", "\uf031", "\uf591", "\uf0cd", "\uf0cc", "\uf0c8", "\uf111", "\uf068", "\uf061", "\uf304", "\uf5b7"};
-static const char *const tool_nm[T_N] = {"Hand and fill forms", "Select and copy text", "Select and move annotations", "Add text", "Highlight", "Underline", "Strike out", "Rectangle", "Ellipse", "Line", "Arrow", "Pen", "Picture or signature"};
+static const char *const tool_nm[T_N] = {"Select text, scroll and fill forms", "Select and copy text", "Select and move annotations", "Add text", "Highlight", "Underline", "Strike out", "Rectangle", "Ellipse", "Line", "Arrow", "Pen", "Picture or signature"};
+
+/* ---- work away from the window, so that it never stands still: reading a file, opening it, drawing a page.
+ * One thing at a time. The engine has one user at a time as well, hence the doc_wait() in front of its functions below. */
+enum { W_NONE, W_READ, W_OPEN, W_DRAW };
+static struct {
+  int kind, done, running;
+  BpFile in;                  /* W_READ: its path and the contents; W_OPEN: the document */
+  int purpose, index;
+  char *password;
+  BpDoc *doc;                 /* W_OPEN: the result; W_DRAW: the source */
+  char err[300];
+  int need, converted;
+  int page, thumb, w, h, gen;
+  unsigned char *px;
+#if defined(_WIN32)
+  HANDLE thread;
+#elif !defined(__EMSCRIPTEN__)
+  pthread_t thread;
+#endif
+} W;
+static struct {               /* the file to open next: first its path, then its contents */
+  char *path, *name, *password;
+  unsigned char *data;
+  size_t size;
+  int purpose, index, first;  /* first: named on the command line */
+  double since;
+} R;
+static unsigned char *flipped(unsigned char *d, int w, int h);
+static void draw_dialog(void);
+
+static void work_run(void)
+{
+  if (W.kind == W_READ) W.in.data = slurp(W.in.name, &W.in.size);
+  else if (W.kind == W_OPEN) W.doc = bp_doc_open_own(W.in.data, W.in.size, W.password, W.err, sizeof W.err, &W.need);
+  else W.px = flipped(bp_doc_render(W.doc, W.page, W.w, W.h), W.w, W.h);
+  __atomic_store_n(&W.done, 1, __ATOMIC_RELEASE);
+}
+#if defined(_WIN32)
+static DWORD WINAPI work_thread(LPVOID u) {
+  (void)u;
+  work_run();
+  return 0;
+}
+#elif !defined(__EMSCRIPTEN__)
+static void *work_thread(void *u) {
+  (void)u;
+  work_run();
+  return NULL;
+}
+#endif
+static void work_begin(int kind)
+{
+  W.kind = kind;
+  W.done = W.running = 0;
+#if defined(_WIN32)
+  W.thread = CreateThread(NULL, 16u << 20, work_thread, NULL, 0, NULL);
+  W.running = W.thread != NULL;
+#elif !defined(__EMSCRIPTEN__)
+  pthread_attr_t a;
+  pthread_attr_init(&a);
+  pthread_attr_setstacksize(&a, 16u << 20); /* the parser recurses */
+  W.running = !pthread_create(&W.thread, &a, work_thread, NULL);
+  pthread_attr_destroy(&a);
+#endif
+  if (!W.running) work_run();
+}
+static void work_join(void)
+{
+  if (!W.running) return;
+#if defined(_WIN32)
+  WaitForSingleObject(W.thread, INFINITE);
+  CloseHandle(W.thread);
+#elif !defined(__EMSCRIPTEN__)
+  pthread_join(W.thread, NULL);
+#endif
+  W.running = 0;
+}
+static void doc_wait(void) {
+  if (W.kind == W_OPEN || W.kind == W_DRAW) work_join();
+}
+static int opening(void) {
+  return R.path || R.data || W.kind == W_READ || W.kind == W_OPEN;
+}
+#define bp_doc_open(...) (doc_wait(), bp_doc_open(__VA_ARGS__))
+#define bp_doc_free(...) (doc_wait(), bp_doc_free(__VA_ARGS__))
+#define bp_doc_pages(...) (doc_wait(), bp_doc_pages(__VA_ARGS__))
+#define bp_doc_page_size(...) (doc_wait(), bp_doc_page_size(__VA_ARGS__))
+#define bp_doc_render(...) (doc_wait(), bp_doc_render(__VA_ARGS__))
+#define bp_doc_text(...) (doc_wait(), bp_doc_text(__VA_ARGS__))
+#define bp_doc_save(...) (doc_wait(), bp_doc_save(__VA_ARGS__))
+#define bp_doc_annot_add(...) (doc_wait(), bp_doc_annot_add(__VA_ARGS__))
+#define bp_doc_annot_image(...) (doc_wait(), bp_doc_annot_image(__VA_ARGS__))
+#define bp_doc_annot_count(...) (doc_wait(), bp_doc_annot_count(__VA_ARGS__))
+#define bp_doc_annot_rect(...) (doc_wait(), bp_doc_annot_rect(__VA_ARGS__))
+#define bp_doc_annot_move(...) (doc_wait(), bp_doc_annot_move(__VA_ARGS__))
+#define bp_doc_annot_delete(...) (doc_wait(), bp_doc_annot_delete(__VA_ARGS__))
+#define bp_doc_widget_rect(...) (doc_wait(), bp_doc_widget_rect(__VA_ARGS__))
+#define bp_doc_widget_get(...) (doc_wait(), bp_doc_widget_get(__VA_ARGS__))
+#define bp_doc_widget_set(...) (doc_wait(), bp_doc_widget_set(__VA_ARGS__))
+#define bp_doc_rotate(...) (doc_wait(), bp_doc_rotate(__VA_ARGS__))
+#define bp_doc_page_delete(...) (doc_wait(), bp_doc_page_delete(__VA_ARGS__))
+#define bp_doc_page_move(...) (doc_wait(), bp_doc_page_move(__VA_ARGS__))
+#define bp_doc_page_dup(...) (doc_wait(), bp_doc_page_dup(__VA_ARGS__))
+#define bp_doc_page_blank(...) (doc_wait(), bp_doc_page_blank(__VA_ARGS__))
+
+/* the characters of a page, kept for the pages used last; valid until the next call */
+static struct {
+  int on, page, n;
+  unsigned used;
+  BpChar *c;
+} TC[6];
+static unsigned tc_clock;
+static int text_cached(int p) {
+  for (int i = 0; i < 6; i++) if (TC[i].on && TC[i].page == p) return 1;
+  return 0;
+}
+static const BpChar *page_text(int p, int *n)
+{
+  int k = 0;
+  for (int i = 0; i < 6; i++) {
+    if (TC[i].on && TC[i].page == p) {
+      TC[i].used = ++tc_clock;
+      *n = TC[i].n;
+      return TC[i].c;
+    }
+    if (TC[i].used < TC[k].used) k = i;
+  }
+  free(TC[k].c);
+  TC[k].c = bp_doc_text(A.doc, p, &TC[k].n);
+  if (!TC[k].c) TC[k].n = 0;
+  TC[k].on = 1;
+  TC[k].page = p;
+  TC[k].used = ++tc_clock;
+  *n = TC[k].n;
+  return TC[k].c;
+}
+static void text_forget(void)
+{
+  for (int i = 0; i < 6; i++) free(TC[i].c);
+  memset(TC, 0, sizeof TC);
+  A.ts_p0 = A.ts_i0 = A.ts_p1 = A.ts_i1 = A.selecting = 0;
+  A.hover = -1;
+}
 
 static void pages_free(void) {
+  text_forget();
+  A.gen++; /* a page that is being drawn is not wanted any more */
   for (int i = 0; i < A.npg; i++) free(A.pg[i].px);
   free(A.pg);
   A.pg = NULL;
@@ -950,39 +1113,53 @@ static void doc_close(void)
 }
 static void doc_open(const char *name, unsigned char *data, size_t size, const char *password) /* takes data */
 {
-  char err[300] = "";
-  int need = 0;
-  BpDoc *d = bp_doc_open(data, size, password, err, sizeof err, &need);
-  if (!d) {
-    if (need) {
-      char *nm = dup_s(name);
-      file_free(&A.pend);
-      A.pend.name = nm;
-      A.pend.data = data;
-      A.pend.size = size;
-      A.dlg = D_PASS;
-      if (*password) toast("%s", L("Wrong password"));
-      redo();
-      return;
-    }
-    free(data);
-    toast("%s", err);
+  unsigned char *d = realloc(data, size + 1);
+  if (!d || R.data || W.kind == W_OPEN) { /* one file at a time */
+    free(d ? d : data);
     return;
   }
-  BpFile src = {NULL, data, size};
-  int converted = !is_pdf(&src); /* an EPUB: the document is a new PDF, not yet saved */
-  char *nm = dup_s(name);
-  if (converted) {
+  d[size] = 0;
+  R.data = d;
+  R.size = size;
+  R.name = dup_s(name);
+  R.password = dup_s(password);
+  if (!R.path) R.since = A.now;
+}
+static void doc_opened(void) /* W_OPEN is done */
+{
+  BpDoc *d = W.doc;
+  char *nm = W.in.name;
+  int wrong = W.need && *W.password;
+  free(W.password);
+  W.password = NULL;
+  if (!d) {
+    if (W.need) {
+      file_free(&A.pend);
+      A.pend = W.in;
+      A.dlg = D_PASS;
+      if (wrong) toast("%s", L("Wrong password"));
+    }
+    else {
+      free(nm);
+      free(W.in.data);
+      toast("%s", W.err);
+      if (R.first && !A.doc) A.view = V_HOME;
+    }
+    R.first = 0;
+    redo();
+    return;
+  }
+  if (W.converted) {
     char *dot = strrchr(nm, '.'), *pn = malloc(strlen(nm) + 5);
     sprintf(pn, "%.*s.pdf", (int)(dot && dot > nm ? dot - nm : (long)strlen(nm)), nm);
     free(nm);
     nm = pn;
   }
+  R.first = 0;
   doc_close();
-  free(data);
   A.doc = d;
   A.name = nm;
-  A.changed = A.fresh = converted;
+  A.changed = A.fresh = W.converted;
   A.view = V_EDIT;
   A.fit = 1;
   A.zoom = 1;
@@ -1009,6 +1186,10 @@ static void draw_edit(void)
 {
   char st[100];
   Sb b = {0};
+  if (!A.doc && opening()) {
+    luna_dom_set_inner_html(el("main"), "");
+    return;
+  }
   if (!A.doc) {
     sbf(&b, "<div id=\"empty\"><div class=\"big\" style=\"font-size:46px;\">\uf1c1</div><h1 style=\"margin-top:14px;\">%s</h1><div class=\"sub\">%s</div><div class=\"btn go\" onclick=\"ui_open\"><span class=\"gl\">\uf07c</span>%s</div></div>",
         L("Open a PDF to edit it"), L("Read, search, annotate, sign and rearrange pages"), L("Open a PDF"));
@@ -1046,7 +1227,7 @@ static void draw_edit(void)
   free(b.s);
   for (int i = 0; i < A.npg; i++) {
     A.pg[i].tw = 0;
-    if (A.thumb[i]) A.thumb[i] = 1;
+    if (A.thumb[i] == 2) A.thumb[i] = 1;
   }
 }
 
@@ -1123,6 +1304,25 @@ static int next_line(const BpChar *c, int *i, int b, double r[4]) /* the rectang
   }
   return 1;
 }
+/* the selected text in reading order; 0: nothing is selected */
+static int ts_range(int *p0, int *i0, int *p1, int *i1)
+{
+  int swap = A.ts_p1 < A.ts_p0 || (A.ts_p1 == A.ts_p0 && A.ts_i1 < A.ts_i0);
+  *p0 = swap ? A.ts_p1 : A.ts_p0;
+  *i0 = swap ? A.ts_i1 : A.ts_i0;
+  *p1 = swap ? A.ts_p0 : A.ts_p1;
+  *i1 = swap ? A.ts_i0 : A.ts_i1;
+  return *p0 != *p1 || *i0 != *i1;
+}
+static const BpChar *ts_on(int p, int *a, int *b) /* its characters on a page: [*a, *b), or NULL */
+{
+  int p0, i0, p1, i1, n;
+  if (!ts_range(&p0, &i0, &p1, &i1) || p < p0 || p > p1) return NULL;
+  const BpChar *c = page_text(p, &n);
+  *a = p == p0 ? i0 : 0;
+  *b = p == p1 && i1 < n ? i1 : n;
+  return *a < *b ? c : NULL;
+}
 static void upload(int p, const unsigned char *px) {
   char k[32];
   snprintf(k, sizeof k, "bpdf://p%d", p);
@@ -1134,7 +1334,9 @@ static void paint(int p) /* the page with everything that is not part of the doc
   if (!g->px || !g->tw) return;
   size_t n = (size_t)g->tw * (size_t)g->th * 4;
   int annots = A.tool == T_HAND ? bp_doc_annot_count(A.doc, p) : 0;
-  int over = annots || (A.drag && A.dpage == p) || (A.sel >= 0 && A.sel_page == p) || (A.hit_page == p && A.hit);
+  int over = annots || (A.drag && A.dpage == p) || (A.sel >= 0 && A.sel_page == p) || (A.hit_page == p && A.hit), ta, tb;
+  const BpChar *ts = ts_on(p, &ta, &tb);
+  if (ts) over = 1;
   if (!over) {
     upload(p, g->px);
     return;
@@ -1161,6 +1363,10 @@ static void paint(int p) /* the page with everything that is not part of the doc
     }
     double r[4];
     for (int i = A.hit_i; next_line(A.hit, &i, e, r);) box_fill(w, W, H, r[0] * k - 1, r[1] * k - 1, r[2] * k + 1, r[3] * k + 1, orange, .42);
+  }
+  if (ts) {
+    double r[4];
+    while (next_line(ts, &ta, tb, r)) box_fill(w, W, H, r[0] * k, r[1] * k, r[2] * k, r[3] * k, blue, .33);
   }
   if (A.sel >= 0 && A.sel_page == p) {
     double x0 = A.sr[0] * k, y0 = A.sr[1] * k, x1 = A.sr[2] * k, y1 = A.sr[3] * k;
@@ -1199,22 +1405,20 @@ static void paint(int p) /* the page with everything that is not part of the doc
     case T_PEN:
       for (int i = 1; i < A.pts_n; i++) seg(w, W, H, A.pts[2 * i - 2] * k, A.pts[2 * i - 1] * k, A.pts[2 * i] * k, A.pts[2 * i + 1] * k, t, c);
       break;
-    case T_COPY:
     case T_HL:
     case T_UL:
     case T_ST: {
       int n2, a, b;
-      BpChar *ch = bp_doc_text(A.doc, p, &n2);
+      const BpChar *ch = page_text(p, &n2);
       double r[4];
       if (ch && text_range(ch, n2, A.x0, A.y0, A.x1, A.y1, &a, &b))
         while (next_line(ch, &a, b, r)) {
-          if (A.tool == T_COPY || A.tool == T_HL) box_fill(w, W, H, r[0] * k, r[1] * k, r[2] * k, r[3] * k, A.tool == T_HL ? c : blue, .33);
+          if (A.tool == T_HL) box_fill(w, W, H, r[0] * k, r[1] * k, r[2] * k, r[3] * k, c, .33);
           else {
             double y = (A.tool == T_UL ? r[3] : (r[1] + r[3]) / 2) * k;
             seg(w, W, H, r[0] * k, y, r[2] * k, y, 1.5 * k, c);
           }
         }
-      free(ch);
       break;
     }
     default:
@@ -1336,7 +1540,7 @@ static void add_annot(const char *text)
   if (A.tool == T_HL || A.tool == T_UL || A.tool == T_ST) {
     int n, i, b;
     double r[4];
-    BpChar *c = bp_doc_text(A.doc, p, &n);
+    const BpChar *c = page_text(p, &n);
     if (c && text_range(c, n, A.x0, A.y0, A.x1, A.y1, &i, &b)) while (next_line(c, &i, b, r)) {
         a.x0 = r[0];
         a.y0 = r[1];
@@ -1345,7 +1549,6 @@ static void add_annot(const char *text)
         ok |= bp_doc_annot_add(A.doc, p, &a);
       }
     else if (a.x1 - a.x0 > 3 && a.y1 - a.y0 > 3) ok = bp_doc_annot_add(A.doc, p, &a); /* a scan: mark the area itself */
-    free(c);
   } else if (A.tool == T_IMG) ok = bp_doc_annot_image(A.doc, p, A.image.data, A.image.size, a.x0, a.y0, a.x1, a.y1);
   else {
     if (A.tool == T_PEN) {
@@ -1518,9 +1721,303 @@ static void field_open(void)
     luna_input_select_all(e);
   }
 }
-static int press(double mx, double my) /* 1: handled here */
+/* ---- selected text */
+static void ts_paint(int a, int b) /* the pages from a to b, in any order, that are on screen */
 {
-  if (A.view != V_EDIT || !A.doc || A.dlg || A.dirty) return 0;
+  int lo = a < b ? a : b, hi = a < b ? b : a;
+  if (lo < A.first) lo = A.first;
+  for (int i = lo; i <= hi && i < A.npg && i < A.first + WIN; i++) paint(i);
+}
+static void ts_set(int p0, int i0, int p1, int i1)
+{
+  int a, b, c, d, was = ts_range(&a, &b, &c, &d), op0 = A.ts_p0, oi0 = A.ts_i0, op1 = A.ts_p1;
+  if (p0 == op0 && i0 == oi0 && p1 == op1 && i1 == A.ts_i1) return;
+  A.ts_p0 = p0;
+  A.ts_i0 = i0;
+  A.ts_p1 = p1;
+  A.ts_i1 = i1;
+  if (was && p0 == op0 && i0 == oi0) ts_paint(op1, p1); /* only the end has moved */
+  else {
+    if (was) ts_paint(a, c);
+    if (ts_range(&a, &b, &c, &d)) ts_paint(a, c);
+  }
+}
+static void ts_clear(void) {
+  ts_set(0, 0, 0, 0);
+}
+static int char_at(int p, double x, double y) /* the character under a point of the page, or -1 */
+{
+  int n;
+  const BpChar *c = page_text(p, &n);
+  for (int i = 0; i < n; i++) {
+    double h = c[i].y1 - c[i].y0, mx = h * .3, my = h * .15; /* also the gaps between words and lines */
+    if (x >= c[i].x0 - mx && x <= c[i].x1 + mx && y >= c[i].y0 - my && y <= c[i].y1 + my) {
+      if (i + 1 < n && x > c[i].x1 && x >= c[i + 1].x0 && x <= c[i + 1].x1 && y >= c[i + 1].y0 && y <= c[i + 1].y1) i++;
+      return i;
+    }
+  }
+  return -1;
+}
+static int caret_at(int p, double x, double y) /* the gap between two characters that is nearest to a point */
+{
+  int n, a, b;
+  const BpChar *c = page_text(p, &n);
+  if (!n) return 0;
+  double best = 1e18;
+  a = 0;
+  for (int i = 0; i < n; i++) {
+    double dy = y < c[i].y0 ? c[i].y0 - y : y > c[i].y1 ? y - c[i].y1 : 0, dx = x < c[i].x0 ? c[i].x0 - x : x > c[i].x1 ? x - c[i].x1 : 0, d = dy * dy * 9 + dx * dx;
+    if (d < best) {
+      best = d;
+      a = i;
+    }
+  }
+  b = a + 1 < n && c[a + 1].line == c[a].line ? a + 1 : a > 0 && c[a - 1].line == c[a].line ? a - 1 : a;
+  if (fabs(c[b].y0 - c[a].y0) > fabs(c[b].x0 - c[a].x0)) return a + (y > (c[a].y0 + c[a].y1) / 2); /* vertical writing */
+  return a + (x > (c[a].x0 + c[a].x1) / 2);
+}
+static int char_kind(unsigned u)
+{
+  if ((u >= '0' && u <= '9') || (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || u == '_' || (u >= 0xC0 && u < 0x530) || (u >= 0xFF10 && u <= 0xFF5A)) return 1;
+  if (u >= 0x3041 && u <= 0x309F) return 2;
+  if ((u >= 0x30A1 && u <= 0x30FF) || (u >= 0xFF66 && u <= 0xFF9F)) return 3;
+  if ((u >= 0x3400 && u <= 0x9FFF) || u == 0x3005 || (u >= 0xF900 && u <= 0xFAFF) || u >= 0x20000) return 4;
+  if (u >= 0xAC00 && u <= 0xD7A3) return 5;
+  return 0;
+}
+static int wide_gap(const BpChar *c, int i) /* a space that is not written in the file, before character i */
+{
+  double h = fmax(c[i].y1 - c[i].y0, 1);
+  return c[i].x0 - c[i - 1].x1 > h * .25 && c[i].ch != ' ' && c[i - 1].ch != ' ';
+}
+static void ts_word(int p, int i, int line) /* selects the word or the line of a character */
+{
+  int n, a = i, b = i + 1;
+  const BpChar *c = page_text(p, &n);
+  if (i < 0 || i >= n) return;
+  int k = char_kind(c[i].ch);
+  while (a > 0 && c[a - 1].line == c[i].line && (line || (k && char_kind(c[a - 1].ch) == k && !wide_gap(c, a)))) a--;
+  while (b < n && c[b].line == c[i].line && (line || (k && char_kind(c[b].ch) == k && !wide_gap(c, b)))) b++;
+  ts_set(p, a, p, b);
+}
+static void copy_range(int p0, int i0, int p1, int i1)
+{
+  Sb s = {0};
+  for (int p = p0; p <= p1 && p < A.npg; p++) {
+    int n, a = p == p0 ? i0 : 0;
+    const BpChar *c = page_text(p, &n);
+    if (p == p1 && i1 < n) n = i1;
+    if (s.n && a < n) sb_add(&s, "\n", 1);
+    for (int i = a; i < n; i++) {
+      unsigned u = c[i].ch;
+      char t[4];
+      int l = u < 0x80 ? 1 : u < 0x800 ? 2 : u < 0x10000 ? 3 : 4;
+      if (i > a && c[i].line != c[i - 1].line) sb_add(&s, "\n", 1);
+      else if (i > a && wide_gap(c, i)) sb_add(&s, " ", 1);
+      if (!u || u > 0x10FFFF || (u >= 0xD800 && u < 0xE000)) continue;
+      if (l == 1) t[0] = (char)u;
+      else {
+        for (int k = l - 1; k > 0; k--) {
+          t[k] = (char)(0x80 | (u & 63));
+          u >>= 6;
+        }
+        t[0] = (char)((l == 2 ? 0xC0 : l == 3 ? 0xE0 : 0xF0) | u);
+      }
+      sb_add(&s, t, (size_t)l);
+    }
+  }
+  if (s.n) {
+    luna_clipboard_set(s.s);
+    toast("%s", L("Copied"));
+  } else toast("%s", L("There is no text to copy (a scan has only pictures)"));
+  free(s.s);
+}
+static int copy_text(void)
+{
+  int p0, i0, p1, i1;
+  if (!ts_range(&p0, &i0, &p1, &i1)) return 0;
+  copy_range(p0, i0, p1, i1);
+  return 1;
+}
+static void select_all(void) {
+  ts_set(0, 0, A.npg - 1, 1 << 30);
+}
+static void mark_text(int type, double opacity) /* highlights or underlines what is selected */
+{
+  int p0, i0, p1, i1, ok = 0;
+  if (!ts_range(&p0, &i0, &p1, &i1) || !snapshot()) return;
+  for (int p = p0; p <= p1 && p < A.npg; p++) {
+    int i, b, done = 0;
+    double r[4];
+    const BpChar *c = ts_on(p, &i, &b);
+    while (c && next_line(c, &i, b, r)) {
+      BpAnnot a = {0};
+      a.type = (BpAnnotType)type;
+      a.x0 = r[0];
+      a.y0 = r[1];
+      a.x1 = r[2];
+      a.y1 = r[3];
+      a.r = pal[A.color][0];
+      a.g = pal[A.color][1];
+      a.b = pal[A.color][2];
+      a.width = A.width;
+      a.opacity = opacity;
+      done |= bp_doc_annot_add(A.doc, p, &a);
+    }
+    if (done) page_stale(p);
+    ok |= done;
+  }
+  if (ok) changed();
+  else unsnap();
+  ts_clear();
+}
+static int annot_at(int p, double x, double y, double r[4]) /* a note made in bPdf, or -1 */
+{
+  int ours;
+  for (int i = bp_doc_annot_count(A.doc, p) - 1; i >= 0; i--)
+    if (bp_doc_annot_rect(A.doc, p, i, r, &ours) && ours && x >= r[0] - 4 && y >= r[1] - 4 && x <= r[2] + 4 && y <= r[3] + 4) return i;
+  return -1;
+}
+static void annot_delete(int p, int i)
+{
+  snapshot();
+  if (bp_doc_annot_delete(A.doc, p, i)) {
+    changed();
+    page_stale(p);
+  }
+  else unsnap();
+  A.sel = -1;
+}
+
+/* ---- the menu of the right button */
+enum { M_COPY, M_ALL, M_COPYALL, M_COPYPAGE, M_HL, M_UL, M_ST, M_DEL, M_ZIN, M_ZOUT, M_FIT };
+static void menu_close(void)
+{
+  if (!A.menu) return;
+  A.menu = 0;
+  show("menu", 0);
+}
+static void menu_item(Sb *b, int *h, int id, const char *icon, const char *text, const char *key)
+{
+  sbf(b, "<div id=\"mi%d\" class=\"mi\" onclick=\"ui_menu\"><div class=\"mg\">%s</div><div>%s</div><div class=\"mk\">%s</div></div>", id, icon, text, key);
+  *h += 30;
+}
+static void menu_sep(Sb *b, int *h) {
+  sbf(b, "<div class=\"ms\"></div>");
+  *h += 9;
+}
+static void menu_open(double mx, double my)
+{
+#ifdef __APPLE__
+#define CMD_KEY "⌘"
+#else
+#define CMD_KEY "Ctrl+"
+#endif
+  Sb b = {0};
+  int p0, i0, p1, i1, h = 12, some = ts_range(&p0, &i0, &p1, &i1), e = el("menu"), s = el("stage");
+  double x, y, r[4];
+  if (e < 0 || s < 0) return;
+  A.menu_page = page_at(mx, my);
+  A.menu_annot = -1;
+  if (A.menu_page >= 0) {
+    to_page(A.menu_page, mx, my, &x, &y);
+    A.menu_annot = annot_at(A.menu_page, x, y, r);
+  }
+  if (some) menu_item(&b, &h, M_COPY, "\uf0c5", L("Copy"), CMD_KEY "C");
+  menu_item(&b, &h, M_ALL, "\uf246", L("Select all"), CMD_KEY "A");
+  menu_item(&b, &h, M_COPYALL, "\uf0c5", L("Copy all text"), "");
+  if (A.npg > 1) menu_item(&b, &h, M_COPYPAGE, "\uf15b", L("Copy the text of this page"), "");
+  if (some) {
+    menu_sep(&b, &h);
+    menu_item(&b, &h, M_HL, tool_ic[T_HL], L("Highlight"), "");
+    menu_item(&b, &h, M_UL, tool_ic[T_UL], L("Underline"), "");
+    menu_item(&b, &h, M_ST, tool_ic[T_ST], L("Strike out"), "");
+  }
+  if (A.menu_annot >= 0) {
+    menu_sep(&b, &h);
+    menu_item(&b, &h, M_DEL, "\uf2ed", L("Delete annotation"), "");
+  }
+  menu_sep(&b, &h);
+  menu_item(&b, &h, M_ZIN, "\uf00e", L("Zoom in"), CMD_KEY "+");
+  menu_item(&b, &h, M_ZOUT, "\uf010", L("Zoom out"), CMD_KEY "-");
+  menu_item(&b, &h, M_FIT, "\uf07e", L("Fit width"), CMD_KEY "0");
+  luna_dom_set_inner_html(e, b.s);
+  free(b.s);
+  if (mx + 252 > A.sw) mx = fmax(2, A.sw - 252);
+  if (my + h + 2 > A.sh) my = fmax(2, A.sh - h - 2);
+  char css[100];
+  snprintf(css, sizeof css, "left:%.0fpx;top:%.0fpx;height:%dpx;", mx, my, h);
+  luna_dom_set_attr(e, "style", css);
+  show("menu", 1);
+  luna_wire_onclick_handlers();
+  A.menu = 1;
+  A.menu_scroll = elements[s].scroll_top;
+}
+static void menu_at(double mx, double my) /* for the text under the pointer, unless it is selected already */
+{
+  double x, y;
+  int p = page_at(mx, my), a, b;
+  if (p >= 0) {
+    to_page(p, mx, my, &x, &y);
+    int i = char_at(p, x, y);
+    const BpChar *c = ts_on(p, &a, &b);
+    if (i >= 0 && !(c && i >= a && i < b)) ts_word(p, i, 0);
+  }
+  menu_open(mx, my);
+}
+static int in_menu(int hit)
+{
+  int m = el("menu");
+  for (int i = hit; i >= 0; i = elements[i].parent_idx) if (i == m) return 1;
+  return 0;
+}
+static void ts_press(int p, double mx, double my, int extend)
+{
+  double x, y;
+  int again = A.now - A.click_t < .4 && hypot(mx - A.click_x, my - A.click_y) < 5;
+  to_page(p, mx, my, &x, &y);
+  A.clicks = again ? A.clicks % 3 + 1 : 1;
+  A.click_t = A.now;
+  A.click_x = A.px = mx;
+  A.click_y = A.py = my;
+  A.selecting = 1;
+  int i = A.clicks > 1 ? char_at(p, x, y) : -1;
+  if (i >= 0) ts_word(p, i, A.clicks == 3);
+  else {
+    int c = caret_at(p, x, y), p0, i0, p1, i1;
+    if (extend && ts_range(&p0, &i0, &p1, &i1)) ts_set(A.ts_p0, A.ts_i0, p, c);
+    else ts_set(p, c, p, c);
+  }
+}
+static void ts_motion(double mx, double my)
+{
+  int s = el("stage"), p = -1;
+  float sx, sy, sw, sh, a, b;
+  double best = 1e18, x, y;
+  if (A.selecting == 1 && hypot(mx - A.px, my - A.py) < 3) return;
+  A.selecting = 2;
+  if (s < 0 || !luna_element_bounds(s, &sx, &sy, &sw, &sh)) return;
+  double by = my < sy ? my - sy : my > sy + sh ? my - sy - sh : 0; /* beyond the edge: scrolls on */
+  if (by) set_scroll_top(s, elements[s].scroll_top + (float)fmax(-40, fmin(40, by * .4)), 1);
+  my = fmin(fmax(my, sy), sy + sh);
+  for (int i = A.first; i < A.npg && i < A.first + WIN; i++) {
+    char id[16];
+    snprintf(id, sizeof id, "pg%d", i);
+    int e = el(id);
+    if (e < 0 || !luna_element_bounds(e, NULL, &a, NULL, &b)) continue;
+    double d = my < a ? a - my : my > a + b ? my - a - b : 0;
+    if (d < best) {
+      best = d;
+      p = i;
+    }
+  }
+  if (p < 0) return;
+  to_page(p, mx, my, &x, &y);
+  ts_set(A.ts_p0, A.ts_i0, p, caret_at(p, x, y));
+}
+static int press(double mx, double my, int mods) /* 1: handled here */
+{
+  if (A.view != V_EDIT || !A.doc || A.dlg || opening() || A.dirty) return 0;
   int p = page_at(mx, my);
   if (A.sel >= 0 && p >= 0 && A.tool != T_PICK) {
     int q = A.sel_page;
@@ -1534,6 +2031,17 @@ static int press(double mx, double my) /* 1: handled here */
     if (mx < x || my < y || mx > x + w - 14 || my > y + h - 14) return 0;
     A.field_page = p;
     A.field_index = field_at(p, mx, my);
+    if (!A.finger) {
+      if (p >= 0 && A.field_index < 0) {
+        double x0, y0;
+        to_page(p, mx, my, &x0, &y0);
+        if (char_at(p, x0, y0) >= 0) {
+          ts_press(p, mx, my, mods & LUNA_MOD_SHIFT);
+          return 1;
+        }
+      }
+      ts_clear();
+    }
     A.panning = 1;
     A.px = mx;
     A.py = my;
@@ -1541,6 +2049,11 @@ static int press(double mx, double my) /* 1: handled here */
   }
   if (p < 0) return 0;
   A.page = p;
+  if (A.tool == T_COPY) {
+    ts_press(p, mx, my, mods & LUNA_MOD_SHIFT);
+    return 1;
+  }
+  ts_clear();
   A.dpage = p;
   to_page(p, mx, my, &A.x0, &A.y0);
   A.x1 = A.x0;
@@ -1559,15 +2072,11 @@ static int press(double mx, double my) /* 1: handled here */
     A.resize = 0;
     if (A.sel >= 0 && p == A.sel_page && fabs(A.x0 - A.sr[2]) * A.zoom < 12 && fabs(A.y0 - A.sr[3]) * A.zoom < 12) A.resize = 1;
     else {
-      A.sel = -1;
-      for (int i = bp_doc_annot_count(A.doc, p) - 1; i >= 0 && A.sel < 0; i--) {
-        int ours;
-        double r[4];
-        if (bp_doc_annot_rect(A.doc, p, i, r, &ours) && ours && A.x0 >= r[0] - 4 && A.y0 >= r[1] - 4 && A.x0 <= r[2] + 4 && A.y0 <= r[3] + 4) {
-          A.sel = i;
-          A.sel_page = p;
-          memcpy(A.sr, r, sizeof r);
-        }
+      double r[4];
+      A.sel = annot_at(p, A.x0, A.y0, r);
+      if (A.sel >= 0) {
+        A.sel_page = p;
+        memcpy(A.sr, r, sizeof r);
       }
     }
     if (old >= 0 && op != p) paint(op);
@@ -1581,6 +2090,10 @@ static int press(double mx, double my) /* 1: handled here */
 }
 static void motion(double mx, double my)
 {
+  if (A.selecting) {
+    ts_motion(mx, my);
+    return;
+  }
   if (A.panning) {
     int s = el("stage");
     if (s >= 0 && (mx != A.px || my != A.py)) {
@@ -1623,38 +2136,13 @@ static void motion(double mx, double my)
   A.pts_n++;
   paint(A.dpage);
 }
-static void copy_text(void)
-{
-  int n, a, b;
-  BpChar *c = bp_doc_text(A.doc, A.dpage, &n);
-  if (c && text_range(c, n, A.x0, A.y0, A.x1, A.y1, &a, &b)) {
-    Sb s = {0};
-    for (int i = a; i < b; i++) {
-      unsigned u = c[i].ch;
-      char t[5];
-      int l = u < 0x80 ? 1 : u < 0x800 ? 2 : u < 0x10000 ? 3 : 4;
-      if (i > a && c[i].line != c[i - 1].line) sb_add(&s, "\n", 1);
-      if (!u) continue;
-      if (l == 1) t[0] = (char)u;
-      else {
-        for (int k = l - 1; k > 0; k--) {
-          t[k] = (char)(0x80 | (u & 63));
-          u >>= 6;
-        }
-        t[0] = (char)((l == 2 ? 0xC0 : l == 3 ? 0xE0 : 0xF0) | u);
-      }
-      sb_add(&s, t, (size_t)l);
-    }
-    if (s.n) {
-      luna_clipboard_set(s.s);
-      toast("%s", L("Copied"));
-    }
-    free(s.s);
-  }
-  free(c);
-}
 static void release(void)
 {
+  if (A.selecting) {
+    A.selecting = 0;
+    if (A.tool == T_COPY) copy_text();
+    return;
+  }
   if (A.panning) {
     A.panning = 0;
     return;
@@ -1671,8 +2159,6 @@ static void release(void)
       else unsnap();
       sel_refresh();
     }
-  } else if (A.tool == T_COPY) {
-    if (moved) copy_text();
   }
   else if (A.tool == T_IMG && !moved) { /* a click: the picture at a useful size, centred */
     int w, h;
@@ -1695,15 +2181,34 @@ static void release(void)
 static void press_hook(int hit, int button, int mods)
 {
   double x, y;
-  (void)mods;
-  if (button != LUNA_MOUSE_BUTTON_LEFT || A.touch) return;
+  int right = button == LUNA_MOUSE_BUTTON_RIGHT;
+  if ((button != LUNA_MOUSE_BUTTON_LEFT && !right) || A.touch) return;
+  if (A.menu) {
+    if (in_menu(hit)) {
+      if (right) luna_consume_pointer_event();
+      return;
+    }
+    menu_close();
+    if (!right) return;
+  }
+  if (right) {
+    if (hit >= 0 && elements[hit].is_input) return; /* luna-ui has a menu for these */
+    if (A.view != V_EDIT || !A.doc || A.dlg || opening() || A.dirty || A.selecting || A.drag || A.panning) return;
+    luna_consume_pointer_event();
+    float sx, sy, sw, sh;
+    luna_get_pointer(&x, &y);
+    if (!luna_element_bounds(el("stage"), &sx, &sy, &sw, &sh) || x < sx || y < sy || x > sx + sw || y > sy + sh) return;
+    if (A.field.kind && !field_finish(1)) return;
+    menu_at(x, y);
+    return;
+  }
   if (A.field.kind) {
     for (int i = hit; i >= 0; i = elements[i].parent_idx)
       if (i == el("fieldEdit") || i == el("fieldList")) return;
     if (!field_finish(1)) return;
   }
   luna_get_pointer(&x, &y);
-  press(x, y);
+  press(x, y, mods);
 }
 static void release_hook(int hit, int moved) {
   (void)hit;
@@ -1721,9 +2226,27 @@ static int on_touch(const LunaTouchEvent *e, void *u)
 {
   (void)u;
   if (e->phase == LUNA_TOUCH_DOWN) {
-    if (A.touch || A.view != V_EDIT || A.tool == T_HAND || !press(e->x, e->y)) return 0; /* the hand scrolls: luna-ui does that */
+    float x, y, w, h;
+    A.hold = A.finger ? 0 : A.now + .5; /* not with two fingers */
+    A.hold_x = e->x;
+    A.hold_y = e->y;
+    A.finger = 1;
+    if (A.menu && luna_element_bounds(el("menu"), &x, &y, &w, &h) && !(e->x >= x && e->y >= y && e->x < x + w && e->y < y + h)) {
+      menu_close();
+      A.hold = 0;
+      return 1;
+    }
+    if (A.menu) {
+      A.hold = 0;
+      return 0;
+    }
+    if (A.touch || A.view != V_EDIT || A.tool == T_HAND || !press(e->x, e->y, 0)) return 0; /* the hand scrolls: luna-ui does that */
     A.touch = 1;
-  } else if (!A.touch) return 0;
+  } else {
+    if (e->phase != LUNA_TOUCH_MOVE) A.finger = 0;
+    if (!A.finger || hypot(e->x - A.hold_x, e->y - A.hold_y) > 9) A.hold = 0;
+    if (!A.touch) return 0;
+  }
   if (e->phase == LUNA_TOUCH_MOVE) motion(e->x, e->y);
   if (e->phase == LUNA_TOUCH_UP || e->phase == LUNA_TOUCH_CANCEL) {
     release();
@@ -1822,6 +2345,127 @@ static unsigned char *flipped(unsigned char *d, int w, int h) /* luna-ui wants t
   free(t);
   return d;
 }
+static void page_drawn(int i, int w, int h, unsigned char *px) /* takes px */
+{
+  Page *g = &A.pg[i];
+  int fresh = !g->tw;
+  g->tw = w;
+  g->th = h;
+  if (!px) return;
+  free(g->px);
+  g->px = px;
+  paint(i);
+  if (fresh) box_set('p', i, 1);
+}
+static void thumb_drawn(int i, int w, int h, const unsigned char *px)
+{
+  char key[32];
+  snprintf(key, sizeof key, "bpdf://t%d", i);
+  if (px) luna_update_texture_rgba(key, w, h, px);
+  if (A.thumb[i]) A.thumb[i] = 2; /* 0: the page has changed since */
+  box_set('t', i, 1);
+}
+static unsigned char *shrunk(const unsigned char *px, int w, int h, int tw, int th) /* each pixel is the mean of its area */
+{
+  unsigned char *d = malloc((size_t)tw * (size_t)th * 4);
+  for (int y = 0; d && y < th; y++) for (int x = 0; x < tw; x++) {
+      int x0 = (int)((long long)x * w / tw), x1 = (int)((long long)(x + 1) * w / tw), y0 = (int)((long long)y * h / th), y1 = (int)((long long)(y + 1) * h / th);
+      unsigned c[4] = {0}, n = (unsigned)((x1 - x0) * (y1 - y0));
+      for (int v = y0; v < y1; v++) {
+        const unsigned char *p = px + ((size_t)v * (size_t)w + (size_t)x0) * 4;
+        for (int u = x0; u < x1; u++, p += 4) for (int k = 0; k < 4; k++) c[k] += p[k];
+      }
+      for (int k = 0; k < 4; k++) d[((size_t)y * (size_t)tw + (size_t)x) * 4 + (size_t)k] = (unsigned char)((c[k] + n / 2) / n);
+    }
+  return d;
+}
+static void draw_begin(int page, int thumb, int w, int h)
+{
+  W.doc = A.doc;
+  W.page = page;
+  W.thumb = thumb;
+  W.w = w;
+  W.h = h;
+  W.gen = A.gen;
+  W.px = NULL;
+  work_begin(W_DRAW);
+}
+static void work_poll(void) /* takes what is done and starts what waits */
+{
+  if (W.kind && __atomic_load_n(&W.done, __ATOMIC_ACQUIRE)) {
+    int kind = W.kind;
+    work_join();
+    W.kind = W_NONE;
+    if (kind == W_DRAW) {
+      if (W.gen == A.gen && W.thumb) thumb_drawn(W.page, W.w, W.h, W.px);
+      if (W.gen == A.gen && !W.thumb && W.page >= A.first && W.page < A.first + WIN) page_drawn(W.page, W.w, W.h, W.px);
+      else free(W.px);
+      W.px = NULL;
+    } else if (kind == W_OPEN) doc_opened();
+    else {
+      char *path = W.in.name;
+      if (!W.in.data && R.first) {
+        A.view = V_HOME;
+        R.first = 0;
+        redo();
+      }
+      got_file(W.purpose, W.index, path, W.in.data, W.in.size);
+      free(path);
+    }
+  }
+  if (!W.kind && R.path) {
+    W.in.name = R.path;
+    W.in.data = NULL;
+    W.in.size = 0;
+    W.purpose = R.purpose;
+    W.index = R.index;
+    R.path = NULL;
+    work_begin(W_READ);
+  } else if (!W.kind && R.data && !A.busy) {
+    W.in.name = R.name;
+    W.in.data = R.data;
+    W.in.size = R.size;
+    W.password = R.password;
+    R.name = R.password = NULL;
+    R.data = NULL;
+    W.doc = NULL;
+    W.err[0] = 0;
+    W.need = 0;
+    W.converted = !is_pdf(&W.in); /* an EPUB: the document is a new PDF, not yet saved */
+    work_begin(W_OPEN);
+  }
+  int show_it = opening() && !A.dlg && A.now - R.since > .2; /* not for files that open at once */
+  if (show_it != A.loading) {
+    A.loading = show_it;
+    draw_dialog();
+  }
+}
+static void text_cursor(void) /* over text that a drag would select */
+{
+  static double ox, oy;
+  static float os;
+  double mx, my, x, y;
+  char id[16];
+  int p = -1, s = el("stage");
+  if (A.selecting || A.finger) return;
+  luna_get_pointer(&mx, &my);
+  if (mx == ox && my == oy && elements[s].scroll_top == os) return;
+  if (!A.panning && !A.drag && !A.dlg && !A.menu && (A.tool == T_HAND || A.tool == T_COPY)) p = page_at(mx, my);
+  if (p >= 0 && !text_cached(p) && W.kind) return; /* does not wait for a page that is being drawn */
+  ox = mx;
+  oy = my;
+  os = elements[s].scroll_top;
+  if (p >= 0) {
+    to_page(p, mx, my, &x, &y);
+    if (char_at(p, x, y) < 0 || (A.tool == T_HAND && field_at(p, mx, my) >= 0)) p = -1;
+  }
+  if (p == A.hover) return;
+  snprintf(id, sizeof id, "pg%d", A.hover);
+  if (A.hover >= 0 && el(id) >= 0) luna_remove_class(el(id), "txt");
+  snprintf(id, sizeof id, "pg%d", p);
+  if (p >= 0 && el(id) >= 0) luna_add_class(el(id), "txt");
+  A.hover = p;
+}
 static void edit_frame(void)
 {
   int s = el("stage");
@@ -1840,13 +2484,22 @@ static void edit_frame(void)
     }
   }
   double x0, y0;
-  if (!A.touch && (A.drag || A.panning)) {
+  if (A.hold && A.now > A.hold) { /* a finger that stays where it is */
+    A.hold = 0;
+    if (A.tool == T_HAND && !A.field.kind && !A.dlg && page_at(A.hold_x, A.hold_y) >= 0) {
+      A.panning = 0;
+      menu_at(A.hold_x, A.hold_y);
+    }
+  }
+  if (A.menu && fabsf(elements[s].scroll_top - A.menu_scroll) > 1) menu_close();
+  text_cursor();
+  if (!A.touch && (A.drag || A.panning || A.selecting)) {
     luna_get_pointer(&x0, &y0);
     motion(x0, y0);
   }
   float scale = luna_platform_scale();
   if (scale < 1) scale = 1;
-  int cur = -1, last = A.first + WIN < A.npg ? A.first + WIN : A.npg, work = 0;
+  int cur = -1, last = A.first + WIN < A.npg ? A.first + WIN : A.npg, work = 0, next = -1, next_seen = 0, next_w = 0, next_h = 0;
   for (int i = A.first; i < last; i++) {
     char id[16], key[32];
     snprintf(id, sizeof id, "pg%d", i);
@@ -1872,19 +2525,28 @@ static void edit_frame(void)
     if (tw < 1) tw = 1;
     if (th < 1) th = 1;
     if (work || A.busy || (g->tw == tw && g->th == th && !g->stale) || (g->tw && !g->stale && A.now - A.zoomed < .25)) continue;
-    unsigned char *px = flipped(bp_doc_render(A.doc, i, tw, th), tw, th);
-    g->stale = 0;
-    work = 1; /* one page per frame keeps scrolling smooth */
-    int fresh = !g->tw;
-    g->tw = tw;
-    g->th = th;
-    if (!px) continue;
-    free(g->px);
-    g->px = px;
-    paint(i);
-    if (fresh) box_set('p', i, 1);
+    if (g->stale && g->tw) { /* an edit: at once, so that it replaces the preview */
+      g->stale = 0;
+      work = 1; /* one page per frame keeps scrolling smooth */
+      page_drawn(i, tw, th, flipped(bp_doc_render(A.doc, i, tw, th), tw, th));
+      continue;
+    }
+    int seen = y < sy + sh && y + h > sy;
+    if (next < 0 || (seen && !next_seen)) { /* what can be seen comes first */
+      next = i;
+      next_seen = seen;
+      next_w = tw;
+      next_h = th;
+    }
   }
-  if (cur >= 0 && cur != A.page && !A.drag) {
+  if (next >= 0) {
+    work = 1;
+    if (!W.kind && !opening()) {
+      A.pg[next].stale = 0;
+      draw_begin(next, 0, next_w, next_h);
+    }
+  }
+  if (cur >= 0 && cur != A.page && !A.drag && !A.selecting) {
     char id[16], t[16];
     snprintf(id, sizeof id, "th%d", A.page);
     if (el(id) >= 0) luna_remove_class(el(id), "on");
@@ -1899,19 +2561,26 @@ static void edit_frame(void)
   int side = el("side");
   if (work || A.busy || side < 0 || A.compact) return;
   for (int i = A.first; i < last; i++) { /* one thumbnail that can be seen */
-    char id[16], key[32];
-    if (A.thumb[i] == 2) continue;
+    char id[16];
+    if (A.thumb[i] >= 2) continue; /* 2: shown, 3: being drawn */
     snprintf(id, sizeof id, "th%d", i);
     int e = el(id);
     if (e < 0 || !luna_element_bounds(e, NULL, &y, NULL, &h) || y > sy + sh + 200 || y + h < sy - 200) continue;
-    snprintf(key, sizeof key, "bpdf://t%d", i);
     if (!A.thumb[i]) {
-      int tw = (int)(88 * scale), th = (int)(tw * A.pg[i].h / A.pg[i].w);
+      const Page *g = &A.pg[i];
+      int tw = (int)(88 * scale), th = (int)(tw * g->h / g->w);
       if (th < 1) th = 1;
       if (th > 4000) th = 4000;
-      unsigned char *d = flipped(bp_doc_render(A.doc, i, tw, th), tw, th);
-      if (d) luna_update_texture_rgba(key, tw, th, d);
-      free(d);
+      if (g->px && !g->stale && g->tw >= tw && g->th >= th) {
+        unsigned char *d = shrunk(g->px, g->tw, g->th, tw, th);
+        A.thumb[i] = 3;
+        thumb_drawn(i, tw, th, d);
+        free(d);
+      } else if (!W.kind && !opening()) {
+        A.thumb[i] = 3;
+        draw_begin(i, 1, tw, th);
+      }
+      break;
     }
     A.thumb[i] = 2;
     box_set('t', i, 1);
@@ -1925,6 +2594,13 @@ static void draw_dialog(void)
 {
   Sb b = {0};
   int e = el("dlg");
+  if (!A.dlg && A.loading) {
+    sbf(&b, "<div id=\"dcard\"><div class=\"ph\" style=\"margin:0;\">%s</div></div>", L("Opening …"));
+    luna_dom_set_inner_html(e, b.s);
+    free(b.s);
+    show("dlg", 1);
+    return;
+  }
   if (!A.dlg) {
     luna_dom_set_inner_html(e, "");
     show("dlg", 0);
@@ -2013,6 +2689,7 @@ static void *job_thread(void *u) {
 #endif
 static void job_begin(void) /* two frames after the click, so that the progress bar is on screen in the web build */
 {
+  doc_wait();
 #if defined(_WIN32)
   HANDLE t = CreateThread(NULL, 16u << 20, job_thread, NULL, 0, NULL);
   if (t) CloseHandle(t);
@@ -2565,6 +3242,49 @@ static void ui_choice(LunaElement *e)
   if (k != A.field.selected && !field_apply(NULL, k)) return;
   field_finish(0);
 }
+static void ui_menu(LunaElement *e)
+{
+  int id = id_num(e), i = A.menu_annot;
+  menu_close();
+  if (!A.doc) return;
+  switch (id) {
+  case M_COPY:
+    copy_text();
+    break;
+  case M_ALL:
+    select_all();
+    break;
+  case M_COPYALL:
+    copy_range(0, 0, A.npg - 1, 1 << 30);
+    break;
+  case M_COPYPAGE: {
+    int p = A.menu_page >= 0 ? A.menu_page : A.page;
+    copy_range(p, 0, p, 1 << 30);
+    break;
+  }
+  case M_HL:
+    mark_text(BP_A_HIGHLIGHT, .4);
+    break;
+  case M_UL:
+    mark_text(BP_A_UNDERLINE, 1);
+    break;
+  case M_ST:
+    mark_text(BP_A_STRIKE, 1);
+    break;
+  case M_DEL:
+    if (i >= 0) annot_delete(A.menu_page, i);
+    break;
+  case M_ZIN:
+    zoom_by(1.2);
+    break;
+  case M_ZOUT:
+    zoom_by(1 / 1.2);
+    break;
+  case M_FIT:
+    A.fit = 1;
+    break;
+  }
+}
 static void ui_dok(LunaElement *e) {
   (void)e;
   dialog_ok();
@@ -2657,6 +3377,11 @@ static int on_key(int key, int scancode, int action, int mods, void *u)
   (void)scancode;
   (void)u;
   if (action == LUNA_RELEASE) return 0;
+  if (opening()) return 1;
+  if (A.menu) {
+    menu_close();
+    if (key == LUNA_KEY_ESCAPE) return 1;
+  }
   int cmd = mods & (LUNA_MOD_CONTROL | LUNA_MOD_SUPER), f = luna_focused_element(), typing = f >= 0 && elements[f].is_input;
   if (A.field.kind) {
     if (luna_ime_composing()) return 0;
@@ -2732,6 +3457,11 @@ static int on_key(int key, int scancode, int action, int mods, void *u)
     }
     return 1;
   }
+  if (cmd && (key == 'A' || key == 'a')) {
+    select_all();
+    return 1;
+  }
+  if (cmd && (key == 'C' || key == 'c') && copy_text()) return 1;
   if (cmd && (key == 'Z' || key == 'z')) {
     undo();
     return 1;
@@ -2749,13 +3479,7 @@ static int on_key(int key, int scancode, int action, int mods, void *u)
     return 1;
   }
   if ((key == LUNA_KEY_DELETE || key == LUNA_KEY_BACKSPACE) && A.sel >= 0) {
-    snapshot();
-    if (bp_doc_annot_delete(A.doc, A.sel_page, A.sel)) {
-      changed();
-      page_stale(A.sel_page);
-    }
-    else unsnap();
-    A.sel = -1;
+    annot_delete(A.sel_page, A.sel);
     return 1;
   }
   int s = el("stage");
@@ -2789,7 +3513,9 @@ static int on_key(int key, int scancode, int action, int mods, void *u)
     return 1;
   }
   if (key == LUNA_KEY_ESCAPE) {
-    tool_set(T_HAND);
+    int p0, i0, p1, i1;
+    if (ts_range(&p0, &i0, &p1, &i1)) ts_clear();
+    else tool_set(T_HAND);
     return 1;
   }
   return 0;
@@ -2806,6 +3532,8 @@ static void draw(void)
   float keep = last_view == A.view ? scroll_of(box[A.view]) : -1;
   int app = el("app");
   A.dirty = 0;
+  A.hover = -1; /* the pages are made anew */
+  menu_close();
   if (A.dark) luna_add_class(app, "dark");
   else luna_remove_class(app, "dark");
   if (A.compact) luna_add_class(app, "narrow");
@@ -2856,6 +3584,7 @@ static void on_frame(double dt, void *u)
 #ifdef BPDF_SCRIPT
   script_frame();
 #endif
+  work_poll();
   if (A.busy) {
     if (A.wait && !--A.wait) job_begin();
     if (A.finished) job_end();
@@ -2902,7 +3631,7 @@ static void on_init(void *u)
 #define H(f) {#f, f}
     H(ui_nav), H(ui_lang), H(ui_dark), H(ui_cat), H(ui_tool), H(ui_back), H(ui_add), H(ui_fdel), H(ui_fup), H(ui_fdown), H(ui_check), H(ui_opt), H(ui_swatch), H(ui_pfile), H(ui_run), H(ui_cancel),
     H(ui_rsave), H(ui_rall), H(ui_ropen), H(ui_rnext), H(ui_step), H(ui_sadd), H(ui_stool), H(ui_sup), H(ui_sdown), H(ui_sdel), H(ui_fload), H(ui_fsave), H(ui_open), H(ui_save), H(ui_undo), H(ui_pen), H(ui_color),
-    H(ui_width), H(ui_fsize), H(ui_zin), H(ui_zout), H(ui_fit), H(ui_pprev), H(ui_pnext), H(ui_thumb), H(ui_rotl), H(ui_rotr), H(ui_pup), H(ui_pdown), H(ui_pdup), H(ui_pnew), H(ui_pdel), H(ui_find), H(ui_use), H(ui_choice), H(ui_dok), H(ui_dno)
+    H(ui_width), H(ui_fsize), H(ui_zin), H(ui_zout), H(ui_fit), H(ui_pprev), H(ui_pnext), H(ui_thumb), H(ui_rotl), H(ui_rotr), H(ui_pup), H(ui_pdown), H(ui_pdup), H(ui_pnew), H(ui_pdel), H(ui_find), H(ui_use), H(ui_choice), H(ui_menu), H(ui_dok), H(ui_dno)
 #undef H
   };
   (void)u;
@@ -2954,6 +3683,14 @@ static LunaAppConfig bpdf_config(void)
 
 static void open_path(int purpose, int index, const char *path)
 {
+  if (purpose == PICK_OPEN || (purpose == PICK_ADD && A.view != V_TOOL && A.view != V_FLOW)) {
+    if (opening()) return;
+    R.path = dup_s(path);
+    R.purpose = purpose;
+    R.index = index;
+    R.since = A.now;
+    return;
+  }
   size_t n = 0;
   unsigned char *d = slurp(path, &n);
   got_file(purpose, index, path, d, n);
@@ -2991,7 +3728,7 @@ static void on_drop(int n, const char **paths, void *u) {
   (void)u;
   for (int i = 0; i < n; i++) {
     open_path(PICK_ADD, 0, paths[i]);
-    if (A.view == V_EDIT) break;
+    if (opening()) break;
   }
 }
 #endif
@@ -3477,7 +4214,7 @@ static void script_frame(void)
     init = 1;
     s = getenv("BPDF_SCRIPT") ? (char *)slurp(getenv("BPDF_SCRIPT"), &n) : NULL;
   }
-  if (!s || !*s || A.dirty || A.busy || --wait > 0) return;
+  if (!s || !*s || A.dirty || A.busy || W.kind || opening() || --wait > 0) return;
   char line[1024], *a;
   size_t n = strcspn(s, "\n");
   snprintf(line, sizeof line, "%.*s", (int)n, s);
@@ -3526,6 +4263,34 @@ static void script_frame(void)
     luna_get_pointer(&x, &y);
     luna_mouse_button(0, LUNA_RELEASE, 0, x, y);
   }
+  else if (!strcmp(line, "right")) {
+    double x, y;
+    sscanf(a, "%lf %lf", &x, &y);
+    luna_mouse_move(x, y);
+    luna_mouse_button(LUNA_MOUSE_BUTTON_RIGHT, LUNA_PRESS, 0, x, y);
+    luna_mouse_button(LUNA_MOUSE_BUTTON_RIGHT, LUNA_RELEASE, 0, x, y);
+  }
+  else if (!strcmp(line, "ctrl")) {
+    if (!on_key(a[0], 0, LUNA_PRESS, LUNA_MOD_CONTROL, NULL)) luna_key(a[0], 0, LUNA_PRESS, LUNA_MOD_CONTROL);
+  }
+  else if (!strcmp(line, "touch")) { /* phase x y */
+    LunaTouchEvent t = {0};
+    int phase;
+    double x, y;
+    sscanf(a, "%d %lf %lf", &phase, &x, &y);
+    t.id = 1;
+    t.phase = phase;
+    t.x = x;
+    t.y = y;
+    if (!on_touch(&t, NULL)) luna_touch(&t);
+    wait = 3;
+  }
+  else if (!strcmp(line, "clip")) {
+    char *t = g_luna_platform.get_clipboard ? g_luna_platform.get_clipboard() : NULL;
+    printf("clip %d [%.300s]\n", t ? (int)strlen(t) : -1, t ? t : "");
+    free(t);
+    luna_clipboard_set("-");
+  }
   else if (!strcmp(line, "key")) on_key(atoi(a), 0, LUNA_PRESS, 0, NULL);
   else if (!strcmp(line, "dump")) {
     int e = el(a);
@@ -3534,12 +4299,16 @@ static void script_frame(void)
   else if (!strcmp(line, "monkey")) { /* N random actions, seed */
     static int left;
     static unsigned x;
-    static const int keys[] = {LUNA_KEY_ENTER, LUNA_KEY_ESCAPE, LUNA_KEY_DELETE, LUNA_KEY_DOWN, LUNA_KEY_PAGE_DOWN, LUNA_KEY_END, LUNA_KEY_HOME, LUNA_KEY_RIGHT, 'Z', 'F', '-', '='};
+    static const int keys[] = {LUNA_KEY_ENTER, LUNA_KEY_ESCAPE, LUNA_KEY_DELETE, LUNA_KEY_DOWN, LUNA_KEY_PAGE_DOWN, LUNA_KEY_END, LUNA_KEY_HOME, LUNA_KEY_RIGHT, 'Z', 'F', '-', '=', 'A', 'C'};
     if (!left) sscanf(a, "%d %u", &left, &x);
 #define RND(n) (int)(((x = x * 1103515245u + 12345u) >> 8) % (n))
     double px = RND(1240), py = RND(5) ? RND(820) : 60 + RND(70), qx = RND(1240), qy = RND(820);
     int k = RND(12);
     luna_mouse_move(px, py);
+    if (!RND(8)) {
+      luna_mouse_button(LUNA_MOUSE_BUTTON_RIGHT, LUNA_PRESS, 0, px, py);
+      luna_mouse_button(LUNA_MOUSE_BUTTON_RIGHT, LUNA_RELEASE, 0, px, py);
+    }
     if (k < 9) {
       luna_mouse_button(0, LUNA_PRESS, 0, px, py);
       if (k < 4) {
@@ -3548,7 +4317,7 @@ static void script_frame(void)
       }
       luna_mouse_button(0, LUNA_RELEASE, 0, px, py);
     } else if (k == 9) {
-      int m = RND(2) ? LUNA_MOD_CONTROL : 0, v = keys[RND(12)];
+      int m = RND(2) ? LUNA_MOD_CONTROL : 0, v = keys[RND(14)];
       if (!on_key(v, 0, LUNA_PRESS, m, NULL)) luna_key(v, 0, LUNA_PRESS, m);
     } else if (k == 10) luna_char('0' + (unsigned)RND(60));
     else luna_scroll(0, RND(20) - 10);
@@ -3575,7 +4344,10 @@ static void script_frame(void)
     if (o) fclose(o);
     free(d);
   }
-  else if (!strcmp(line, "shot")) luna_request_screenshot(a);
+  else if (!strcmp(line, "shot")) {
+    luna_request_screenshot(a);
+    luna_platform_request_redraw();
+  }
   else if (!strcmp(line, "quit")) {
     fflush(stdout);
     _Exit(0);
@@ -3597,9 +4369,11 @@ int main(int argc, char **argv)
 #endif
   LunaAppConfig c = bpdf_config();
 #if !defined(__EMSCRIPTEN__) && !defined(BPDF_IOS)
-  static unsigned char *first;
-  static size_t n;
-  if (argc > 1 && argv[1][0] != '-' && (first = slurp(argv[1], &n))) doc_open(base_name(argv[1]), first, n, "");
+  if (argc > 1 && argv[1][0] != '-') {
+    R.first = 1;
+    open_path(PICK_OPEN, 0, argv[1]);
+    A.view = V_EDIT;
+  }
 #endif
   return luna_app_run(&c);
 }
@@ -3612,6 +4386,9 @@ static unsigned char *slurp(const char *path, size_t *n)
   FILE *f = open_utf8(path, "rb");
   if (!f) return NULL;
   size_t cap = 65536, l = 0, r;
+  long all = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+  rewind(f);
+  if (all > 0) cap = (size_t)all + 2; /* large files are not copied from one buffer to the next */
   unsigned char *b = malloc(cap);
   while (b && (r = fread(b + l, 1, cap - l - 1, f)) > 0) {
     l += r;

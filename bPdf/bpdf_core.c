@@ -639,6 +639,7 @@ static PObj *bp_link(CatsPdf *pdf, PObj *o) {
 static PObj *bp_clone(CatsPdf *pdf, PObj *o) /* shallow; NULL gives an empty dictionary */
 {
   PObj *c = bp_dict(pdf);
+  pdf__unlock(pdf, o);
   if (o && o->type == PO_DICT) {
     GHashTableIter it;
     gpointer k, v;
@@ -843,24 +844,38 @@ static void bp_decrypt_strings(const BpKey *k, PObj *o, guint num, guint gen, in
     while (g_hash_table_iter_next(&it, NULL, &v)) bp_decrypt_strings(k, v, num, gen, depth + 1);
   }
 }
-static void bp_decrypt_all(CatsPdf *pdf, const BpKey *k, PObj *enc)
+/* Objects are decrypted when they are used: a large file opens as fast as an unprotected one. */
+static void bp_crypt_load(CatsPdf *pdf, PObj *o, guint num)
 {
-  for (guint n = 1; n < pdf->nx; n++) {
-    if (pdf->x[n].type != 1) continue;
-    PObj *o = pdf__get(pdf, n);
-    if (!o || o == enc) continue;
-    guint gen = pdf->x[n].b;
-    PObj *ty = bp_raw(o, "Type");
-    if (o->has_stream && pdf__is_name(ty, "XRef")) continue;
-    bp_decrypt_strings(k, o, n, gen, 0);
-    if (!o->has_stream || !k->stm || (!k->meta && pdf__is_name(ty, "Metadata"))) continue;
-    PObj *f = bp_raw(o, "Filter");
-    if (f && f->type == PO_ARR && f->v.a->len) f = g_ptr_array_index(f->v.a, 0);
-    if (pdf__is_name(f, "Crypt")) continue; /* the identity crypt filter */
-    gsize m;
-    guint8 *d = bp_decrypt(k, k->stm, n, gen, o->sp, o->slen, &m);
-    bp_stream_set(o, d, m);
+  const BpKey *k = pdf->crypt;
+  PObj *ty = bp_raw(o, "Type");
+  if (o->has_stream && pdf__is_name(ty, "XRef")) return;
+  bp_decrypt_strings(k, o, num, pdf->x[num].b, 0);
+  if (!o->has_stream || !k->stm || (!k->meta && pdf__is_name(ty, "Metadata"))) return;
+  PObj *f = bp_raw(o, "Filter");
+  if (f && f->type == PO_ARR && f->v.a->len) f = g_ptr_array_index(f->v.a, 0);
+  if (!pdf__is_name(f, "Crypt")) o->locked = TRUE; /* else: the identity crypt filter */
+}
+static void bp_crypt_stream(CatsPdf *pdf, PObj *o)
+{
+  const BpKey *k = pdf->crypt;
+  gsize m;
+  guint8 *d = bp_decrypt(k, k->stm, o->num, pdf->x[o->num].b, o->sp, o->slen, &m);
+  bp_stream_set(o, d, m);
+}
+static void bp_crypt_start(CatsPdf *pdf, const BpKey *k, PObj *enc)
+{
+  pdf->crypt = g_memdup2(k, sizeof *k);
+  pdf->on_load = bp_crypt_load;
+  pdf->on_stream = bp_crypt_stream;
+  for (guint n = 1; n < pdf->nx; n++) { /* what was read to get here */
+    PObj *o = pdf->x[n].type == 1 ? pdf->cache[n] : NULL;
+    if (o && o != enc) bp_crypt_load(pdf, o, n);
   }
+}
+static void bp_decrypt_all(CatsPdf *pdf) /* the tools look at the bytes of all streams themselves */
+{
+  for (guint n = 1; pdf->crypt && n < pdf->nx; n++) pdf__unlock(pdf, pdf__get(pdf, n));
 }
 
 /* ================================================================== opening */
@@ -889,16 +904,20 @@ static void bp_pages_own(CatsPdf *pdf) /* write inherited attributes into the pa
   }
 }
 
-/* cats_pdf_open() with a decryption step between the cross references and the page tree */
-static CatsPdf *bp_open(const guint8 *data, gsize size, const char *password, BpStatus *st, gboolean *was_encrypted)
+/* cats_pdf_open() with a decryption step between the cross references and the page tree.
+ * own: data is from malloc, has a 0 behind it and belongs to the result (not when this fails) */
+static CatsPdf *bp_open_lazy(const guint8 *data, gsize size, gboolean own, const char *password, BpStatus *st, gboolean *was_encrypted)
 {
   *st = BP_BAD;
   if (was_encrypted) *was_encrypted = FALSE;
   if (!cats_pdf_detect(data, size) || size > CATS_PDF__MAX_FILE) return NULL;
   CatsPdf *pdf = g_new0(CatsPdf, 1);
-  pdf->data = g_malloc(size + 1);
-  memcpy(pdf->data, data, size);
-  pdf->data[size] = 0;
+  if (own) pdf->data = (guint8 *)data;
+  else {
+    pdf->data = g_malloc(size + 1);
+    memcpy(pdf->data, data, size);
+    pdf->data[size] = 0;
+  }
   pdf->size = size;
   for (gsize i = 0; i + 5 <= MIN(size, (gsize)1029); i++) if (!memcmp(data + i, "%PDF-", 5)) {
       pdf->base = i;
@@ -921,7 +940,12 @@ static CatsPdf *bp_open(const guint8 *data, gsize size, const char *password, Bp
   }
   gboolean ok = sx != (gsize)-1 && pdf__read_xrefs(pdf, sx);
   for (int pass = 0; pass < 2; pass++) {
-    if (pass || !ok) pdf__rebuild(pdf);
+    if (pass || !ok) {
+      pdf->on_load = NULL;
+      g_free(pdf->crypt);
+      pdf->crypt = NULL;
+      pdf__rebuild(pdf);
+    }
     PObj *enc = pdf->trailer ? pdf__dget(pdf, pdf->trailer, "Encrypt") : NULL;
     if (enc && enc->type == PO_DICT) {
       BpKey k;
@@ -929,16 +953,18 @@ static CatsPdf *bp_open(const guint8 *data, gsize size, const char *password, Bp
       int r = bp_key_make(pdf, enc, password ? password : "", &k);
       if (r <= 0) {
         *st = r ? BP_UNSUPPORTED : BP_NEED_PASSWORD;
-        cats_pdf_free(pdf);
+        if (own) pdf->data = NULL;
+    cats_pdf_free(pdf);
         return NULL;
       }
-      bp_decrypt_all(pdf, &k, enc);
+      bp_crypt_start(pdf, &k, enc);
     }
     pdf->root = pdf->trailer ? pdf__dget(pdf, pdf->trailer, "Root") : NULL;
     if (pdf->root && pdf->root->type == PO_DICT) pdf__load_pages(pdf);
     if (pdf->pages->len || pdf->rebuilt) break;
   }
   if (!pdf->root || pdf->root->type != PO_DICT || !pdf->pages->len) {
+    if (own) pdf->data = NULL;
     cats_pdf_free(pdf);
     return NULL;
   }
@@ -957,6 +983,12 @@ static CatsPdf *bp_open(const guint8 *data, gsize size, const char *password, Bp
   pdf->pats = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, pdf__free_pat);
   bp_pages_own(pdf);
   *st = BP_OK;
+  return pdf;
+}
+static CatsPdf *bp_open(const guint8 *data, gsize size, const char *password, BpStatus *st, gboolean *was_encrypted)
+{
+  CatsPdf *pdf = bp_open_lazy(data, size, FALSE, password, st, was_encrypted);
+  if (pdf) bp_decrypt_all(pdf);
   return pdf;
 }
 static const char *bp_status_text(BpStatus st)
@@ -7755,7 +7787,7 @@ struct BpDoc {
   gboolean encrypted, changed;
 };
 
-BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password, char *err, size_t errn, int *need)
+static BpDoc *bp_doc_from(const unsigned char *data, size_t size, gboolean own, const char *password, char *err, size_t errn, int *need)
 {
   BpStatus st;
   gboolean enc;
@@ -7769,9 +7801,10 @@ BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password,
     if (bp_job_run(&j) && j.nout) d = bp_doc_open(j.out[0].data, j.out[0].size, "", err, errn, NULL);
     else if (err && errn) g_strlcpy(err, j.err, errn);
     bp_job_free(&j);
+    if (d && own) free((void *)data);
     return d;
   }
-  CatsPdf *pdf = bp_open(data, size, password, &st, &enc);
+  CatsPdf *pdf = bp_open_lazy(data, size, own, password, &st, &enc);
   if (need) *need = !pdf && st == BP_NEED_PASSWORD;
   if (!pdf) {
     if (err && errn) g_strlcpy(err, bp_status_text(st), errn);
@@ -7781,6 +7814,14 @@ BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password,
   d->pdf = pdf;
   d->encrypted = enc;
   return d;
+}
+BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password, char *err, size_t errn, int *need)
+{
+  return bp_doc_from(data, size, FALSE, password, err, errn, need);
+}
+BpDoc *bp_doc_open_own(unsigned char *data, size_t size, const char *password, char *err, size_t errn, int *need)
+{
+  return bp_doc_from(data, size, TRUE, password, err, errn, need);
 }
 void bp_doc_free(BpDoc *d) {
   if (d) {
@@ -8037,5 +8078,6 @@ int bp_doc_modified(const BpDoc *d) {
 unsigned char *bp_doc_save(BpDoc *d, size_t *size)
 {
   if (!d->encrypted) return cats_pdf_save(d->pdf, size, NULL);
+  bp_decrypt_all(d->pdf);
   return bp_write_all(d->pdf, 0, NULL, size);
 }

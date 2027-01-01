@@ -44,6 +44,37 @@ refresh_databases() {
   if command -v update-desktop-database >/dev/null; then update-desktop-database "$PREFIX/share/applications" >/dev/null 2>&1 || true; fi
 }
 
+# Nautilus, Nemo, Caja and Thunar only offer the files of this folder. Empty when it is not set up.
+user_templates() {
+  local dir
+  [ "$(id -u)" -ne 0 ] && command -v xdg-user-dir >/dev/null || return 0
+  dir=$(xdg-user-dir TEMPLATES)
+  if [ -d "$dir" ] && [ "${dir%/}" != "${HOME%/}" ]; then printf '%s\n' "${dir%/}"; fi
+}
+
+# "Create new" of the file manager: PCManFM and Dolphin read share/templates, the others the folder above.
+# (No .desktop links: PCManFM would copy the link itself.)
+install_templates() {
+  local file dir
+  dir=$(user_templates)
+  mkdir -p "$PREFIX/share/templates"
+  for file in "$LIB"/share/templates/*; do
+    [ -f "$file" ] || continue
+    cp "$file" "$PREFIX/share/templates/"
+    command -v nautilus >/dev/null || command -v nemo >/dev/null || command -v caja >/dev/null || command -v thunar >/dev/null || continue
+    if [ -n "$dir" ] && [ ! -e "$dir/${file##*/}" ]; then cp "$file" "$dir/"; fi
+  done
+}
+
+remove_templates() {  # a template that was changed stays
+  local file dir
+  for file in "$LIB"/share/templates/*; do
+    for dir in "$PREFIX/share/templates" "$(user_templates)"; do
+      if [ -n "$dir" ] && cmp -s "$file" "$dir/${file##*/}"; then rm -f "$dir/${file##*/}"; fi
+    done
+  done
+}
+
 is_ours() {  # a link into our folder, or a script marked by install_macos
   if [ -L "$1" ]; then
     case $(readlink "$1") in "$LIB"/*) return 0 ;; esac
@@ -96,6 +127,7 @@ install_linux() {
         "$file" >"$PREFIX/share/applications/${file##*/}"
     done
     cp "$LIB/share/bsuite.xml" "$PREFIX/share/mime/packages/"
+    install_templates
     refresh_databases
   fi
 }
@@ -129,6 +161,7 @@ uninstall() {
     if [ -f "$LIB/bsuite" ]; then
       for app in $APPS; do rm -f "${PREFIX:?}/share/applications/$(lower "$app").desktop"; done
       rm -f "${PREFIX:?}/share/mime/packages/bsuite.xml"
+      remove_templates
       rm -rf "${LIB:?}"
       refresh_databases
     fi

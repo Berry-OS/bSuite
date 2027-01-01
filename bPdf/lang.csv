@@ -413,6 +413,7 @@ There is nothing to set,設定はありません
 Choose a picture,画像を選ぶ
 e.g. Chapter 1 | 1,例: 第 1 章 | 1
 Working …,処理中…
+Opening …,開いています…
 Stop,中止
 Done,できました
 Save,保存
@@ -461,7 +462,7 @@ Saved %d files,%d 個のファイルを保存しました
 Saved,保存しました
 Save here,ここに保存
 Install zenity or kdialog to choose files; you can also drop them on the window,ファイル選択には zenity か kdialog が必要です。ファイルはウィンドウへのドロップでも開けます
-Hand and fill forms,移動・フォーム入力
+"Select text, scroll and fill forms",文字の選択・移動・フォーム入力
 Select and copy text,文字を選んでコピー
 Select and move annotations,注釈を選択・移動
 Add text,文字を入れる
@@ -474,3 +475,12 @@ Line,直線
 Arrow,矢印
 Pen,ペン
 Picture or signature,画像・署名
+Copy,コピー
+Select all,すべて選択
+Copy all text,全文をコピー
+Copy the text of this page,このページの文字をコピー
+There is no text to copy (a scan has only pictures),コピーできる文字がありません（スキャンした PDF は画像だけです）
+Delete annotation,注釈を削除
+Zoom in,拡大
+Zoom out,縮小
+Fit width,幅に合わせる

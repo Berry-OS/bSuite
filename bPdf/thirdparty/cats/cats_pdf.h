@@ -142,6 +142,7 @@ struct CatsPdfObj {
   guint8 hex;
   guint8 cname;               /* v.name is a constant string (a keyword) and is not freed */
   gboolean has_stream;
+  gboolean locked;            /* the stream bytes are still encrypted: pdf__unlock() */
   guint num;                  /* object number when loaded as an indirect object */
   union {
     gboolean b;
@@ -735,6 +736,10 @@ struct CatsPdf {
   guint nx_orig, next;
   GHashTable *fonts, *cspaces, *fns, *pats, *ocoff;
   gboolean ocinit;
+  /* encrypted files: on_load sees every object of the file once, on_stream decrypts the stream of a locked one */
+  void (*on_load)(CatsPdf *pdf, PObj *o, guint num);
+  void (*on_stream)(CatsPdf *pdf, PObj *o);
+  void *crypt;
   GPtrArray *keep; /* everything that must outlive a render: objects made while editing */
 };
 
@@ -796,6 +801,14 @@ static const char *pdf__fname(const char *n)
   return n;
 }
 
+static void pdf__unlock(CatsPdf *pdf, PObj *o)
+{
+  if (o && o->locked) {
+    o->locked = FALSE;
+    pdf->on_stream(pdf, o);
+  }
+}
+
 /* Decodes a stream through its filters. Stops in front of image codecs and reports them. */
 static guint8 *pdf__stream(CatsPdf *pdf, PObj *s, gsize *len, const char **stop, PObj **stopparms)
 {
@@ -803,6 +816,7 @@ static guint8 *pdf__stream(CatsPdf *pdf, PObj *s, gsize *len, const char **stop,
   if (stop) *stop = NULL;
   if (stopparms) *stopparms = NULL;
   if (!s || !s->has_stream) return NULL;
+  pdf__unlock(pdf, s);
   const guint8 *in = s->sp;
   gsize n = s->slen;
   GByteArray *own = NULL;
@@ -958,6 +972,7 @@ static PObj *pdf__get(CatsPdf *pdf, guint num)
   pdf->loading[num] = 1;
   if (e->type == 1) {
     o = pdf__parse_indirect(pdf, (gsize)e->a, num, pdf->arena, NULL);
+    if (o && pdf->on_load) pdf->on_load(pdf, o, num);
   } else if (e->type == 2 && e->a < pdf->nx && e->a != num) {
     PObjStm *st = pdf__objstm(pdf, (guint)e->a);
     if (st) {
@@ -1267,7 +1282,7 @@ static inline void cats_pdf_free(CatsPdf *pdf)
   if (pdf->dirty) g_hash_table_destroy(pdf->dirty);
   if (pdf->pages) g_array_free(pdf->pages, TRUE);
   if (pdf->arena) g_ptr_array_free(pdf->arena, TRUE);
-  g_free(pdf->x); g_free(pdf->cache); g_free(pdf->loading); g_free(pdf->data);
+  g_free(pdf->x); g_free(pdf->cache); g_free(pdf->loading); g_free(pdf->data); g_free(pdf->crypt);
   g_free(pdf);
 }
 
@@ -2557,6 +2572,7 @@ typedef struct PCtx {
   GArray *oc_stack;
   GHashTable *patcache;
   int pat_depth;
+  int shrink;                 /* pdf__image_surface: JPEG pictures may come at 1/2, 1/4 or 1/8 of their size (1..3) */
 } PCtx;
 
 static double pdf__arg(GPtrArray *a, guint i)
@@ -2817,7 +2833,7 @@ static gboolean pdf__set_source(PCtx *x, gboolean stroke)
 
 /* ---- images */
 
-typedef struct { cairo_surface_t *surf; gboolean mask; int w, h; } PImg;
+typedef struct { cairo_surface_t *surf; gboolean mask; int w, h; double sw, sh; } PImg; /* sw, sh: the part of w, h that is the picture */
 
 static guint8 *pdf__samples_to_8(const guint8 *src, gsize srclen, int w, int h, int ncomp, int bpc, gsize *outlen)
 {
@@ -2846,7 +2862,7 @@ static guint8 *pdf__samples_to_8(const guint8 *src, gsize srclen, int w, int h, 
 
 /* decodes the pixels of an image dictionary into 8 bit samples; maxv is the sample range before expansion.
  * Data that is not a JPEG has at least need bytes: a short stream is filled up with zeros. */
-static guint8 *pdf__image_samples(CatsPdf *pdf, PObj *img, gsize need, int *w, int *h, int *ncomp, int *bpc_out, gboolean *jpeg)
+static guint8 *pdf__image_samples(CatsPdf *pdf, PObj *img, int shrink, gsize need, int *w, int *h, int *ncomp, int *bpc_out, gboolean *jpeg)
 {
   gsize len;
   const char *stop = NULL;
@@ -2859,7 +2875,7 @@ static guint8 *pdf__image_samples(CatsPdf *pdf, PObj *img, gsize need, int *w, i
     if (!strcmp(stop, "DCTDecode")) {
       cats_jpeg_image ji;
       memset(&ji, 0, sizeof ji);
-      int rc = cats_jpeg_decode(data, len, &ji);
+      int rc = cats_jpeg_decode_scaled(data, len, shrink, &ji);
       g_free(data);
       if (rc != 0 || !ji.pixels || ji.width > 32767 || ji.height > 32767) return NULL;
       gsize nbytes = (gsize)ji.width * ji.height * ji.channels;
@@ -2885,7 +2901,7 @@ static guint8 *pdf__image_samples(CatsPdf *pdf, PObj *img, gsize need, int *w, i
 static PImg pdf__image_surface(PCtx *x, PObj *img, gboolean inline_img)
 {
   CatsPdf *pdf = x->pdf;
-  PImg r = {NULL, FALSE, 0, 0};
+  PImg r = {NULL, FALSE, 0, 0, 0, 0};
   int w = (int)pdf__dnum(pdf, img, "Width", 0), h = (int)pdf__dnum(pdf, img, "Height", 0);
   PObj *imo = pdf__dget(pdf, img, "ImageMask");
   gboolean mask = imo && imo->type == PO_BOOL && imo->v.b;
@@ -2894,7 +2910,9 @@ static PImg pdf__image_surface(PCtx *x, PObj *img, gboolean inline_img)
   PCS *cs = mask ? &pdf__cs_gray : pdf__cs_load(pdf, g_hash_table_lookup(img->v.d, "ColorSpace"), x->res, 0);
   gboolean jpeg;
   int jw = w, jh = h, jn = 0, jb = 8;
-  guint8 *raw = pdf__image_samples(pdf, img, ((gsize)w * (cs && cs->n ? cs->n : 1) * bpc + 7) / 8 * (gsize)h, &jw, &jh, &jn, &jb, &jpeg);
+  /* masks are matched sample by sample, so such a picture keeps its size */
+  int shrink = mask || pdf__dget(pdf, img, "SMask") || pdf__dget(pdf, img, "Mask") ? 0 : x->shrink;
+  guint8 *raw = pdf__image_samples(pdf, img, shrink, ((gsize)w * (cs && cs->n ? cs->n : 1) * bpc + 7) / 8 * (gsize)h, &jw, &jh, &jn, &jb, &jpeg);
   (void)inline_img;
   if (!raw) return r;
   if (jpeg) {
@@ -2941,7 +2959,7 @@ static PImg pdf__image_surface(PCtx *x, PObj *img, gboolean inline_img)
     int mw = (int)pdf__dnum(pdf, sm, "Width", 0), mh = (int)pdf__dnum(pdf, sm, "Height", 0), mb = (int)pdf__dnum(pdf, sm, "BitsPerComponent", 8);
     gboolean j2;
     int a1, a2, a3, a4;
-    guint8 *mraw = (mw > 0 && mh > 0 && (gint64)mw * mh < (64 << 20)) ? pdf__image_samples(pdf, sm, ((gsize)mw * mb + 7) / 8 * (gsize)mh, &a1, &a2, &a3, &a4, &j2) : NULL;
+    guint8 *mraw = (mw > 0 && mh > 0 && (gint64)mw * mh < (64 << 20)) ? pdf__image_samples(pdf, sm, 0, ((gsize)mw * mb + 7) / 8 * (gsize)mh, &a1, &a2, &a3, &a4, &j2) : NULL;
     if (mraw) {
       gsize l8;
       if (j2) { mw = a1; mh = a2; alpha = g_memdup2(mraw, (gsize)mw * mh * (gsize)MAX(a3, 1)); g_free(mraw); }
@@ -2953,7 +2971,7 @@ static PImg pdf__image_surface(PCtx *x, PObj *img, gboolean inline_img)
     int mw = (int)pdf__dnum(pdf, mk, "Width", 0), mh = (int)pdf__dnum(pdf, mk, "Height", 0);
     gboolean j2;
     int a1, a2, a3, a4;
-    guint8 *mraw = (mw > 0 && mh > 0 && (gint64)mw * mh < (64 << 20)) ? pdf__image_samples(pdf, mk, ((gsize)mw + 7) / 8 * (gsize)mh, &a1, &a2, &a3, &a4, &j2) : NULL;
+    guint8 *mraw = (mw > 0 && mh > 0 && (gint64)mw * mh < (64 << 20)) ? pdf__image_samples(pdf, mk, 0, ((gsize)mw + 7) / 8 * (gsize)mh, &a1, &a2, &a3, &a4, &j2) : NULL;
     if (mraw && !j2) {
       gsize l8, rowb = ((gsize)mw + 7) / 8;
       guint8 *m8 = g_try_malloc0((gsize)mw * mh + 1);
@@ -3044,18 +3062,30 @@ static PImg pdf__image_surface(PCtx *x, PObj *img, gboolean inline_img)
   g_free(s8);
   g_free(alpha);
   r.surf = surf; r.mask = mask; r.w = ow; r.h = oh;
+  r.sw = ow; r.sh = oh;
+  if (jpeg && shrink) { /* the last column and row may stand for samples outside the picture */
+    int fw = (int)pdf__dnum(pdf, img, "Width", 0), fh = (int)pdf__dnum(pdf, img, "Height", 0), m = 1 << shrink;
+    if ((fw + m - 1) / m == ow) r.sw = (double)fw / m;
+    if ((fh + m - 1) / m == oh) r.sh = (double)fh / m;
+  }
   return r;
 }
 
 static void pdf__draw_image(PCtx *x, PObj *img, gboolean inl)
 {
   if (!pdf__vis(x)) return;
-  PImg im = pdf__image_surface(x, img, inl);
-  if (!im.surf) return;
   cairo_t *cr = x->cr;
-  cairo_save(cr);
   cairo_matrix_t m;
-  cairo_matrix_init(&m, 1.0 / im.w, 0, 0, -1.0 / im.h, 0, 1);
+  /* the halvings that the scaler would make from the full picture (cats__src_init) */
+  cairo_get_matrix(cr, &m);
+  double iw = pdf__dnum(x->pdf, img, "Width", 0), ih = pdf__dnum(x->pdf, img, "Height", 0), area = fabs(m.xx * m.yy - m.xy * m.yx);
+  double per = area > 1e-9 && iw > 0 && ih > 0 ? sqrt(iw * ih / area) : 1;
+  x->shrink = per > 1.5 ? CLAMP((int)floor(log2(per) + 0.25), 0, 3) : 0;
+  PImg im = pdf__image_surface(x, img, inl);
+  x->shrink = 0;
+  if (!im.surf) return;
+  cairo_save(cr);
+  cairo_matrix_init(&m, 1.0 / im.sw, 0, 0, -1.0 / im.sh, 0, 1);
   cairo_transform(cr, &m);
   pdf__paint_begin(x);
   if (im.mask) {
@@ -3065,7 +3095,7 @@ static void pdf__draw_image(PCtx *x, PObj *img, gboolean inl)
       cairo_pattern_set_extend(mp, CAIRO_EXTEND_PAD);
       /* the source (if a pattern) is positioned in the user space of the call, which is now the pixel grid */
       cairo_new_path(cr);
-      cairo_rectangle(cr, 0, 0, im.w, im.h);
+      cairo_rectangle(cr, 0, 0, im.sw, im.sh);
       cairo_clip(cr);
       cairo_mask(cr, mp);
       cairo_pattern_destroy(mp);
@@ -3076,7 +3106,7 @@ static void pdf__draw_image(PCtx *x, PObj *img, gboolean inl)
     cairo_pattern_set_filter(p, CAIRO_FILTER_GOOD);
     cairo_pattern_set_extend(p, CAIRO_EXTEND_PAD);
     cairo_new_path(cr);
-    cairo_rectangle(cr, 0, 0, im.w, im.h);
+    cairo_rectangle(cr, 0, 0, im.sw, im.sh);
     cairo_clip(cr);
     cairo_paint_with_alpha(cr, x->gs.fa);
   }
@@ -4180,6 +4210,7 @@ static void pdf__wobj(GByteArray *out, const PObj *o, int depth)
 static void pdf__wind(CatsPdf *pdf, GByteArray *out, PObj *o, guint num, guint gen, gsize base, gsize *off)
 {
   *off = out->len - base;
+  pdf__unlock(pdf, o);
   pdf__wf(out, "%u %u obj\n", num, gen);
   if (o->type == PO_DICT && o->has_stream) {
     pdf__dset(o, "Length", pdf__new_int(pdf->arena, (gint64)o->slen));

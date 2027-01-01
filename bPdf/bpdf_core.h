@@ -106,6 +106,8 @@ typedef struct {
 } BpAnnot;
 
 BpDoc *bp_doc_open(const unsigned char *data, size_t size, const char *password, char *err, size_t errn, int *need_password);
+/* the same without a copy: data is from malloc with a 0 behind it, and belongs to the document unless this fails */
+BpDoc *bp_doc_open_own(unsigned char *data, size_t size, const char *password, char *err, size_t errn, int *need_password);
 void   bp_doc_free(BpDoc *d);
 int    bp_doc_pages(const BpDoc *d);
 int    bp_doc_page_size(BpDoc *d, int page, double *w, double *h);

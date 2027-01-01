@@ -61,6 +61,9 @@ done
 %{_bindir}/b[Ww]ord
 %{_datadir}/applications/*.desktop
 %{_datadir}/mime/packages/bsuite.xml
+%{_datadir}/templates/Excel.xlsx
+%{_datadir}/templates/PowerPoint.pptx
+%{_datadir}/templates/Word.docx
 %{_datadir}/bdesign/
 %{_datadir}/fonts/luna/
 

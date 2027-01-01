@@ -56,6 +56,8 @@ make dist JOBS=4                       # 並列数を抑える
 
 rpm-build と desktop-file-utils を追加で用意し、ルートで `make rpm` を実行します。生成した RPM はこのディレクトリに置きます。`make srpm` はソース RPM を、`make dist-src` はソースアーカイブを作成します。ビルド時の一時ファイルは /tmp に置きます。
 
+ファイルマネージャーのフォルダー内で右クリックし、「新規作成」から空の Word 文書、Excel ブック、PowerPoint プレゼンテーションを作れます。PCManFM と Dolphin では RPM を入れるだけで使えます。Nautilus、Nemo、Caja、Thunar は各ユーザーの「テンプレート」フォルダーだけを見るため、`/usr/share/templates/` のファイルをそこへコピーしてください（`install.sh` は自動でコピーします）。
+
 RPM には /usr/bin/bsuite、各アプリの起動用リンク（bWord と bword など）、デスクトップメニュー、フォント、辞書が入ります。RPM のインストール後は `bword` や `bsuite bWord` で起動できます。
 
 ## 個別ビルドと Web 版

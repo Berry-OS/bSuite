@@ -88,6 +88,7 @@ make_linux() {
   mkdir -p "$STAGE/$name/fonts" "$STAGE/$name/share"
   install -m 755 build/portable/bsuite "$STAGE/$name/"
   install -m 644 "$linux_dir/GLFW-LICENSE.md" platform/linux/*.desktop platform/linux/bsuite.xml "$STAGE/$name/share/"
+  install -m 644 -D -t "$STAGE/$name/share/templates" platform/linux/templates/*
   for app in "${APPS[@]}"; do ln -s bsuite "$STAGE/$name/$app"; done
   install -m 644 luna-ui/fonts/{LunaSymbols-*.otf,Inter-Regular.ttf} "$STAGE/$name/fonts/"
   cp -r bDesign/data "$STAGE/$name/"
